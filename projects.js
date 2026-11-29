@@ -75,6 +75,9 @@ export function blankPlan(name, w, d) {
   };
 }
 
+// "Duvarları kendin çiz" new-project plan: nothing yet; the app opens it in Yapı → Duvar çiz (?p=<id>&ciz).
+export const drawPlan = (name) => ({ name, wallH: 2.8, faceWalls: [], openings: [], rooms: [], defaultItems: [] });
+
 // ---------- Yapı close-time saves ----------
 // A plan edit not yet confirmed by the server when the tab goes away is kept in localStorage (keepalive fetches cannot
 // carry bodies over 64 KB). Store = { tabs: { <tab id>: rec }, rejected: [rec] }, rec = { base, hash, t, plan } with

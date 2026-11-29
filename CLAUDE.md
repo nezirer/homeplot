@@ -21,7 +21,7 @@ the same commit (remove done items, add new ones).
   Windows serves `.js` as JavaScript). Agents: start it detached so it outlives the session:
   `(nohup python3 serve.py 8780 >/dev/null 2>&1 &)`.
 - Live reload: the page polls `GET /__version?p=<id>` (newest mtime of .js/.html/.css/.json/.glb files in the repo root (so `package*.json` too) and in `models/`, plus only that project's `plan.json`, so another project's plan write does not reload it; the start screen and a bare `/__version` take every `projects/*/plan.json`)
-  and reloads, except while an input has focus. A change to `serve.py` itself needs a server restart.
+  and reloads, except while an input has focus or `window.evHold` is set (a poll answer asked for before the last `evSyncVersion()` is ignored). A change to `serve.py` itself needs a server restart.
 - Tests: `npm test` (`tests/run.mjs`: node --test with `EV_PLAN` set, works in cmd/PowerShell/sh; CI runs it on
   Ubuntu, macOS and Windows, `.github/workflows/test.yml`). `npm i` once for the dev dependency `three` (used by tests' imports
   and `models/export.mjs`).
@@ -45,6 +45,7 @@ the same commit (remove done items, add new ones).
 | `app.js` UI chrome | Header (one row from 761 px): 🏠 Projeler, ☰, `#brand` = `PLAN.name` (+ the project id chip for any project but `ev`), mode tabs, variants ▾, Geri al / İleri al, Render (same slot in every mode; from the plan it switches to 3D), Liste, Ayarlar, ⋯ `#fileMenu` (Görüntü al, Dışa aktar, İçe aktar, Sıfırla; keyboard menu). Icon+label buttons (`.ib`) drop the label below 1180 px. Overlays in `#view` share one layout: top row = `#clearBadge` left, `#tools` centred (Taşı, Duvar boya, Zemin, Not, Ölç, Yapı; hidden in Gez; Duvar boya in Plan paints the face on the clicked side of the nearest wall, `pickFace` in structure-geo.js, face 4 = right of the centre line, and draws painted faces as strips), `#mapCtl` right (reset view = fit the walls' box into the free area, zoom, labels); panels (`#selPanel`, `#structPanel`, tool popover `#toolOpts` for Duvar boya / Zemin / Ölç) start below the toolbar (`--ot`); `#selPanel` moves left (`.left`) when the item is under it; `--rr` = room taken by the render panel (`body.rp`), at ≤ 1100 px it replaces the sidebar; phone (≤ 760 px): panels are a bottom sheet. Hint bar text per mode + tool (`HINTS`, `TOOL_HINTS`); `flash()` returns to it. Room labels drop their m² line when they would overlap (`declutterLabels`), light in the evening (`body.eve`). Variant compare (Karşılaştır) has a Plan / 3D / Gez picker for each side's camera |
 | `measure.js` | Ölç tool, wall distances of the selected item, door/passage clearance check (`measure.update()` each frame) |
 | `structure.js` / `structure-geo.js` | Yapı tool (plan mode): drag walls / doors / windows, wall thickness, draw / delete a wall, delete an opening; writes `plan.json` via the project API / pure geometry (moveWall, setThickness, moveOpening, addWall, deleteWall, itemsOnWall, snapToWall, pick; tested in Node) |
+| `rooms-geo.js` / `structure-draw.js` | Rooms from walls (`roomsFromWalls`, `addMissingRooms`, `roomsAfterDraw`) / Duvar çiz state (closing, outer/inner thickness, typed length); both pure, tested in `tests/rooms-geo.test.mjs` |
 | `measure-geo.js` | Pure plan geometry for it (footprints, overlap, zones, snapping; tested in Node) |
 | `render.js` | Render gallery panel (📸): path tracer in its own modal, saved viewpoints (`state.views`), daylight (`state.site`) |
 | `sun.js` | Solar azimuth/elevation (NOAA formulas, pure, tested in Node) and the plan-space sun vector |
@@ -71,7 +72,9 @@ the same commit (remove done items, add new ones).
   (spawns serve.py on a free port).
 - Start screen: Aç, Yeniden adlandır (rewrites plan.json `name`), Kopyala (plan + this browser's design + note photos IndexedDB + renders via `copy-from`; the copy's notes mirror is written when a localhost tab opens it), Sil
   (server folder + browser data; disabled for `ev`). Yeni proje: "Boş dikdörtgen", "Kat planı fotoğrafından" (kind `photo`: an AI
-  `plan-from-image` job, see AI jobs), "CAD dosyasından (DXF)" (kind `dxf`, see DXF import) and the placeholder "Duvarları kendin çiz" (kind `draw`). Header: Ayarlar (`#startSet`), Yeni proje.
+  `plan-from-image` job, see AI jobs), "CAD dosyasından (DXF)" (kind `dxf`, see DXF import) and "Duvarları kendin çiz" (kind `draw`: `drawPlan()` = no walls, openings, rooms or
+  items; opens `?p=<id>&ciz`, start.js drops `&ciz` and turns on Yapı → Duvar çiz for the outer walls, `structure.drawOutline()`).
+  A plan with no walls works everywhere (app.js `wallBox()` falls back to a 12 × 10 m area; `rebuildStructure` refits it). Header: Ayarlar (`#startSet`), Yeni proje.
 
 ## User data: never overwrite it
 
@@ -108,7 +111,16 @@ the same commit (remove done items, add new ones).
   Shift held at pointer down = only this wall.
   Drag a door/window along its wall; Del / Sil (not Backspace) removes the selected wall (with its openings) or opening and flashes "… silindi · Geri al"; panel edits thickness (far face moves).
   "Duvar çiz": click start, click end (grid step, axis-locked, ends snap onto a crossing wall's centre line; Alt = free), chains until Esc;
-  the drawn line is the centre line, 10 cm thick. A drawn wall whose ends lie within 20 cm of a room's boundary and that runs inside it splits the
+  the drawn line is the centre line. Panel: Dış duvar 25 cm / İç duvar 10 cm (outer by default on a plan with no walls, else the
+  last pick or inner). After two walls, a click within 30 cm of the chain's start closes it (a new chain starts; after the outer
+  outline, with inner walls). Typing digits (cm, `,`/`.` allowed) + Enter draws a segment of that length towards the cursor
+  (keydown in capture, so 1/2/3 do not switch modes; Esc clears the number first). Rooms (`rooms-geo.js`, `roomsAfterDraw`) after
+  every drawn wall: regions the walls close (centre-line graph, dangling walls/bridges pruned, faces inset by half each
+  wall's thickness, ≥ 1 m²) that are new and no room holds get "Oda", "Oda 2"… (Laminat meşe); one old room holding several new
+  regions (an L-shaped partition) is split (largest keeps it); a room ≈ one new region (≥ 90 %) is moved onto its faces. Same
+  undo step as the wall. "Odaları duvarlardan oluştur" (any project) only adds rooms for closed regions without one
+  (`addMissingRooms`, < 50 % covered); it never renames, moves or deletes a room. Not handled: a region with a free-standing
+  island inside (no holes), rooms of open plans with no closing wall. A drawn wall whose ends lie within 20 cm of a room's boundary and that runs inside it splits the
   room (`splitRooms`, non-convex safe): the larger part keeps name/floor/opts, the smaller is appended as "<name> 2" (same floor, `tile` copied).
   Deleting the wall does not merge them back (undo does). Click inside a room (no wall/opening there) to select it: the panel renames it.
   "Kapı ekle" / "Pencere ekle": click a wall (preview follows the cursor, Esc = cancel); the opening lands on its centre line as near the
