@@ -56,10 +56,10 @@ export const lastProject = (ls) => readList(ls).last || (ls.getItem(keys(HOME).s
 export function slug(name, taken = []) {
   const tr = { ç: 'c', ğ: 'g', ı: 'i', İ: 'i', ö: 'o', ş: 's', ü: 'u' };
   let base = name.replace(/[çğıİöşü]/gi, (c) => tr[c] || tr[c.toLowerCase()] || c).toLowerCase()
-    .normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 34).replace(/-+$/, '');
+    .normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 34).replace(/-+$/, '');
   if (base.length < 2) base = 'proje';
-  let id = base;
-  for (let n = 2; taken.includes(id); n++) id = `${base}-${n}`;
+  let id = base; // Windows device names (con, nul, com1…) are never a folder name: as if taken (same rule in ai/sandbox.py)
+  for (let n = 2; taken.includes(id) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(id); n++) id = `${base}-${n}`;
   return id;
 }
 

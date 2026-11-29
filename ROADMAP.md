@@ -38,6 +38,10 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   plan checked against it.
 - **Model from a request** and **fix my notes** as one-click jobs.
 - **Security**: Host/Origin checks so other web pages cannot write to the local server.
+  AI jobs: model sources build only in Node's permission sandbox, Claude Code runs headless in a throwaway folder
+  (no shell/web/MCP) and the server validates and installs its one output, minimal subprocess environment.
+  Open: the local API needs its own authentication (a sandboxed model source can still reach it over the network:
+  Node 22 has no network permission).
 
 ## Next (v0.2)
 
