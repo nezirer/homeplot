@@ -16,10 +16,21 @@ the same commit (remove done items, add new ones).
 ## Run
 
 - Users double-click `Homeplot.command` (macOS) or `Homeplot.bat` (Windows): both run `serve.py 8780 --open`
-  (opens the browser; if the port is taken it only opens the browser). Terminal: `python3 serve.py` (Windows `py serve.py`)
+  (opens the browser on the token link; if Homeplot already runs on the port it only opens the browser, another program
+  there = an error). Python 3.9+ (checked at start). Terminal: `python3 serve.py` (Windows `py serve.py`)
   → http://localhost:8780 (no-store cache, live reload, PUT into `notlar/`, project API below; fixed MIME types so
   Windows serves `.js` as JavaScript). Agents: start it detached so it outlives the session:
   `(nohup python3 serve.py 8780 >/dev/null 2>&1 &)`.
+- **Access token** (docs/API.md → Access token): `/api/*`, every PUT/POST/DELETE and `notlar/` need it (401 otherwise).
+  Agents and scripts: header `X-Homeplot-Token: $(cat ~/.homeplot/token)` (`HOMEPLOT_HOME` / `HOMEPLOT_TOKEN` move or set it).
+  A browser tab gets it once from `http://127.0.0.1:8780/?t=<token>` (cookie; the server prints the link); a tab without it
+  is read-only and shows a banner. Tests: `tests/server.mjs` `startServer()` (temp home + fixed token). Only an allow-list of
+  paths is served (no `.git`, `jobs/`, `.claude/`, `tests/`, `ai/`); pages get a CSP: no inline `on*=` handlers, no
+  `javascript:` URLs, scripts only from the repo or cdn.jsdelivr.net (inline `<script>` blocks are hashed automatically).
+- **Untrusted text never goes into `innerHTML`**: plan/room names, catalog names/categories, DXF texts, job logs, notes.
+  Build DOM nodes with `textContent` (or `Object.assign(document.createElement(…), { textContent })`); `innerHTML` only
+  for constant markup. Plan and room names are 1-80 characters without `<` `>` or control characters (`valid_plan`,
+  `checkPlan`, `cleanName()` in projects.js for UI input and DXF names).
 - Live reload: the page polls `GET /__version?p=<id>` (newest mtime of .js/.html/.css/.json/.glb files in the repo root (so `package*.json` too) and in `models/`, plus only that project's `plan.json`, so another project's plan write does not reload it; the start screen and a bare `/__version` take every `projects/*/plan.json`)
   and reloads, except while an input has focus or `window.evHold` is set (a poll answer asked for before the last `evSyncVersion()` is ignored). A change to `serve.py` itself needs a server restart.
 - Tests: `npm test` (`tests/run.mjs`: node --test with `EV_PLAN` set, works in cmd/PowerShell/sh; CI runs it on
@@ -86,7 +97,7 @@ the same commit (remove done items, add new ones).
 - Save format: Homeplot starts at `VERSION` 9 (older saves only existed in the private prototype). Changing defaults or a model's position: bump `VERSION` and add an idempotent migration step that only touches
   what the user has not changed; add a test in `tests/state.test.mjs`. Items whose colour/size the user did not set
   fall back to `CATALOG` values, so catalog edits apply without a migration.
-- Never drive the user's own tab. To test UI that saves, use **http://127.0.0.1:8780** (same server, separate
+- Never drive the user's own tab. To test UI that saves, use **http://127.0.0.1:8780/?t=<token>** (same server, separate
   browser storage). Only a localhost tab writes into `notlar/` (and makes no `notlar/` HEAD requests otherwise), so test tabs can't overwrite the user's mirror.
 - `Sıfırla` rebuilds from `DEFAULT_ITEMS` but keeps notes and requests. İçe aktar asks first and keeps them when the file has none (`importDesign`).
 - The `notlar.md`/`istekler.md` mirror is written after every save and undo/redo when its text changed; an empty list only
@@ -216,10 +227,13 @@ the same commit (remove done items, add new ones).
 ## AI jobs (`ai/`, `ai-ui.js`)
 
 Design: `ARCHITECTURE.md` → AI runners; HTTP: `docs/API.md` → AI jobs.
-- `serve.py` checks every request: `Host` must be `localhost:<port>`/`127.0.0.1:<port>`, and a PUT/POST/DELETE with an
-  `Origin` must come from the server itself (403 otherwise). Keep this for any new endpoint.
-- `ai/config.py`: `~/.homeplot/config.json` (env `HOMEPLOT_CONFIG`), keys never returned. `ai/providers.py`: Anthropic
-  and OpenAI-compatible over urllib (env `HOMEPLOT_AI_FAKE` = fixtures dir for tests). `ai/claude_code.py`: `claude -p`
+- `serve.py` checks every request: `Host` must be `localhost:<port>`/`127.0.0.1:<port>`, a PUT/POST/DELETE with an
+  `Origin` must come from the server itself (403 otherwise), then the access token (401). Keep this for any new endpoint;
+  a new static folder must be added to the allow-list (`static_ok`).
+- `ai/config.py`: `~/.homeplot/config.json` (env `HOMEPLOT_CONFIG`), keys never returned; a new provider/base URL drops the
+  stored key (`keyCleared`), `http://` only for loopback, env keys only for the default address, an unparseable file is never
+  overwritten. `ai/providers.py`: Anthropic and OpenAI-compatible over urllib, redirects refused (the key never follows one)
+  (env `HOMEPLOT_AI_FAKE` = fixtures dir for tests). `ai/claude_code.py`: `claude -p`
   headless with a restrictive `--allowedTools`. `ai/jobs.py`: one worker thread, jobs in memory (last 50) and in `jobs/<id>/`
   (gitignored); kinds `plan-from-image` (new project only, never `ev`/existing), `model-from-request` (source text scan,
   `node models/export.mjs`, size within 2 cm, cleanup on failure), `fix-notes` (Claude Code only; plan restored if it fails validation).

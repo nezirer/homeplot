@@ -545,7 +545,7 @@ function buildRooms() {
     for (let i = 0; i < pts.length; i += 2) { const j = (i + 2) % pts.length; area += pts[i] * pts[j + 1] - pts[j] * pts[i + 1]; }
     const div = document.createElement('div');
     div.className = 'room-label';
-    div.innerHTML = `<b>${name}</b><span>${Math.abs(area / 2).toFixed(1)} m²</span>`;
+    div.append(Object.assign(document.createElement('b'), { textContent: name }), Object.assign(document.createElement('span'), { textContent: `${Math.abs(area / 2).toFixed(1)} m²` }));
     const lbl = new CSS2DObject(div);
     const [lx, ly] = labelPoint(pts); lbl.position.set(lx, 0.05, -ly);
     roomGroup.add(lbl);
@@ -1453,7 +1453,7 @@ async function pickUserModel(f) {
     if (!isFinite(s.x + s.y + s.z) || s.x + s.y + s.z === 0) throw new Error('empty');
     umPending = { buf, scene };
     const cats = [...new Set(Object.values(CATALOG).map((d) => d.cat))];
-    $('#umCat').innerHTML = cats.map((c) => `<option>${c}</option>`).join('');
+    $('#umCat').replaceChildren(...cats.map((c) => Object.assign(document.createElement('option'), { textContent: c })));
     $('#umName').value = f.name.replace(/\.glb$/i, '');
     [$('#umW').value, $('#umD').value, $('#umH').value] = [s.x, s.z, s.y].map((v) => Math.round(v * 100)); // assumes metres, the glTF unit
     $('#umMsg').textContent = ''; $('#umModal').hidden = false; $('#umName').focus();

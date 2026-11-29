@@ -97,5 +97,6 @@ test('room names from texts and floors by name', () => {
   const sq = [[0, 0], [4, 0], [4, 4], [0, 4]];
   assert.equal(roomName(sq, [{ x: 1, y: 1, h: 0.2, text: 'YATAK ODASI 2\n12,5 m²' }, { x: 2, y: 2, h: 0.1, text: 'dolap' }]), 'Yatak Odası');
   assert.equal(roomName(sq, [{ x: 9, y: 1, h: 0.2, text: 'MUTFAK' }]), '');
+  assert.doesNotMatch(roomName(sq, [{ x: 1, y: 1, h: 0.2, text: 'Salon<img src=x onerror=alert(1)>\u0007' }]), /[<>\u0000-\u001f]/); // no markup reaches the page
   assert.equal(floorFor('Banyo'), 'Gri seramik'); assert.equal(floorFor('Mutfak'), 'Bej seramik'); assert.equal(floorFor('Salon'), 'Laminat meşe');
 });

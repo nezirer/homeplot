@@ -31,6 +31,8 @@ function knownTypes() {
 }
 
 const fin = (v) => typeof v === 'number' && Number.isFinite(v);
+// Names end up in the page (labels, titles): no markup characters or control characters (serve.py valid_plan agrees).
+export const BAD_NAME = /[<>\u0000-\u001f\u007f-\u009f]/;
 const n3 = (v) => +(+v).toFixed(3);
 const pt = (x, y) => `${n3(x)}, ${n3(y)}`;
 
@@ -52,6 +54,7 @@ export function checkPlan(plan) {
   // ---- top-level keys ----
   if (typeof plan.name !== 'string' || !plan.name.trim()) E('name must be a non-empty string');
   else if (plan.name.length > 80) E('name is longer than 80 characters');
+  else if (BAD_NAME.test(plan.name)) E('name must not contain < > or control characters');
   const wallHok = fin(plan.wallH) && plan.wallH >= 2 && plan.wallH <= 5;
   if (!wallHok) E(`wallH must be a number from 2 to 5 (got ${JSON.stringify(plan.wallH)})`);
   const H = wallHok ? plan.wallH : 5;
@@ -85,6 +88,8 @@ export function checkPlan(plan) {
     if (!Array.isArray(r) || r.length < 3 || r.length > 4) return bad('must be [name, floor, [x, y, ...], opts?]');
     const [name, floor, pts, opts] = r;
     if (typeof name !== 'string' || !name.trim()) bad('name must be a non-empty string');
+    else if (name.length > 80) bad('name is longer than 80 characters');
+    else if (BAD_NAME.test(name)) bad('name must not contain < > or control characters');
     if (!floorSet.has(floor)) bad(`floor "${floor}" is not one of: ${FLOORS.join(', ')}`);
     if (!Array.isArray(pts) || pts.length % 2 || !pts.every(fin)) return bad('points must be a flat array [x1, y1, x2, y2, ...] of finite numbers');
     const n = pts.length / 2;
@@ -102,7 +107,8 @@ export function checkPlan(plan) {
     if (opts == null) return;
     if (typeof opts !== 'object' || Array.isArray(opts)) return bad('opts must be an object');
     for (const k of Object.keys(opts)) if (!ROOM_OPTS.includes(k)) W(`${label}: unknown option "${k}"`);
-    if ('tile' in opts && !floorSet.has(opts.tile)) bad(`tile "${opts.tile}" is not a floor name`);
+    if (opts.tile && !floorSet.has(opts.tile)) // falsy = no tiles, as in the app
+      bad(`tile "${opts.tile}" is not a floor name`);
     for (const k of ['coffer', 'drop']) if (k in opts && !(Array.isArray(opts[k]) && opts[k].length === 4 && opts[k].every(fin))) bad(`${k} must be [x1, y1, x2, y2]`);
     if ('beam' in opts && !['N', 'S', 'E', 'W'].includes(opts.beam)) bad('beam must be "N", "S", "E" or "W"');
   });

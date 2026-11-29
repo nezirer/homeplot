@@ -5,6 +5,7 @@
 import { KINDS, STATES, RUNNERS, BASE_HINT, MAX_IMAGES, isActive, runnerStatus, jobLine, jobResult, visibleJobs, fitSize, requestInput, postError,
   SCALE_MAX, SCALE_MIN_PX, segPx, mpp, toImage, toScreen, fitView, zoomAt, pinchView, clampPt, parseLength, trNum, mppText, pctText,
   scaleReport, scaleWarning, scaleInput, dropImage } from './ai-ui-logic.js';
+import { cleanName } from './projects.js';
 
 const $ = (s) => document.querySelector(s);
 const ls = (() => { try { return localStorage; } catch { return null; } })();
@@ -44,9 +45,16 @@ function initSettings() {
   async function put(body, done = 'Kaydedildi.') {
     msg('Kaydediliyor…');
     const r = await fetch('/api/ai/config', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
-    if (!r?.ok) { msg(r?.status === 404 ? 'Yapay zekâ için sunucuyu yeniden başlat.' : 'Kaydedilemedi' + (r ? ` (HTTP ${r.status}).` : ': sunucuya ulaşılamadı.'), true); return false; }
+    if (!r?.ok) {
+      const why = r && (await json(r))?.error;
+      msg(r?.status === 404 ? 'Yapay zekâ için sunucuyu yeniden başlat.' : r?.status === 401 ? 'Kaydedilemedi: bu sekme Homeplot\'a bağlı değil.'
+        : 'Kaydedilemedi' + (r ? ` (HTTP ${r.status})${why ? ': ' + why : '.'}` : ': sunucuya ulaşılamadı.'), true);
+      return false;
+    }
     const x = await json(r);
     if (x?.runners) { info = x; infoP = Promise.resolve(x); subs.forEach((f) => f(x)); } else await aiInfo(true);
+    // the server drops the stored key when the provider or address changes (a key only goes to the host it was entered for)
+    if (x?.keyCleared) { msg('Adres değişti, anahtarı yeniden gir: kayıtlı anahtar yeni adrese gönderilmesin diye silindi.', true); $('#aiKey').focus(); return true; }
     msg(done); return true;
   }
   const runBtns = [...pane.querySelectorAll('[data-runner]')];
@@ -332,7 +340,7 @@ export function initNewPhoto(form) {
     // Starts the plan-from-image job; resolves with the job id or rejects with a message for the dialog.
     async submit() {
       if (!pics.length) { err('En az bir kat planı görseli ekle.'); drop.focus(); throw null; }
-      const name = form.elements.name.value.trim().slice(0, 80), hint = form.elements.hint.value.trim();
+      const name = cleanName(form.elements.name.value), hint = form.elements.hint.value.trim();
       const rep = scaleReport(marks);
       if (rep.bad) { scaleErr = true; err('Ölçüler tutarsız: yanlış olanı Ölçek listesinden sil, sonra yeniden dene.'); sc.querySelector('button')?.focus(); throw null; }
       const scale = scaleInput(marks);

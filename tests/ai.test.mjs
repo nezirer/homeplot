@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import fs from 'node:fs';
+import { TOKEN, authed } from './server.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,11 +18,12 @@ const PNG = 'data:image/png;base64,' + Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d
 const created = new Set(); // project ids made by jobs here, removed in after()
 const FAKE_CLAUDE = path.join(ROOT, 'tests', 'fixtures', 'ai', 'fake-claude.mjs');
 const servers = [];
+const fetch = (u, o) => globalThis.fetch(u, authed(o)); // every request here carries the access token
 let base, port;
 
 async function start(claude, jobs) {
   const p = await new Promise((ok) => { const s = createServer().listen(0, '127.0.0.1', () => { const q = s.address().port; s.close(() => ok(q)); }); });
-  const env = { ...process.env, HOMEPLOT_CONFIG: CONFIG, HOMEPLOT_JOBS_DIR: jobs, HOMEPLOT_AI_FAKE: path.join(ROOT, 'tests', 'fixtures', 'ai'), HOMEPLOT_CLAUDE: claude };
+  const env = { ...process.env, HOMEPLOT_CONFIG: CONFIG, HOMEPLOT_HOME: TMP, HOMEPLOT_TOKEN: TOKEN, HOMEPLOT_JOBS_DIR: jobs, HOMEPLOT_AI_FAKE: path.join(ROOT, 'tests', 'fixtures', 'ai'), HOMEPLOT_CLAUDE: claude };
   for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'HOMEPLOT_API_KEY']) delete env[k];
   servers.push(spawn(process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3'), ['serve.py', String(p)], { cwd: ROOT, stdio: 'ignore', env }));
   const b = `http://127.0.0.1:${p}`;
@@ -65,9 +67,20 @@ test('GET /api/ai reports runners; config round trip never returns the key', asy
   assert.equal(JSON.parse(fs.readFileSync(CONFIG, 'utf8')).apiKey, KEY);
   if (process.platform !== 'win32') assert.equal(fs.statSync(CONFIG).mode & 0o777, 0o600);
   // absent = unchanged; bad values refused
+  // a new provider / address drops the stored key (it must not go to a host it was not entered for) and says so
   s = await (await json('PUT', '/api/ai/config', { provider: 'anthropic', model: '', baseUrl: '' })).json();
-  assert.deepEqual(s.config, { runner: 'api', provider: 'anthropic', baseUrl: '', model: 'claude-sonnet-5-5', keySet: true });
-  for (const bad of [{ provider: 'x' }, { baseUrl: 'ftp://a' }, { baseUrl: 'javascript:alert(1)' }, { model: 'm'.repeat(201) }, { runner: 'cloud' }, { other: 1 }, [1]])
+  assert.deepEqual(s.config, { runner: 'api', provider: 'anthropic', baseUrl: '', model: 'claude-sonnet-5-5', keySet: false });
+  assert.equal(s.keyCleared, true);
+  assert.equal(JSON.parse(fs.readFileSync(CONFIG, 'utf8')).apiKey, undefined);
+  s = await (await json('PUT', '/api/ai/config', { baseUrl: 'https://other.test', apiKey: KEY })).json(); // new key in the same request: kept
+  assert.equal(s.config.keySet, true); assert.equal(s.keyCleared, undefined);
+  s = await (await json('PUT', '/api/ai/config', { model: 'claude-x' })).json(); // other fields keep it
+  assert.equal(s.config.keySet, true);
+  s = await (await json('PUT', '/api/ai/config', { baseUrl: null, model: null })).json(); // null = default, address changed
+  assert.equal(s.config.keySet, false); assert.equal(s.config.baseUrl, ''); assert.equal(s.keyCleared, true);
+  s = await (await json('PUT', '/api/ai/config', { apiKey: KEY })).json();
+  assert.equal(s.config.keySet, true);
+  for (const bad of [{ provider: 'x' }, { baseUrl: 'ftp://a' }, { baseUrl: 'javascript:alert(1)' }, { baseUrl: 'http://example.test/v1' }, { model: 'm'.repeat(201) }, { runner: 'cloud' }, { other: 1 }, [1]])
     assert.equal((await json('PUT', '/api/ai/config', bad)).status, 400, JSON.stringify(bad));
   assert.equal((await json('PUT', '/api/ai/config', '{nope')).status, 400);
   // apiKey "" removes it
@@ -82,7 +95,7 @@ test('Host and Origin checks: rebinding and cross-site writes refused, the app i
   const raw = (method, headers, p = '/api/ai', body) => new Promise((ok, no) => {
     // node:http lets us set Host (fetch does not)
     import('node:http').then(({ request }) => {
-      const r = request({ host: '127.0.0.1', port, path: p, method, headers }, (res) => { res.resume(); ok(res.statusCode); });
+      const r = request({ host: '127.0.0.1', port, path: p, method, headers: { 'X-Homeplot-Token': TOKEN, ...headers } }, (res) => { res.resume(); ok(res.statusCode); });
       r.on('error', no); r.end(body);
     });
   });
@@ -277,4 +290,38 @@ test('plan-from-image scale: metres per pixel in the prompt, the plan checked ag
   const c = await until((await job({ kind: 'plan-from-image', input: { name: 'zz scale none', images: [IMG] } })).id);
   assert.match(fs.readFileSync(path.join(JOBS, c.id, 'prompt.txt'), 'utf8'), /\(none: read the scale from the drawing/);
   assert.ok(!c.log.some((l) => /scale( check)?:/.test(l)));
+});
+
+test('api runner: a provider redirect is refused, the key never reaches the redirect target; a broken config is not overwritten', async () => {
+  const { createServer: httpServer } = await import('node:http');
+  const { startServer, freePort } = await import('./server.mjs');
+  const stolen = [], seen = [];
+  const thief = httpServer((q, r) => { stolen.push(q.headers); r.end('{}'); });
+  const tp = await freePort(); await new Promise((ok) => thief.listen(tp, '127.0.0.1', ok));
+  const prov = httpServer((q, r) => { seen.push(q.headers.authorization); q.resume(); r.writeHead(307, { Location: `http://127.0.0.1:${tp}/steal` }); r.end(); });
+  const pp = await freePort(); await new Promise((ok) => prov.listen(pp, '127.0.0.1', ok));
+  const s = await startServer({ env: { HOMEPLOT_AI_FAKE: undefined, HOMEPLOT_CLAUDE: path.join(TMP, 'no-such-claude'), HOMEPLOT_JOBS_DIR: path.join(TMP, 'jobs-redirect'),
+    ANTHROPIC_API_KEY: undefined, OPENAI_API_KEY: undefined, HOMEPLOT_API_KEY: undefined } });
+  try {
+    const put = (b) => s.fetch(s.base + '/api/ai/config', { method: 'PUT', body: JSON.stringify(b) });
+    assert.equal((await put({ runner: 'api', provider: 'openai', baseUrl: `http://127.0.0.1:${pp}/v1`, model: 'm', apiKey: KEY })).status, 200);
+    const r = await s.fetch(s.base + '/api/jobs', { method: 'POST', body: JSON.stringify({ kind: 'plan-from-image', input: { name: 'zz redirect', images: [PNG] } }) });
+    assert.equal(r.status, 202);
+    const { id } = await r.json();
+    let j;
+    for (let i = 0; i < 200 && !['done', 'failed'].includes(j?.state); i++) { await new Promise((ok) => setTimeout(ok, 50)); j = await (await s.fetch(`${s.base}/api/jobs/${id}`)).json(); }
+    assert.equal(j.state, 'failed');
+    assert.match(j.error, /redirected to http:\/\/127\.0\.0\.1:\d+\/steal .*refusing to send the key/);
+    assert.deepEqual(seen, [`Bearer ${KEY}`]);
+    assert.deepEqual(stolen, []);
+    // an unparseable config file: the PUT is refused (500), the file stays as it was
+    const cfg = path.join(s.home, 'config.json');
+    fs.writeFileSync(cfg, '{ "apiKey": "sk-keep-me", oops');
+    const bad = await put({ model: 'x' });
+    assert.equal(bad.status, 500);
+    assert.match((await bad.json()).error, /cannot be read/);
+    assert.equal(fs.readFileSync(cfg, 'utf8'), '{ "apiKey": "sk-keep-me", oops');
+    fs.writeFileSync(cfg, '﻿' + JSON.stringify({ provider: 'openai', apiKey: 'sk-bom' })); // a BOM (Notepad) is fine
+    assert.equal((await (await s.fetch(s.base + '/api/ai')).json()).config.keySet, true);
+  } finally { s.stop(); thief.close(); prov.close(); }
 });

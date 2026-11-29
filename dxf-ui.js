@@ -282,7 +282,7 @@ export function initNewDxf(form, { list, put, go }) {
       const go_ = $('#newGo'); go_.disabled = true;
       try {
         const id = slug(name, (await list()).map((x) => x.id)); // a fresh id: never an existing project
-        await put(id, { ...res.plan, name, notes: [`DXF'ten içe aktarıldı: ${fname} (${dxf.units.name}), ${new Date().toISOString().slice(0, 10)}`] });
+        await put(id, { ...res.plan, name, notes: [`DXF'ten içe aktarıldı: ${fname} (${dxf.units.name}), ${new Date().toISOString().slice(0, 10)}`] }, { create: true });
         go(id);
       } catch (e) { err(e.message); } finally { go_.disabled = false; }
     },

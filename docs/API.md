@@ -2,7 +2,33 @@
 
 `serve.py` listens on `http://127.0.0.1:8780` (port = first argument). All paths are relative to that. Project ids
 match `^[a-z0-9-]{2,40}$`; project `ev` is the default project and is never deleted or overwritten by a copy.
-JSON bodies are UTF-8. Errors are plain HTTP status codes with a short reason.
+JSON bodies are UTF-8 (a BOM is accepted). Errors are HTTP status codes with a short reason (`/api/*`: JSON `{ error }`).
+
+## Access token
+
+Every `/api/*` request, every PUT/POST/DELETE and every GET/HEAD under `notlar/` needs the install's access token,
+else **401**. Reading the app, plans, renders, `/__projects` and `/__version` stays open (read-only viewing).
+
+- The token is in `~/.homeplot/token` (made on first start, folder 0700, file 0600; env `HOMEPLOT_HOME` = another folder,
+  else the folder of `HOMEPLOT_CONFIG`). Env `HOMEPLOT_TOKEN` sets it explicitly (tests).
+- **Scripts and agents:** send it as the header `X-Homeplot-Token: $(cat ~/.homeplot/token)`.
+- **Browsers:** the launcher opens `http://localhost:8780/?t=<token>` (also printed in the terminal). `GET` of any page with
+  `?t=<token>` answers 303 to the same URL without `t` and sets the cookie `hp_token_<port>` (HttpOnly, SameSite=Strict,
+  Path=/, 400 days); same-origin requests then carry it. A wrong `t` redirects without a cookie. A tab without the cookie
+  shows a banner ("Bu sekme Homeplot'a bağlı değil…").
+- `GET /__auth`: 204 with a valid token (header or cookie), else 401. `GET /__homeplot`: `{ "app": "homeplot" }` (open; a
+  second start checks it before opening the browser on a busy port).
+
+## Static files
+
+Only an allow-list is served: files in the repo root with `.html .js .mjs .css .md .json .svg .png .ico .txt`,
+everything under `assets/`, `models/`, `docs/`, `projects/<id>/plan.json`, `projects/<id>/renders/<render>` (+ its `.json`)
+and `notlar/` (token). Any path segment starting with `.` (`.git`, `.claude`, temp files), `jobs/`, `tests/`, `ai/`,
+`node_modules/`, `__pycache__/`, `serve.py` and folder listings are 404. Every response carries `X-Frame-Options: DENY`,
+`X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and a `Content-Security-Policy` (`script-src 'self'
+https://cdn.jsdelivr.net` + the sha256 of each inline `<script>` of the page, computed when the page is served;
+`object-src 'none'`, `base-uri 'none'`, `frame-ancestors 'none'`). So: no inline event handlers (`onclick="…"`) and no
+`javascript:` URLs in pages; an inline script is fine (its hash follows edits).
 
 ## Projects and plans
 
@@ -10,7 +36,7 @@ JSON bodies are UTF-8. Errors are plain HTTP status codes with a short reason.
 |---|---|---|
 | GET | `/__projects` | `[{ id, name }]`, every `projects/<id>/plan.json` |
 | GET | `/projects/<id>/plan.json` | the plan (static file) |
-| PUT | `/projects/<id>/plan.json` | create or replace a plan. Body = plan JSON (≤ 2 MB) with `name`, `wallH` (1-10), `faceWalls`, `openings`, `rooms`, `defaultItems`; written atomically, one row per line. 400 bad JSON/plan, 413 size |
+| PUT | `/projects/<id>/plan.json` | create or replace a plan. Body = plan JSON (≤ 2 MB) with `name`, `wallH` (1-10), `faceWalls`, `openings`, `rooms`, `defaultItems`; the plan name and every room name (`rooms[i][0]`) 1-80 characters without `<`, `>` or control characters; written atomically (unique temp file, one writer per project), one row per line. Header `If-None-Match: *` = create only: 412 when the plan exists. 400 bad JSON/plan or Content-Length, 413 size |
 | DELETE | `/projects/<id>` | removes the project folder and its `notlar/<id>/` (403 for `ev`, 404 unknown) |
 | POST | `/projects/<new>/copy-from/<src>` | copies src's renders into new (both plans must exist; 403 target `ev`, 409 target has renders, 507 disk) |
 
@@ -42,6 +68,7 @@ it. Without `?p`, every project's plan counts.
 - A PUT/POST/DELETE that carries an `Origin` header must come from `http://localhost:<port>` or
   `http://127.0.0.1:<port>`, else 403 (another web page cannot write plans or start paid jobs). No `Origin` (curl,
   scripts) is fine.
+- Then the access token (above): 401 without it.
 
 ## AI jobs
 
@@ -51,14 +78,15 @@ Design: `ARCHITECTURE.md` → AI runners. Code: `ai/` (`config.py` keys and sett
 | Method | Path | Does |
 |---|---|---|
 | GET | `/api/ai` | `{ runners: { "claude-code": { available, version }, api: { configured } }, config: { runner, provider, baseUrl, model, keySet } }`. The key is never returned |
-| PUT | `/api/ai/config` | body `{ runner?, provider?, baseUrl?, model?, apiKey? }` (absent = unchanged, `""`/`null` = back to the default, `apiKey: ""` removes the key) → 200 with the GET body. 400 for an unknown field, `runner` not `api`/`claude-code`/null, `provider` not `anthropic`/`openai`, `baseUrl` not http(s), `model` > 200 chars |
+| PUT | `/api/ai/config` | body `{ runner?, provider?, baseUrl?, model?, apiKey? }` (absent = unchanged, `""`/`null` = back to the default, `apiKey: ""`/`null` removes the key) → 200 with the GET body. **A change of the effective provider or base URL removes the stored key** unless the same body brings a new `apiKey`; the answer then has `keyCleared: true` (the UI says "Adres değişti, anahtarı yeniden gir"). 400 for an unknown field, `runner` not `api`/`claude-code`/null, `provider` not `anthropic`/`openai`, `baseUrl` not https (`http://` only for a loopback host), `model` > 200 chars. 500 when the config file exists but cannot be parsed (it is never overwritten then) |
 | POST | `/api/jobs` | body `{ kind, project?, runner?, input }` → 202 `{ id }`. 400 bad input, 409 the runner is not available / not configured |
 | GET | `/api/jobs` | every job (last 50), newest first |
 | GET | `/api/jobs/<id>` | `{ id, kind, project, runner, state, created, started?, finished?, log: [str], result?, error? }`; `state` = `queued` \| `running` \| `done` \| `failed` \| `cancelled`; times in epoch ms. 404 unknown |
 | POST | `/api/jobs/<id>/cancel` | 204 (also for a finished job: no-op). Kills a running `claude`; an API call in flight is abandoned and its result discarded. 404 unknown |
 
 - **Config:** `~/.homeplot/config.json` (env `HOMEPLOT_CONFIG` = another path), written atomically, mode 600 where the OS
-  has it. Without a key in the file: `HOMEPLOT_API_KEY`, then `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` (by provider).
+  has it (folder 0700). Without a key in the file: `HOMEPLOT_API_KEY`, then `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` (by provider),
+  and only while `baseUrl` is the provider's default (a custom address needs its key in the config).
   `baseUrl: ""` = the provider default (`https://api.anthropic.com`, `https://api.openai.com/v1`); `model` reports the
   effective model (defaults `claude-sonnet-5-5`, `gpt-4o`). `api.configured` = a key is set, or the provider is
   `openai` with a `localhost`/`127.0.0.1` base URL (Ollama, LM Studio need no key).
@@ -68,7 +96,8 @@ Design: `ARCHITECTURE.md` → AI runners. Code: `ai/` (`config.py` keys and sett
   `HOMEPLOT_JOBS_DIR` = another folder): `job.json`, `input.json`, its images, the model answers (`answer-<n>.txt`).
   Older than the last 50 are removed. After a restart, the jobs are listed again; one that was queued/running is
   `failed`. Ids: `<yyyymmdd>-<hhmmss>-<6 random>` (`^[a-z0-9-]{6,40}$`).
-- **api runner:** one model call (`anthropic`: `POST <base>/v1/messages`, `x-api-key`, `anthropic-version: 2023-06-01`,
+- **api runner:** redirects are never followed (the job fails with "provider redirected to …; refusing to send the
+  key"), so the key only reaches the configured host. One model call (`anthropic`: `POST <base>/v1/messages`, `x-api-key`, `anthropic-version: 2023-06-01`,
   images as base64 blocks; `openai`: `POST <base>/chat/completions`, `Authorization: Bearer`, images as `image_url` data
   URLs), `max_tokens` 16000, timeout 300 s (env `HOMEPLOT_AI_TIMEOUT`). The answer's first ```` ```json ```` (plan) or
   ```` ```js ```` (model) block is validated; on errors the model gets them back once, then the job fails.
@@ -101,14 +130,16 @@ Prompt placeholders (`{{NAME}}`, `{{HINT}}`, `{{SCALE}}`, `{{SAMPLE_PLAN}}`, `{{
 `{{MODEL_ID}}`, `{{PROJECT}}`) are filled by `ai/jobs.py`; a leading `<!-- … -->` comment in a prompt file is dropped.
 `OUTPUT_PATH` is empty for the api runner (answer = one fenced block) and the file to write for Claude Code.
 
-Tests (`tests/ai.test.mjs`): `HOMEPLOT_AI_FAKE=<dir>` replaces the network with `<dir>/<kind>.txt` (a hint/text
+Tests spawn the server with `tests/server.mjs` `startServer()` (temp `HOMEPLOT_HOME`, `HOMEPLOT_TOKEN`; its `fetch` / `authed()`
+add the token header). Tests (`tests/ai.test.mjs`): `HOMEPLOT_AI_FAKE=<dir>` replaces the network with `<dir>/<kind>.txt` (a hint/text
 starting `fake:<name>` picks `<name>.txt`; a first line `#delay <ms>` waits).
 
 ## Example
 
 ```sh
+T="X-Homeplot-Token: $(cat ~/.homeplot/token)"
 curl -s http://127.0.0.1:8780/__projects
-curl -s -X PUT --data-binary @my-plan.json http://127.0.0.1:8780/projects/my-flat/plan.json
-curl -s -X PUT --data '{"provider":"anthropic","apiKey":"sk-ant-..."}' http://127.0.0.1:8780/api/ai/config
-curl -s -X POST --data "{\"kind\":\"plan-from-image\",\"input\":{\"name\":\"My flat\",\"images\":[\"data:image/jpeg;base64,$(base64 -w0 plan.jpg)\"]}}" http://127.0.0.1:8780/api/jobs
+curl -s -H "$T" -X PUT --data-binary @my-plan.json http://127.0.0.1:8780/projects/my-flat/plan.json
+curl -s -H "$T" -X PUT --data '{"provider":"anthropic","apiKey":"sk-ant-..."}' http://127.0.0.1:8780/api/ai/config
+curl -s -H "$T" -X POST --data "{\"kind\":\"plan-from-image\",\"input\":{\"name\":\"My flat\",\"images\":[\"data:image/jpeg;base64,$(base64 -w0 plan.jpg)\"]}}" http://127.0.0.1:8780/api/jobs
 ```

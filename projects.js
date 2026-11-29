@@ -2,6 +2,8 @@
 // Project 'ev' keeps the storage keys the app used before projects existed, so its save is read as is.
 // Other projects live under the 'ev-p:<id>:' prefix (localStorage) and IndexedDB 'ev-photos:<id>'.
 export const ID = /^[a-z0-9-]{2,40}$/, HOME = 'ev', LIST = 'ev-projects'; // LIST = { last, opened: { id: ms } }
+// A plan or room name as serve.py / tools/check-plan.mjs accept it: no control characters, no < >, spaces collapsed, ≤ max.
+export const cleanName = (s, max = 80) => String(s ?? '').replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, max).trim();
 
 export function keys(id) {
   if (id === HOME) return { store: 'ev-tasarim-v1', index: 'ev-variants', photos: 'ev-photos', prefix: null };

@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { shiftDefaults, moveWall, setThickness, moveOpening, pick, frame, clone, hostWall, itemsOnWall, deleteWall, addWall, snapToWall,
   moveWalls, collinearChain, splitRooms, roomAt, addOpening, setOpening } from './structure-geo.js';
-import { pendingKey, planHash, readPending, resolvePending } from './projects.js';
+import { pendingKey, planHash, readPending, resolvePending, cleanName } from './projects.js';
 import { roomsAfterDraw, addMissingRooms } from './rooms-geo.js';
 import * as D from './structure-draw.js';
 
@@ -70,7 +70,7 @@ function roomPanel() { // selected room: rename it
   panel.insertAdjacentHTML('beforeend', '<label>Oda <input type="text" maxlength="40" data-a="rname"></label>');
   const inp = panel.querySelector('[data-a=rname]');
   inp.value = r[0]; inp.style.width = '140px';
-  inp.onchange = () => { const v = inp.value.trim(); if (v && v !== r[0]) { const p = clone(plan()); p.rooms[sel.room][0] = v; commit(p); } else inp.value = r[0]; };
+  inp.onchange = () => { const v = cleanName(inp.value); if (v && v !== r[0]) { const p = clone(plan()); p.rooms[sel.room][0] = v; commit(p); } else inp.value = r[0]; };
 }
 
 function showPanel() {

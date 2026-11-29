@@ -66,6 +66,16 @@ written. A job can run on one of two **runners**:
 - Every state-changing request (PUT/POST/DELETE) must come from the app itself: the server checks `Host` (localhost /
   127.0.0.1 only, against DNS rebinding) and `Origin` (absent or the server's own), so a web page you visit cannot write
   your plan or start paid jobs.
+- **Access token.** Every `/api/*` request, every write and `notlar/` need the per-install token from `~/.homeplot/token`
+  (user-only file): scripts send `X-Homeplot-Token`, browsers get an HttpOnly SameSite=Strict cookie from the launcher's
+  `?t=` link. Another local user or a stray local process cannot change the AI config, read jobs or start paid jobs; a tab
+  without the token can still look at the plan (read-only, with a banner).
+- **What is served.** An allow-list of static paths (app code, assets, models, docs, plans, renders): never `.git`, `jobs/`,
+  `.claude/` or the server's own code. Pages carry a Content-Security-Policy (scripts from the repo and jsDelivr, inline
+  scripts by hash, no framing) and the UI never puts untrusted text (plan, room, model names, DXF texts) into `innerHTML`;
+  plan and room names are validated (no `<` `>`, no control characters).
+- **Keys stay with their host.** Changing the provider or base URL drops the stored key; plain `http://` only for a
+  loopback model server; provider redirects are refused, so a key is only ever sent to the address it was entered for.
 - AI output never overwrites an existing project: `plan-from-image` creates a new project id; models get a new id.
 
 ### Status

@@ -44,6 +44,11 @@ test('FLOORS is the key list of FLOORS in app.js', () => {
 
 test('top-level keys: missing or wrong-typed', () => {
   hasError({ ...fresh(), name: '' }, /^name must be/);
+  hasError({ ...fresh(), name: '<img src=x onerror=alert(1)>' }, /^name must not contain/);
+  hasError({ ...fresh(), name: 'a\nb' }, /^name must not contain/);
+  let r = fresh(); r.rooms[0][0] = '<b>Salon</b>'; hasError(r, /^room 0 .* name must not contain/);
+  r = fresh(); r.rooms[0][0] = 'x'.repeat(81); hasError(r, /^room 0 .* longer than 80/);
+  r = fresh(); r.rooms[0][3] = { ...r.rooms[0][3], tile: '' }; assert.ok(checkPlan(r).ok, 'tile "" = no tiles');
   hasError({ ...fresh(), wallH: 6 }, /^wallH must be a number from 2 to 5/);
   hasError({ ...fresh(), wallH: '2.7' }, /^wallH/);
   hasError({ ...fresh(), rooms: {} }, /^rooms must be an array/);

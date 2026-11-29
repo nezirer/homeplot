@@ -13,6 +13,8 @@
 //   6. Origin = centre of the walls' box. faceWalls are emitted from centre line + thickness (body on the left).
 // extractPlan(dxf, { walls, doors, windows, name, wallH }) → { plan, stats, lines, pieces }
 
+import { cleanName } from './projects.js';
+
 export const WALL_RE = /duvar|wall|^a-?wal|perde|beton|mur\b|wand/i;
 export const DOOR_RE = /kap[ıi]|door|^a-?door|t[üu]r\b|porte/i;
 export const WINDOW_RE = /pencere|window|glaz|fenster|^a-?win|^cam\b|doğrama|dograma/i;
@@ -301,7 +303,7 @@ export function roomName(pts, texts) {
     const line = t.text.split('\n').map((s) => s.replace(/\d+([.,]\d+)?\s*(m²|m2)?/gi, '').replace(/[:=]+\s*$/, '').trim()).find((s) => /\p{L}{2}/u.test(s));
     if (!line) continue;
     const s = line === line.toLocaleUpperCase('tr') ? line.toLocaleLowerCase('tr').replace(/(^|\s)(\p{L})/gu, (_, a, b) => a + b.toLocaleUpperCase('tr')) : line;
-    return s.slice(0, 40);
+    return cleanName(s, 40);
   }
   return '';
 }
@@ -317,7 +319,7 @@ export function floorFor(name) {
 // ---------- the plan ----------
 export function extractPlan(dxf, opts = {}) {
   const wallSet = new Set(opts.walls || []), doorSet = new Set(opts.doors || []), winSet = new Set(opts.windows || []);
-  const wallH = opts.wallH || 2.8, name = (opts.name || 'DXF planı').slice(0, 80);
+  const wallH = opts.wallH || 2.8, name = cleanName(opts.name) || 'DXF planı';
   const ins = dxf.inserts || [];
   const isDoor = (s) => doorSet.has(s.layer) || (s.ins >= 0 && DOOR_RE.test(ins[s.ins].name));
   const isWin = (s) => !isDoor(s) && (winSet.has(s.layer) || (s.ins >= 0 && WINDOW_RE.test(ins[s.ins].name)));

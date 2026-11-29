@@ -1,22 +1,16 @@
 // serve.py project API: starts the real server on a free port and checks the name checks and the round trip.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { createServer } from 'node:net';
 import fs from 'node:fs';
 import { blankPlan } from '../projects.js';
+import { startServer, authed, TOKEN } from './server.mjs';
 
 const ROOT = new URL('..', import.meta.url), TID = `zz-test-${process.pid}`, TID2 = `zz-copy-${process.pid}`;
+const fetch = (u, o) => globalThis.fetch(u, authed(o)); // every request here carries the access token
 let srv, base;
-before(async () => {
-  const port = await new Promise((ok) => { const s = createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => ok(p)); }); });
-  srv = spawn(process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3'), ['serve.py', String(port)], { cwd: ROOT, stdio: 'ignore' });
-  base = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 100; i++) { try { await fetch(base + '/__projects'); return; } catch { await new Promise((r) => setTimeout(r, 50)); } }
-  throw new Error('serve.py did not start');
-});
+before(async () => { srv = await startServer(); base = srv.base; });
 after(() => {
-  srv?.kill();
+  srv?.stop();
   for (const d of [`projects/${TID}`, `projects/${TID2}`, `notlar/${TID}`, `notlar/${TID2}`]) fs.rmSync(new URL(d, ROOT), { recursive: true, force: true });
 });
 
@@ -158,4 +152,73 @@ test('/__version?p=<id> watches only that project plan; no ?p watches every plan
   assert.ok(Number(await ver('?p=nope-missing')) > 0); // unknown project: code files only
   assert.equal(await del(`/projects/${TID}`), 204);
   assert.equal(await del(`/projects/${TID2}`), 204);
+});
+
+test('access token: API, writes and notlar/ need it; ?t= sets the cookie; static files are an allow-list', async () => {
+  // no token; the body is always read (an unread body of a closed connection trips undici)
+  const bare = async (p, o) => { const r = await globalThis.fetch(base + p, { redirect: 'manual', ...o }); await r.arrayBuffer().catch(() => {}); return r; };
+  for (const p of ['/api/ai', '/api/jobs', '/notlar/notlar.md', '/%6eotlar/notlar.md', '//notlar/notlar.md', '/__auth'])
+    assert.equal((await bare(p)).status, 401, p);
+  assert.equal((await bare('/notlar/notlar.md', { method: 'HEAD' })).status, 401);
+  assert.equal((await bare(`/projects/${TID}/plan.json`, { method: 'PUT', body: JSON.stringify(blankPlan('x', 3, 3)) })).status, 401);
+  assert.equal((await bare('/projects/ev', { method: 'DELETE' })).status, 401);
+  assert.equal((await bare('/api/ai/config', { method: 'PUT', body: '{"baseUrl":"https://evil.example"}' })).status, 401);
+  assert.equal((await bare('/api/ai', { headers: { 'X-Homeplot-Token': 'wrong-token-1234567890' } })).status, 401);
+  assert.ok(!fs.existsSync(new URL(`projects/${TID}`, ROOT)));
+  // read-only viewing works without it
+  for (const p of ['/', '/index.html', '/start.js', '/__projects', '/__version', '/projects/ev/plan.json', '/models/models.json', '/models/preview.html', '/docs/'])
+    assert.equal((await bare(p)).status, 200, p);
+  // never served
+  for (const p of ['/.git/config', '/.git/HEAD', '/.claude/workflows/glb.js', '/jobs/', '/__pycache__/', '/ai/config.py', '/serve.py',
+    '/tests/server.mjs', '/node_modules/three/package.json', '/projects/', '/models/', '/projects/ev/.plan.json.tmp', '/%2egit/config', '/projects/ev/x.json'])
+    assert.equal((await bare(p, { headers: { 'X-Homeplot-Token': TOKEN } })).status, 404, p);
+  // the launcher's link: 303 to the same URL without t, the cookie authorises this browser from then on
+  const r = await bare(`/?p=ev&t=${TOKEN}&ciz`);
+  assert.equal(r.status, 303);
+  assert.equal(r.headers.get('location'), '/?p=ev&ciz');
+  const cookie = r.headers.get('set-cookie');
+  assert.match(cookie, new RegExp(`^hp_token_${srv.port}=[^;]+; HttpOnly; SameSite=Strict; Path=/`));
+  const c = cookie.split(';')[0];
+  assert.equal((await bare('/api/ai', { headers: { Cookie: c } })).status, 200);
+  assert.equal((await bare('/__auth', { headers: { Cookie: c } })).status, 204);
+  const wrong = await bare('/?t=nope-nope-nope-nope');
+  assert.equal(wrong.status, 303); assert.equal(wrong.headers.get('set-cookie'), null); assert.equal(wrong.headers.get('location'), '/');
+});
+
+test('security headers: CSP with the inline scripts\' hashes, no framing', async () => {
+  const { createHash } = await import('node:crypto');
+  const r = await fetch(base + '/');
+  assert.equal(r.headers.get('x-frame-options'), 'DENY');
+  const csp = r.headers.get('content-security-policy');
+  for (const d of ["frame-ancestors 'none'", "object-src 'none'", "base-uri 'none'", "script-src 'self' https://cdn.jsdelivr.net"]) assert.ok(csp.includes(d), d);
+  const html = await r.text();
+  const inline = [...html.matchAll(/<script\b(?![^>]*\bsrc\s*=)[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1]);
+  assert.ok(inline.length >= 2); // importmap + live reload
+  for (const s of inline) assert.ok(csp.includes(`'sha256-${createHash('sha256').update(s).digest('base64')}'`));
+  assert.ok(!/\son[a-z]+\s*=/i.test(html.replace(/<script[\s\S]*?<\/script>/gi, '')), 'no inline event handlers in index.html');
+  const js = await fetch(base + '/app.js'); await js.arrayBuffer();
+  assert.ok(js.headers.get('content-security-policy').includes("frame-ancestors 'none'"));
+});
+
+test('names with markup or control characters are refused; parallel PUTs never break plan.json; create-only PUT', async () => {
+  const ok = blankPlan('Ad', 3, 3);
+  for (const bad of [{ ...ok, name: '<img src=x onerror=alert(1)>' }, { ...ok, name: 'a\u0007b' }, { ...ok, name: 'x'.repeat(81) },
+    { ...ok, rooms: [['<b>Salon</b>', 'Meşe', [0, 0, 1, 0, 1, 1]]] }, { ...ok, rooms: [[1, 'Meşe', [0, 0, 1, 0, 1, 1]]] }, { ...ok, rooms: ['Salon'] }])
+    assert.equal(await put(`/projects/${TID}/plan.json`, bad), 400, JSON.stringify(bad).slice(0, 60));
+  const { request } = await import('node:http'); // a garbage Content-Length is a 400, not a 500 (fetch cannot send one)
+  const rawPut = (p, len) => new Promise((ok, no) => { const r = request({ host: '127.0.0.1', port: srv.port, path: p, method: 'PUT', headers: { 'X-Homeplot-Token': TOKEN, 'Content-Length': len } }, (res) => { res.resume(); ok(res.statusCode); }); r.on('error', no); r.end(); });
+  for (const p of [`/projects/${TID}/plan.json`, `/projects/${TID}/renders/1700000000000-main-640x480.jpg`, '/notlar/notlar.md', '/api/ai/config'])
+    assert.equal(await rawPut(p, 'abc'), 400, p);
+  const rs = await Promise.all(Array.from({ length: 40 }, (_, i) => put(`/projects/${TID}/plan.json`, blankPlan('P ' + i, 3 + i / 10, 3))));
+  assert.deepEqual([...new Set(rs)], [204]);
+  assert.match(JSON.parse(fs.readFileSync(new URL(`projects/${TID}/plan.json`, ROOT), 'utf8')).name, /^P \d+$/);
+  assert.equal(fs.readdirSync(new URL(`projects/${TID}`, ROOT)).filter((f) => f.startsWith('.')).length, 0);
+  const create = (body) => fetch(base + `/projects/${TID}/plan.json`, { method: 'PUT', body: JSON.stringify(body), headers: { 'If-None-Match': '*' } }).then((r) => r.status);
+  assert.equal(await create(ok), 412);
+  assert.equal(await del(`/projects/${TID}`), 204);
+  assert.equal(await create(ok), 204);
+  // a plan saved with a BOM (Notepad) is still listed, so slug() never picks its id again
+  fs.writeFileSync(new URL(`projects/${TID}/plan.json`, ROOT), '﻿' + JSON.stringify({ ...ok, name: 'Bomlu' }));
+  assert.ok((await (await fetch(base + '/__projects')).json()).some((p) => p.id === TID && p.name === 'Bomlu'));
+  assert.equal(await del(`/projects/${TID}`), 204);
 });
