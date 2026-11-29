@@ -2,7 +2,9 @@
 // fields and the small app hooks (catalog request → model, notes → fix). Talks to serve.py's /api/ai and /api/jobs
 // (docs/API.md); the AI settings live on the server (~/.homeplot/config.json), not in this browser.
 // Without /api/ai (older server, static file) everything here stays off and says so.
-import { KINDS, STATES, RUNNERS, BASE_HINT, MAX_IMAGES, isActive, runnerStatus, jobLine, jobResult, visibleJobs, fitSize, requestInput, postError } from './ai-ui-logic.js';
+import { KINDS, STATES, RUNNERS, BASE_HINT, MAX_IMAGES, isActive, runnerStatus, jobLine, jobResult, visibleJobs, fitSize, requestInput, postError,
+  SCALE_MAX, SCALE_MIN_PX, segPx, mpp, toImage, toScreen, fitView, zoomAt, pinchView, clampPt, parseLength, trNum, mppText, pctText,
+  scaleReport, scaleWarning, scaleInput, dropImage } from './ai-ui-logic.js';
 
 const $ = (s) => document.querySelector(s);
 const ls = (() => { try { return localStorage; } catch { return null; } })();
@@ -255,6 +257,7 @@ const shrinkData = async (url) => (url ? toJpeg(await loadImg(url)) : null);
 
 // ---------- start screen: new project from a floor-plan photo (#newBox kind "photo") ----------
 let pics = []; // [{ name, data }] picked for the open dialog
+let marks = []; // scale measurements on them: [{ image, a, b, m }] (ai-ui-logic.js)
 export function initNewPhoto(form) {
   const radio = form.querySelector('#kindPhoto'), fields = $('#photoFields'), file = $('#planFiles'), drop = $('#planDrop'), err = (t) => { $('#planErr').textContent = t || ''; };
   const rect = ['w', 'd'].map((n) => form.elements[n]);
@@ -275,10 +278,29 @@ export function initNewPhoto(form) {
       const fig = document.createElement('div'), img = new Image(), x = document.createElement('button');
       fig.className = 'thumb'; img.src = p.data; img.alt = p.name; x.type = 'button'; x.textContent = '✕';
       x.title = 'Görseli çıkar'; x.setAttribute('aria-label', `${p.name} görselini çıkar`);
-      x.onclick = () => { pics.splice(i, 1); thumbs(); drop.focus(); };
-      fig.append(img, x); return fig;
+      x.onclick = () => { pics.splice(i, 1); marks = dropImage(marks, i); thumbs(); drop.focus(); };
+      const m = document.createElement('button'); m.type = 'button'; m.className = 'meas'; m.textContent = 'Ölç';
+      m.title = 'Bu görselde bilinen bir uzunluğu işaretle (ölçek)'; m.setAttribute('aria-label', `${p.name} görselinde ölç`);
+      m.onclick = () => calib.open(i);
+      img.onclick = () => calib.open(i);
+      fig.append(img, x, m); return fig;
     }));
+    renderScale();
   };
+  // ----- Ölçek (optional): measurements list under the thumbnails -----
+  const sc = document.createElement('div'); sc.id = 'planScale'; sc.hidden = true;
+  sc.innerHTML = '<div class="sc-head"><b>Ölçek</b> <small>(isteğe bağlı)</small><button type="button" class="linkb" id="planScaleAdd">Görselde ölç</button></div>'
+    + '<small class="sc-why">Görselde bilinen bir uzunluğu işaretle (kapı 90 cm, ölçü çizgisi 412 cm); yapay zekâ ölçeği buradan alır.</small>'
+    + '<ul id="planScaleList" aria-label="Ölçüler"></ul><p class="sc-warn" role="alert"></p>';
+  $('#planThumbs').after(sc);
+  sc.querySelector('#planScaleAdd').onclick = () => calib.open(Math.max(0, marks.length ? marks[marks.length - 1].image : 0));
+  let scaleErr = false;
+  const calib = calibrator(() => pics, () => marks, (m) => { marks = m; renderScale(); });
+  function renderScale() {
+    sc.hidden = !pics.length;
+    if (scaleErr && !scaleReport(marks).bad) { err(''); scaleErr = false; } // the measurement error from submit() is fixed
+    fillScaleList(sc.querySelector('ul'), sc.querySelector('.sc-warn'), marks, null, (i) => { marks = marks.filter((_, j) => j !== i); renderScale(); calib.refresh(); });
+  }
   async function add(files) {
     files = [...files].filter((f) => f.type.startsWith('image/'));
     if (!files.length) return;
@@ -306,15 +328,237 @@ export function initNewPhoto(form) {
   $('#planSet').onclick = () => openSettings();
   onInfo(sync);
   return {
-    reset() { pics = []; thumbs(); err(''); sync(); aiInfo(true); },
+    reset() { pics = []; marks = []; thumbs(); err(''); sync(); aiInfo(true); },
     // Starts the plan-from-image job; resolves with the job id or rejects with a message for the dialog.
     async submit() {
       if (!pics.length) { err('En az bir kat planı görseli ekle.'); drop.focus(); throw null; }
       const name = form.elements.name.value.trim().slice(0, 80), hint = form.elements.hint.value.trim();
+      const rep = scaleReport(marks);
+      if (rep.bad) { scaleErr = true; err('Ölçüler tutarsız: yanlış olanı Ölçek listesinden sil, sonra yeniden dene.'); sc.querySelector('button')?.focus(); throw null; }
+      const scale = scaleInput(marks);
       $('#newGo').disabled = true;
-      try { return await startJob('plan-from-image', { name, images: pics.map((p) => p.data), ...(hint ? { hint } : {}) }, { project: null }); }
+      try { return await startJob('plan-from-image', { name, images: pics.map((p) => p.data), ...(hint ? { hint } : {}), ...(scale ? { scale } : {}) }, { project: null }); }
       catch (e) { err(e.message); throw null; }
       finally { $('#newGo').disabled = false; sync(); }
     },
+  };
+}
+
+// ---------- scale step: measurement list and the calibration window ----------
+const cm = (m) => trNum(m * 100, Math.round(m * 1000) % 10 ? 1 : 0);
+// Fills `ul` with the measurements (all of them, or only image `only`) and `warn` with the consistency check.
+// remove(i) drops measurement i (index into list).
+function fillScaleList(ul, warn, list, only, remove) {
+  const rep = scaleReport(list), multi = only == null && new Set(list.map((e) => e.image)).size > 1;
+  ul.replaceChildren(...rep.entries.filter((e) => only == null || e.image === only).map((r) => {
+    const e = list[r.i], g = rep.images.find((x) => x.image === e.image), li = document.createElement('li');
+    li.className = g.bad ? 'bad' + (g.suspect === r.i ? ' sus' : '') : '';
+    const t = document.createElement('span');
+    t.textContent = `${multi ? `Görsel ${e.image + 1} · ` : ''}${cm(e.m)} cm · ${trNum(segPx(e.a, e.b), 0)} px → ${mppText(r.mpp)}`
+      + (g.n > 1 && Math.abs(r.dev) >= 0.0005 ? ` (${r.dev > 0 ? '+' : '−'}%${pctText(r.dev)})` : '');
+    const x = document.createElement('button'); x.type = 'button'; x.textContent = 'Sil';
+    x.setAttribute('aria-label', `${cm(e.m)} cm ölçüsünü sil`); x.onclick = () => remove(r.i);
+    li.append(t, x); return li;
+  }));
+  const gs = rep.images.filter((g) => only == null || g.image === only);
+  warn.textContent = gs.map((g) => (g.bad ? (multi ? `Görsel ${g.image + 1}: ` : '') + scaleWarning(g) + (g.suspect != null ? ' İşaretli olan en çok sapan.' : ' Yanlışı sil.')
+    : g.n > 1 ? `${multi ? `Görsel ${g.image + 1}: ` : ''}${g.n} ölçü uyumlu (%${pctText(g.spread)} fark).` : '')).filter(Boolean).join(' ');
+  warn.classList.toggle('bad', rep.bad && gs.some((g) => g.bad));
+}
+
+let calibCss = false;
+function addCalibCss() {
+  if (calibCss) return; calibCss = true;
+  const st = document.createElement('style'); st.id = 'calibCss';
+  st.textContent = `
+  .thumb .meas { top: auto; right: auto; bottom: 2px; left: 2px; padding: 1px 6px; font-size: 11px; }
+  #planScale { margin-top: 8px; } #planScale[hidden] { display: none; }
+  #planScale .sc-head { display: flex; align-items: baseline; gap: 6px; } #planScale .sc-head small { color: var(--mute); } #planScale .sc-head .linkb { margin-left: auto; }
+  #planScale .sc-why { display: block; color: var(--mute); }
+  #planScaleList, #calib .cb-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 3px; }
+  #planScaleList:empty, #calib .cb-list:empty { display: none; }
+  #planScaleList li, #calib .cb-list li { display: flex; align-items: center; gap: 6px; font-size: 13px; padding: 2px 6px; border-radius: 6px; background: var(--soft); }
+  #planScaleList li span, #calib .cb-list li span { flex: 1; font-variant-numeric: tabular-nums; }
+  #planScaleList li button, #calib .cb-list li button { padding: 0 6px; font-size: 12px; }
+  #planScaleList li.bad, #calib .cb-list li.bad { background: #fdecea; } #planScaleList li.sus, #calib .cb-list li.sus { outline: 2px solid #b3261e; }
+  .sc-warn, .cb-warn { margin: 4px 0 0; font-size: 13px; color: #2f6b3e; } .sc-warn:empty, .cb-warn:empty { display: none; } .sc-warn.bad, .cb-warn.bad { color: #b3261e; font-weight: 600; }
+  #calib { position: fixed; inset: 0; z-index: 23; background: rgba(15,17,20,.7); display: flex; padding: 16px; }
+  #calib[hidden] { display: none; }
+  #calib .cb-box { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--panel); border-radius: 12px; overflow: hidden; }
+  #calib header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  #calib h2 { margin: 0; font-size: 16px; flex: 1; min-width: 120px; }
+  #calib .cb-imgs { display: flex; gap: 4px; } #calib .cb-imgs:empty { display: none; }
+  #calib .cb-imgs button[aria-pressed=true] { background: var(--ink); color: #fff; border-color: var(--ink); }
+  #calib .cb-stage { position: relative; flex: 1; min-height: 160px; overflow: hidden; background: #2a2d31; touch-action: none; cursor: crosshair; outline-offset: -3px; }
+  #calib .cb-stage.pan { cursor: grabbing; }
+  #calib .cb-stage img { position: absolute; left: 0; top: 0; transform-origin: 0 0; max-width: none; user-select: none; -webkit-user-drag: none; pointer-events: none; }
+  #calib .cb-stage svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+  #calib .cb-zoom { position: absolute; right: 8px; top: 8px; display: flex; flex-direction: column; gap: 4px; }
+  #calib .cb-zoom button { min-width: 36px; padding: 4px 8px; background: rgba(255,255,255,.92); }
+  #calib footer { padding: 8px 12px 10px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; height: 196px; flex: none; overflow-y: auto; } /* fixed: the stage never resizes under a tap */
+  #calib .cb-step { min-height: 2.6em; }
+  #calib .cb-step { margin: 0; color: var(--mute); }
+  #calib .cb-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  #calib .cb-row label { display: flex; gap: 6px; align-items: center; }
+  #calib .cb-row input { font: inherit; width: 90px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
+  #calib .cb-row .sp { flex: 1; }
+  #calib .cb-msg { color: #b3261e; } #calib .cb-msg:empty { display: none; }
+  @media (max-width: 760px) { #calib { padding: 0; } #calib .cb-box { border-radius: 0; } #calib .cb-row input { width: 80px; } #calib footer { height: 236px; } }
+  `;
+  document.head.append(st);
+}
+
+// The calibration window: the image large (wheel / pinch zoom, drag to pan), two clicks = one segment, the real length
+// in cm. pics() = the dialog's images, get() / set(list) = the measurements. Points are stored in pixels of the
+// uploaded image: the window shows exactly that data URL, so its naturalWidth/Height are the uploaded size.
+function calibrator(pics, get, set) {
+  addCalibCss();
+  const el = document.createElement('div'); el.id = 'calib'; el.hidden = true;
+  el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-labelledby', 'cbTitle');
+  el.innerHTML = `<div class="cb-box"><header><h2 id="cbTitle">Ölçek</h2><div class="cb-imgs" role="group" aria-label="Görsel"></div><button type="button" class="cb-x" aria-label="Kapat">✕</button></header>
+    <div class="cb-stage" tabindex="0" aria-label="Görsel: tıkla = nokta koy, sürükle = kaydır, tekerlek ya da iki parmak = yakınlaştır; klavyede + − 0 ve oklar">
+      <img alt="" draggable="false"><svg aria-hidden="true"></svg>
+      <div class="cb-zoom"><button type="button" data-z="in" aria-label="Yakınlaştır">+</button><button type="button" data-z="out" aria-label="Uzaklaştır">−</button><button type="button" data-z="fit" aria-label="Sığdır" title="Sığdır">⤢</button></div>
+    </div>
+    <footer><p class="cb-step" aria-live="polite"></p>
+      <div class="cb-row"><label>Gerçek uzunluk <input id="cbLen" inputmode="decimal" autocomplete="off" placeholder="örn. 90"> cm</label>
+        <button type="button" class="on" id="cbAdd">Ölçüyü ekle</button><span class="sp"></span><button type="button" id="cbDone">Bitti</button></div>
+      <small class="cb-msg" role="alert"></small>
+      <ul class="cb-list" aria-label="Bu görseldeki ölçüler"></ul><p class="cb-warn" role="status"></p></footer></div>`;
+  ($('#newModal') || document.body).append(el); // inside the dialog: the start screen hides other body children, and its Esc stays ours
+  const stage = el.querySelector('.cb-stage'), img = el.querySelector('img'), svg = el.querySelector('svg'), len = el.querySelector('#cbLen');
+  const step = el.querySelector('.cb-step'), msg = (t) => { el.querySelector('.cb-msg').textContent = t || ''; };
+  let cur = 0, v = { k: 1, x: 0, y: 0 }, last = null, pend = { a: null, b: null }, back = null;
+  const W = () => img.naturalWidth || 1, H = () => img.naturalHeight || 1;
+  const box = () => { const r = stage.getBoundingClientRect(); return { w: r.width, h: r.height, l: r.left, t: r.top }; };
+  const fit = () => { const b = box(); v = fitView(W(), H(), b.w, b.h, 24); last = { w: b.w, h: b.h }; draw(); };
+  const setView = (n) => { v = n; draw(); };
+  const local = (e) => { const b = box(); return [e.clientX - b.l, e.clientY - b.t]; };
+
+  function draw() {
+    img.style.width = W() + 'px'; img.style.height = H() + 'px';
+    img.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.k})`;
+    img.style.imageRendering = v.k > 2.5 ? 'pixelated' : 'auto';
+    const ns = 'http://www.w3.org/2000/svg', mk = (t, a) => { const n = document.createElementNS(ns, t); for (const k in a) n.setAttribute(k, a[k]); return n; };
+    const seg = (a, b, col, label) => {
+      const [ax, ay] = toScreen(v, ...a), out = [];
+      out.push(mk('circle', { cx: ax, cy: ay, r: 6, fill: 'none', stroke: '#fff', 'stroke-width': 3 }), mk('circle', { cx: ax, cy: ay, r: 6, fill: 'none', stroke: col, 'stroke-width': 1.5 }));
+      if (b) {
+        const [bx, by] = toScreen(v, ...b);
+        out.unshift(mk('line', { x1: ax, y1: ay, x2: bx, y2: by, stroke: '#fff', 'stroke-width': 5, 'stroke-linecap': 'round' }), mk('line', { x1: ax, y1: ay, x2: bx, y2: by, stroke: col, 'stroke-width': 2.5 }));
+        out.push(mk('circle', { cx: bx, cy: by, r: 6, fill: 'none', stroke: '#fff', 'stroke-width': 3 }), mk('circle', { cx: bx, cy: by, r: 6, fill: 'none', stroke: col, 'stroke-width': 1.5 }));
+        if (label) {
+          const t = mk('text', { x: (ax + bx) / 2, y: (ay + by) / 2 - 10, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 600, fill: col, stroke: '#fff', 'stroke-width': 4, 'paint-order': 'stroke' });
+          t.textContent = label; out.push(t);
+        }
+      }
+      return out;
+    };
+    const rep = scaleReport(get());
+    svg.replaceChildren(...get().flatMap((e, i) => (e.image !== cur ? [] : seg(e.a, e.b, rep.images.find((g) => g.image === cur)?.bad ? '#b3261e' : '#2f6b3e', `${cm(e.m)} cm`))),
+      ...(pend.a ? seg(pend.a, pend.b, '#b0551a', pend.b ? `${trNum(segPx(pend.a, pend.b), 0)} px` : '') : []));
+  }
+  function texts() {
+    step.textContent = get().length >= SCALE_MAX ? `En çok ${SCALE_MAX} ölçü; yenisi için birini sil.`
+      : !pend.a ? '1. Bilinen bir uzunluğun başına tıkla (yakınlaştırıp tam köşeye koy).'
+      : !pend.b ? '2. Uzunluğun sonuna tıkla.'
+      : '3. Gerçek uzunluğu cm olarak yaz ve "Ölçüyü ekle"ye bas. Noktaları sürükleyip düzeltebilirsin.';
+    el.querySelector('#cbAdd').disabled = !pend.b || get().length >= SCALE_MAX;
+    el.querySelector('#cbTitle').textContent = `Ölçek · ${pics()[cur]?.name || 'Görsel ' + (cur + 1)}`;
+    const imgs = el.querySelector('.cb-imgs');
+    imgs.replaceChildren(...(pics().length > 1 ? pics().map((p, i) => {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = `Görsel ${i + 1}`; b.setAttribute('aria-pressed', String(i === cur));
+      const n = get().filter((e) => e.image === i).length; if (n) b.textContent += ` (${n})`;
+      b.onclick = () => show(i); return b;
+    }) : []));
+    fillScaleList(el.querySelector('.cb-list'), el.querySelector('.cb-warn'), get(), cur, (i) => { set(get().filter((_, j) => j !== i)); refresh(); });
+  }
+  function refresh() { if (!el.hidden) { texts(); draw(); } }
+  function show(i) {
+    cur = i; pend = { a: null, b: null }; msg('');
+    img.onload = () => { fit(); texts(); };
+    img.src = pics()[i].data; img.alt = pics()[i].name;
+    if (img.complete && img.naturalWidth) { fit(); }
+    texts();
+  }
+  function close() { el.hidden = true; set(get()); back?.focus?.(); }
+
+  // pointers: one = click (point) / drag a point / pan; two = pinch
+  const pts = new Map(); let mode = null, start = null;
+  const near = (s, p, r) => p && segPx(s, toScreen(v, ...p)) <= r;
+  stage.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('.cb-zoom') || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    stage.setPointerCapture(e.pointerId); pts.set(e.pointerId, local(e));
+    if (pts.size === 2) { const [a, b] = [...pts.values()]; mode = 'pinch'; start = { v, a, b }; stage.classList.remove('pan'); return; }
+    if (pts.size > 2) return;
+    const s = local(e), r = e.pointerType === 'mouse' ? 12 : 24;
+    const hit = near(s, pend.b, r) ? 'b' : near(s, pend.a, r) ? 'a' : null;
+    mode = hit ? 'pt:' + hit : 'click'; start = { v, s, type: e.pointerType };
+    stage.focus({ preventScroll: true });
+  });
+  stage.addEventListener('pointermove', (e) => {
+    if (!pts.has(e.pointerId)) return;
+    const s = local(e); pts.set(e.pointerId, s);
+    if (mode === 'pinch' && pts.size >= 2) { const [a, b] = [...pts.values()]; setView(pinchView(start.v, start.a, start.b, a, b)); return; }
+    if (mode?.startsWith('pt:')) { pend[mode[3]] = clampPt(toImage(v, ...s), W(), H()); draw(); texts(); return; }
+    if (mode === 'click' && segPx(s, start.s) > 5) { mode = 'pan'; stage.classList.add('pan'); }
+    if (mode === 'pan') setView({ k: start.v.k, x: start.v.x + s[0] - start.s[0], y: start.v.y + s[1] - start.s[1] });
+  });
+  const up = (e) => {
+    if (!pts.has(e.pointerId)) return;
+    const s = pts.get(e.pointerId); pts.delete(e.pointerId);
+    if (mode === 'click' && e.type === 'pointerup') place(clampPt(toImage(v, ...s), W(), H()), start.type);
+    if (!pts.size || mode === 'pinch') { mode = pts.size ? 'done' : null; stage.classList.remove('pan'); }
+  };
+  stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
+  stage.addEventListener('wheel', (e) => { e.preventDefault(); const [x, y] = local(e); setView(zoomAt(v, x, y, Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0015)))); }, { passive: false });
+  function place(p, type) {
+    msg('');
+    if (get().length >= SCALE_MAX) return;
+    if (!pend.a || pend.b) pend = { a: p, b: null };
+    else { pend.b = p; if (type === 'mouse') len.focus(); }
+    draw(); texts();
+  }
+  const zoomC = (f) => { const b = box(); setView(zoomAt(v, b.w / 2, b.h / 2, f)); };
+  el.querySelector('.cb-zoom').onclick = (e) => { const z = e.target.closest('button')?.dataset.z; if (z === 'in') zoomC(1.5); else if (z === 'out') zoomC(1 / 1.5); else if (z === 'fit') fit(); };
+  stage.addEventListener('keydown', (e) => {
+    const d = { ArrowLeft: [40, 0], ArrowRight: [-40, 0], ArrowUp: [0, 40], ArrowDown: [0, -40] }[e.key];
+    if (d) { e.preventDefault(); setView({ ...v, x: v.x + d[0], y: v.y + d[1] }); }
+    else if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomC(1.5); }
+    else if (e.key === '-') { e.preventDefault(); zoomC(1 / 1.5); }
+    else if (e.key === '0') { e.preventDefault(); fit(); }
+  });
+  function add() {
+    if (!pend.a || !pend.b) { msg('Önce görselde iki nokta işaretle.'); return; }
+    if (segPx(pend.a, pend.b) < SCALE_MIN_PX) { msg(`İki nokta çok yakın (en az ${SCALE_MIN_PX} piksel): yakınlaştırıp daha uzun bir ölçü seç.`); return; }
+    const m = parseLength(len.value);
+    if (m == null) { msg('Gerçek uzunluğu cm olarak yaz (5–10000), örn. 90 ya da 412.'); len.focus(); return; }
+    set([...get(), { image: cur, a: pend.a, b: pend.b, m }]);
+    pend = { a: null, b: null }; len.value = ''; msg(''); texts(); draw(); stage.focus({ preventScroll: true });
+  }
+  el.querySelector('#cbAdd').onclick = add;
+  len.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
+  el.querySelector('#cbDone').onclick = close; el.querySelector('.cb-x').onclick = close;
+  el.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); if (pend.a) { pend = { a: null, b: null }; draw(); texts(); } else close(); }
+    if (e.key === 'Tab') { // keep focus inside the window
+      const f = [...el.querySelectorAll('button:not(:disabled), input, [tabindex="0"]')].filter((n) => n.offsetParent);
+      const i = f.indexOf(document.activeElement), n = f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length];
+      if (n) { e.preventDefault(); n.focus(); }
+    }
+  });
+  // a resize (window, the list below growing) keeps the image point at the stage centre where it was
+  new ResizeObserver(() => {
+    if (el.hidden) return;
+    const b = box();
+    if (last && (last.w !== b.w || last.h !== b.h)) { v = { ...v, x: v.x + (b.w - last.w) / 2, y: v.y + (b.h - last.h) / 2 }; draw(); }
+    last = { w: b.w, h: b.h };
+  }).observe(stage);
+  return {
+    open(i) {
+      if (!pics().length) return;
+      back = document.activeElement; el.hidden = false; show(Math.min(i, pics().length - 1)); stage.focus({ preventScroll: true });
+    },
+    refresh,
   };
 }

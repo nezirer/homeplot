@@ -62,3 +62,76 @@ test('POST errors read plain text or JSON, never an HTML page', () => {
   assert.equal(postError(500, '<html>x</html>'), 'İş başlatılamadı (HTTP 500)');
   assert.match(postError(0), /ulaşılamadı/);
 });
+
+import { segPx, mpp, toImage, toScreen, fitView, zoomAt, pinchView, clampPt, parseLength, mppText, pctText, scaleReport, scaleWarning, scaleInput, dropImage } from '../ai-ui-logic.js';
+
+const near = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} != ${b}`);
+
+test('scale view maths: fit, screen <-> image, zoom keeps the point under the cursor, pinch', () => {
+  const v = fitView(2400, 1200, 1000, 600, 0);
+  assert.deepEqual(v, { k: 1000 / 2400, x: 0, y: (600 - 500) / 2 });
+  const [px, py] = toImage(v, 500, 300);
+  near(px, 1200); near(py, 600);
+  const s = toScreen(v, px, py); near(s[0], 500); near(s[1], 300);
+  const z = zoomAt(v, 123, 456, 3);
+  near(z.k, v.k * 3);
+  const before = toImage(v, 123, 456), after = toImage(z, 123, 456);
+  near(before[0], after[0]); near(before[1], after[1]);
+  assert.equal(zoomAt(v, 0, 0, 1e6, 0.02, 40).k, 40);
+  // pinch: fingers spread 2x around a fixed midpoint = zoom 2x there; moving both = pan
+  const p = pinchView(v, [400, 300], [600, 300], [300, 300], [700, 300]);
+  near(p.k, v.k * 2);
+  const m0 = toImage(v, 500, 300), m1 = toImage(p, 500, 300); near(m0[0], m1[0]); near(m0[1], m1[1]);
+  const q = pinchView(v, [400, 300], [600, 300], [450, 350], [650, 350]);
+  near(q.k, v.k); near(q.x, v.x + 50); near(q.y, v.y + 50);
+  assert.deepEqual(clampPt([-5, 2000], 2400, 1200), [0, 1200]);
+  // never upscales a tiny image more than 4x
+  assert.equal(fitView(10, 10, 1000, 1000).k, 4);
+});
+
+test('lengths: cm by default, m / mm suffixes, Turkish commas, range 5 cm - 100 m', () => {
+  assert.equal(parseLength('90'), 0.9);
+  assert.equal(parseLength(' 412,5 '), 4.125);
+  assert.equal(parseLength('412 cm'), 4.12);
+  assert.equal(parseLength('4.12 m'), 4.12);
+  assert.equal(parseLength('900mm'), 0.9);
+  for (const bad of ['', 'abc', '4', '-90', '10001', '1e3', '90 inch']) assert.equal(parseLength(bad), null, bad);
+  assert.equal(parseLength('10000'), 100);
+});
+
+test('scale report: m/px per measurement, consistency per image (3 %), the outlier flagged with 3+', () => {
+  const door = { image: 0, a: [100, 100], b: [100, 207], m: 0.9 }; // 107 px
+  const wall = { image: 0, a: [10, 500], b: [498, 500], m: 4.12 }; // 488 px
+  near(segPx(wall.a, wall.b), 488);
+  near(mpp(door), 0.9 / 107);
+  let r = scaleReport([door, wall]);
+  assert.equal(r.bad, false);
+  assert.equal(r.images.length, 1);
+  assert.ok(r.images[0].spread < 0.03);
+  assert.equal(scaleWarning(r.images[0]), null);
+  // 7 % off: a 90 cm door measured over 100 px instead of ~107
+  const off = { image: 0, a: [300, 300], b: [400, 300], m: 0.9 };
+  r = scaleReport([door, wall, off]);
+  assert.equal(r.bad, true);
+  assert.equal(r.images[0].suspect, 2);
+  assert.equal(scaleWarning(r.images[0]), 'Ölçüler tutarsız: %7 fark. Hangisi doğru?');
+  assert.ok(r.entries[2].dev > 0.06 && Math.abs(r.entries[0].dev) < 0.01);
+  // two disagreeing ones: no suspect, just the warning
+  r = scaleReport([wall, off]);
+  assert.equal(r.bad, true); assert.equal(r.images[0].suspect, null);
+  // different images never compare
+  r = scaleReport([wall, { ...off, image: 1 }]);
+  assert.equal(r.bad, false); assert.equal(r.images.length, 2);
+  assert.equal(pctText(0.0321), '3,2'); assert.equal(pctText(0.071), '7');
+  assert.equal(mppText(0.9 / 107), '0,008411 m/piksel');
+  assert.equal(mppText(0.02), '0,02000 m/piksel');
+});
+
+test('scale input follows the API contract; removing an image drops and re-indexes its measurements', () => {
+  assert.equal(scaleInput([]), undefined);
+  const list = [{ image: 0, a: [1.234, 2.25], b: [100.06, 2], m: 0.9 }, { image: 2, a: [0, 0], b: [50, 0], m: 1 }];
+  assert.deepEqual(scaleInput(list), [{ image: 0, a: [1.2, 2.3], b: [100.1, 2], m: 0.9 }, { image: 2, a: [0, 0], b: [50, 0], m: 1 }]);
+  assert.equal(scaleInput(Array(12).fill(list[1])).length, 10);
+  assert.deepEqual(dropImage(list, 1).map((e) => e.image), [0, 1]);
+  assert.deepEqual(dropImage(list, 0).map((e) => e.image), [1]);
+});

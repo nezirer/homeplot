@@ -191,6 +191,13 @@ Design: `ARCHITECTURE.md` → AI runners; HTTP: `docs/API.md` → AI jobs.
   a test checks). Prompts: `ai/prompts/<kind>.md`, placeholders listed in each file's first comment.
 - UI: `ai-ui.js` (settings pane, "Yapay zekâ işleri" dock, start screen "Kat planı fotoğrafından", request "Yapay zekâ ile çiz",
   `#noteFix`), pure logic in `ai-ui-logic.js`; hidden finished jobs per browser in `ev-ai-hidden`.
+- Scale step (optional) of "Kat planı fotoğrafından": each thumbnail's Ölç (or "Görselde ölç") opens `#calib` (built by `ai-ui.js` inside
+  `#newModal`, own injected CSS): the uploaded image large (wheel / pinch zoom, drag pans, + − ⤢ and keys), two clicks (points draggable),
+  the real length in cm (`parseLength`). Points are stored in pixels of the UPLOADED image (the window shows that data URL, so
+  `naturalWidth` = uploaded size) and sent as input `scale` (docs/API.md). Per image m/px; measurements on one image that differ by more than
+  3 % (`scaleReport`, `SCALE_TOL`) show "Ölçüler tutarsız: %7 fark. Hangisi doğru?", the most deviating one outlined, and block Oluştur.
+  Server: `check_scale` (same rules, 400), `{{SCALE}}` in the prompt, `plan_scale_warnings` after the plan (log only). Footer of `#calib` has a
+  fixed height so a tap never resizes the stage under the finger.
 - Claude Code workflows: `glb` (below) and `plan` (`.claude/workflows/plan.js`: floor-plan images → new project).
 - Never run a real paid job in tests; never save a key into the real config.
 

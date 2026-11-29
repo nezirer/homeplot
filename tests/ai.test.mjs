@@ -35,6 +35,8 @@ after(() => {
   fs.rmSync(TMP, { recursive: true, force: true });
 });
 
+// project folders, without the zz-test-* ones other test files create meanwhile (node --test runs files in parallel)
+const projectDirs = () => fs.readdirSync(path.join(ROOT, 'projects')).filter((n) => !n.startsWith('zz-test-')).sort();
 const json = (method, p, body, headers = {}) => fetch(base + p, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
 const job = async (body) => { const r = await json('POST', '/api/jobs', body); return { status: r.status, id: r.status === 202 ? (await r.json()).id : null }; };
 async function until(id, states = ['done', 'failed', 'cancelled'], b = base) {
@@ -143,17 +145,17 @@ test('plan-from-image: a new zz- project from the fake model, never overwriting 
 });
 
 test('invalid model output: the job fails with the validator errors after one retry, no project', async () => {
-  const before = fs.readdirSync(path.join(ROOT, 'projects')).sort();
+  const before = projectDirs();
   const j = await until((await job({ kind: 'plan-from-image', input: { name: 'zz ai bad', images: [PNG], hint: 'fake:bad-plan' } })).id);
   assert.equal(j.state, 'failed');
   assert.match(j.error, /rooms/);
   assert.equal(j.log.filter((l) => l.includes('output rejected')).length, 2);
   assert.ok(fs.existsSync(path.join(JOBS, j.id, 'answer-2.txt')));
-  assert.deepEqual(fs.readdirSync(path.join(ROOT, 'projects')).sort(), before);
+  assert.deepEqual(projectDirs(), before);
 });
 
 test('cancel: a running job is abandoned and its result discarded', async () => {
-  const before = fs.readdirSync(path.join(ROOT, 'projects')).sort();
+  const before = projectDirs();
   const { id } = await job({ kind: 'plan-from-image', input: { name: 'zz ai cancel', images: [PNG], hint: 'fake:slow' } });
   await until(id, ['running']);
   assert.equal((await json('POST', `/api/jobs/${id}/cancel`)).status, 204);
@@ -161,7 +163,7 @@ test('cancel: a running job is abandoned and its result discarded', async () => 
   assert.equal(j.state, 'cancelled');
   await new Promise((r) => setTimeout(r, 3500)); // the fake call returns; nothing may be written
   assert.equal((await (await fetch(`${base}/api/jobs/${id}`)).json()).state, 'cancelled');
-  assert.deepEqual(fs.readdirSync(path.join(ROOT, 'projects')).sort(), before);
+  assert.deepEqual(projectDirs(), before);
   assert.equal((await json('POST', `/api/jobs/${id}/cancel`)).status, 204); // idempotent
 });
 
@@ -188,7 +190,7 @@ test('claude-code runner (fake CLI): plan written to the job folder, validated, 
     assert.match(j.result.project, /^zz-ai-cc(-\d+)?$/);
     assert.ok(j.log.some((l) => l.includes('Bash(node tools/check-plan.mjs:*)')));
     assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT, 'projects', j.result.project, 'plan.json'), 'utf8')).name, 'zz ai cc');
-    const before = fs.readdirSync(path.join(ROOT, 'projects')).sort();
+    const before = projectDirs();
     const id = await post({ kind: 'plan-from-image', runner: 'claude-code', input: { name: 'zz ai cc slow', images: [PNG], hint: 'fake:slow' } });
     await until(id, ['running'], s.base);
     await new Promise((r) => setTimeout(r, 300));
@@ -196,5 +198,83 @@ test('claude-code runner (fake CLI): plan written to the job folder, validated, 
     assert.equal((await fetch(`${s.base}/api/jobs/${id}/cancel`, { method: 'POST' })).status, 204);
     assert.equal((await until(id, undefined, s.base)).state, 'cancelled');
     assert.ok(Date.now() - t < 5000);
-    assert.deepEqual(fs.readdirSync(path.join(ROOT, 'projects')).sort(), before);
+    assert.deepEqual(projectDirs(), before);
   });
+
+// Image headers with a real size (the server reads width/height from them for the scale checks).
+const pngOf = (w, h) => { const b = Buffer.alloc(33); Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b); b.writeUInt32BE(13, 8); b.write('IHDR', 12, 'latin1'); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); return 'data:image/png;base64,' + b.toString('base64'); };
+const jpegOf = (w, h) => { // SOI, an APP0 segment, SOF0 with the size
+  const app = Buffer.from([0xff, 0xe0, 0, 16, ...Buffer.from('JFIF\0'), 1, 1, 0, 0, 1, 0, 1, 0, 0]);
+  const sof = Buffer.from([0xff, 0xc0, 0, 17, 8, h >> 8, h & 255, w >> 8, w & 255, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]);
+  return 'data:image/jpeg;base64,' + Buffer.concat([Buffer.from([0xff, 0xd8]), app, sof, Buffer.from([0xff, 0xd9])]).toString('base64');
+};
+const webpOf = (w, h, kind = 'VP8X') => {
+  const b = Buffer.alloc(40); b.write('RIFF', 0, 'latin1'); b.writeUInt32LE(32, 4); b.write('WEBP', 8, 'latin1'); b.write(kind, 12, 'latin1');
+  if (kind === 'VP8X') { b.writeUIntLE(w - 1, 24, 3); b.writeUIntLE(h - 1, 27, 3); }
+  else if (kind === 'VP8L') { b[20] = 0x2f; b.writeUInt32LE((w - 1) | ((h - 1) << 14), 21); }
+  else { b.set([0x9d, 0x01, 0x2a], 23); b.writeUInt16LE(w, 26); b.writeUInt16LE(h, 28); }
+  return 'data:image/webp;base64,' + b.toString('base64');
+};
+const IMG = pngOf(2400, 1600);
+
+test('plan-from-image scale: contract checks, image sizes from JPEG/PNG/WebP headers, inconsistent measurements refused', async () => {
+  const post = (scale, images = [IMG]) => json('POST', '/api/jobs', { kind: 'plan-from-image', input: { name: 'zz scale bad', images, scale } });
+  const ok = { image: 0, a: [200, 800], b: [1800, 800], m: 4 };
+  for (const [why, scale, images] of [
+    ['empty list', []], ['not a list', ok], ['11 entries', Array(11).fill(ok)],
+    ['image index out of range', [{ ...ok, image: 1 }]], ['image not an int', [{ ...ok, image: 0.5 }]], ['image bool', [{ ...ok, image: false }]],
+    ['point outside', [{ ...ok, b: [2401, 800] }]], ['negative point', [{ ...ok, a: [-1, 0] }]], ['point not a pair', [{ ...ok, a: [1] }]],
+    ['point not numbers', [{ ...ok, a: ['1', 2] }]], ['too short', [{ ...ok, a: [0, 0], b: [6, 7] }]],
+    ['m too small', [{ ...ok, m: 0.04 }]], ['m too large', [{ ...ok, m: 101 }]], ['m missing', [{ image: 0, a: ok.a, b: ok.b }]], ['extra key', [{ ...ok, x: 1 }]],
+    ['size unreadable (no IHDR)', [ok], [PNG]],
+    ['outside a JPEG', [{ ...ok, b: [1700, 800] }], [jpegOf(1600, 1200)]],
+    ['outside a WebP VP8X', [{ ...ok, b: [1700, 800] }], [webpOf(1600, 1200)]],
+    ['outside a WebP VP8L', [{ ...ok, b: [1700, 800] }], [webpOf(1600, 1200, 'VP8L')]],
+    ['outside a WebP VP8', [{ ...ok, b: [1700, 800] }], [webpOf(1600, 1200, 'VP8 ')]],
+  ]) assert.equal((await post(scale, images)).status, 400, why);
+  // 7 % apart on one image: 400 with a message that says so
+  const r = await post([ok, { image: 0, a: [100, 100], b: [100, 436], m: 0.9 }]); // 0.0025 vs 0.00268 m/px
+  assert.equal(r.status, 400);
+  const text = r.statusText + ' ' + await r.text();
+  assert.match(text, /disagree by 7\.1 %/);
+  assert.match(text, /images\[0\]/);
+  // the same pair on two images is fine (each image has its own scale), as are the image kinds whose size we read
+  const jobs = [];
+  for (const [scale, images] of [
+    [[ok, { image: 1, a: [100, 100], b: [100, 436], m: 0.9 }], [IMG, IMG]],
+    [[{ ...ok, b: [1500, 800] }], [jpegOf(1600, 1200)]],
+    [[{ ...ok, b: [1500, 800] }], [webpOf(1600, 1200)]], [[{ ...ok, b: [1500, 800] }], [webpOf(1600, 1200, 'VP8L')]], [[{ ...ok, b: [1500, 800] }], [webpOf(1600, 1200, 'VP8 ')]],
+  ]) {
+    const x = await post(scale, images);
+    assert.equal(x.status, 202, JSON.stringify(scale));
+    jobs.push((await x.json()).id);
+  }
+  for (const id of jobs) await until(id); // let them finish (and be cleaned up) before the next test
+});
+
+test('plan-from-image scale: metres per pixel in the prompt, the plan checked against it in the log', async () => {
+  // fake plan: outer faces 4 x 3 m. 1600 px = 4 m and 1200 px = 3 m -> 0.0025 m/px, the image is 6 x 4 m
+  const scale = [{ image: 0, a: [200, 800], b: [1800, 800], m: 4 }, { image: 0, a: [100, 200], b: [100, 1400], m: 3 }];
+  const a = await until((await job({ kind: 'plan-from-image', input: { name: 'zz scale ok', images: [IMG], scale } })).id);
+  assert.equal(a.state, 'done', JSON.stringify(a));
+  const prompt = fs.readFileSync(path.join(JOBS, a.id, 'prompt.txt'), 'utf8');
+  assert.match(prompt, /Image 1 \(2400 x 1600 px\): 0\.002500 m per pixel/);
+  assert.match(prompt, /from \(200\.0, 800\.0\) to \(1800\.0, 800\.0\): 1600\.0 px = 4\.000 m/);
+  assert.match(prompt, /use them over every other scale cue/);
+  assert.ok(!prompt.includes('{{SCALE}}'));
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(JOBS, a.id, 'input.json'), 'utf8')).scale, scale);
+  assert.ok(a.log.some((l) => /scale: image 1 0\.002500 m\/px from 2 measurements/.test(l)));
+  assert.ok(a.log.some((l) => /scale check: plan 4\.00 x 3\.00 m inside image 1 \(6\.00 x 4\.00 m\)/.test(l)), a.log.join('\n'));
+  assert.ok(a.log.some((l) => /measurement 1 \(4\.000 m\) matches .* 4\.000 m \(\+0\.0 %\)/.test(l)));
+  assert.ok(a.log.some((l) => /measurement 2 \(3\.000 m\) matches .* 3\.000 m \(\+0\.0 %\)/.test(l)));
+  assert.ok(!a.log.some((l) => l.includes('warning: scale')));
+  // a wrong scale only warns: the plan is far smaller than the image says and a segment matches nothing
+  const b = await until((await job({ kind: 'plan-from-image', input: { name: 'zz scale off', images: [IMG], scale: [{ image: 0, a: [0, 0], b: [250, 0], m: 2.5 }] } })).id);
+  assert.equal(b.state, 'done');
+  assert.ok(b.log.some((l) => /warning: scale check: the plan \(4\.00 x 3\.00 m\) covers under a quarter of image 1 at the measured scale \(24\.00 x 16\.00 m\)/.test(l)), b.log.join('\n'));
+  assert.ok(b.log.some((l) => /warning: scale check: measurement 1 \(2\.500 m\): no plan length.*nearest/.test(l)));
+  // without scale the prompt says so and nothing is checked
+  const c = await until((await job({ kind: 'plan-from-image', input: { name: 'zz scale none', images: [IMG] } })).id);
+  assert.match(fs.readFileSync(path.join(JOBS, c.id, 'prompt.txt'), 'utf8'), /\(none: read the scale from the drawing/);
+  assert.ok(!c.log.some((l) => /scale( check)?:/.test(l)));
+});

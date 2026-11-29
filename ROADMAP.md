@@ -27,7 +27,9 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 
 - **AI runners**: jobs API, Claude Code headless runner (subscription), model API runner (Anthropic,
   OpenAI-compatible: OpenAI, OpenRouter, Gemini, Ollama), keys on local disk, "Yapay zekâ" settings tab, jobs panel.
-- **Plan from a photo**: floor-plan image → validated new project (`tools/check-plan.mjs`, `plan` workflow).
+- **Plan from a photo**: floor-plan image → validated new project (`tools/check-plan.mjs`, `plan` workflow), with an
+  optional scale step: mark known lengths on the image (zoom/pan, touch), consistency check, m/px in the prompt, the
+  plan checked against it.
 - **Model from a request** and **fix my notes** as one-click jobs.
 - **Security**: Host/Origin checks so other web pages cannot write to the local server.
 
@@ -36,7 +38,6 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - English interface (i18n), switched by Ayarlar → Arayüz dili; then README screenshots (furnished sample flat, 2x:
   plan, 3D, walk, Yapı drawing, a render, AI settings) and a short demo video.
 - GitHub Pages landing page (`docs/`) and a v0.1 release zip.
-- Scale step for plan import: pick a known length on the image (a door, a dimension line).
 - DXF import (CAD), then DWG via conversion.
 - New project "Duvarları kendin çiz": rooms and floors from drawn walls.
 - Yapı gaps: a split-off room does not take `trim`/`coffer`/`drop`; a dragged door can overlap another opening; no

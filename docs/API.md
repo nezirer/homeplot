@@ -79,11 +79,25 @@ Design: `ARCHITECTURE.md` → AI runners. Code: `ai/` (`config.py` keys and sett
 
 | Kind | `input` | `result` | Checks before anything is written |
 |---|---|---|---|
-| `plan-from-image` | `{ name: 1-80 chars, images: [1-4 data URLs, JPEG/PNG/WebP, ≤ 8 MB each], hint?: ≤ 2000 chars }` | `{ project }` | `valid_plan` + `node tools/check-plan.mjs` (skipped with a log line without Node). Creates a NEW project: id from the name (as `slug()`), `-2`, `-3`… when taken, never `ev`, never an existing folder; `name` = the given name |
+| `plan-from-image` | `{ name: 1-80 chars, images: [1-4 data URLs, JPEG/PNG/WebP, ≤ 8 MB each], hint?: ≤ 2000 chars, scale?: [measurements, see below] }` | `{ project }` | `valid_plan` + `node tools/check-plan.mjs` (skipped with a log line without Node). Creates a NEW project: id from the name (as `slug()`), `-2`, `-3`… when taken, never `ev`, never an existing folder; `name` = the given name |
 | `model-from-request` | `{ request?: id in notlar/[<project>/]istekler.md, text?: ≤ 4000 chars, photos?: [≤ 4 data URLs], w?, d?, h?: metres }` (request or text needed; size from the request line when not given) | `{ model }` | source may import only `three`, `three/addons/…`, `../../catalog.js` and use no `process`/`require`/`eval`/`fetch`/dynamic import…; then `node models/export.mjs <id>` (fails without Node); exported size within 2 cm of the asked size, `meta.req` = the request id. New id: not in `models/models.json`, `CATALOG` or `models/src/`. On failure the source, GLB and manifest entry are removed |
 | `fix-notes` | `{ hint?: ≤ 2000 chars }`, `project` required | `{ summary }` | Claude Code only (400 for `runner: "api"`). Tools: Read/Write/Edit/Glob/Grep, `npm test`, `node tools/check-plan.mjs`, `node models/export.mjs`, `git log/diff/status`. If the project's `plan.json` changed and fails the plan checks, it is restored |
 
-Prompt placeholders (`{{NAME}}`, `{{HINT}}`, `{{SAMPLE_PLAN}}`, `{{FLOORS}}`, `{{OUTPUT_PATH}}`, `{{REQUEST}}`, `{{SIZE}}`,
+**`plan-from-image` `scale`** (optional; the start screen's Ölç step and the DXF import send it): `[{ image, a: [x, y], b: [x, y], m }]`,
+1-10 entries. `image` = index into `images`; `a`, `b` = pixel coordinates in that image **as uploaded** (x right, y down from
+the top-left corner; a client that downscales before upload converts to the downscaled pixels); `m` = the real length of
+a-b in metres. 400 when: not 1-10 entries, an unknown key, `image` not an integer index, the image size cannot be read
+from its header (JPEG SOF, PNG IHDR, WebP VP8/VP8L/VP8X), a point outside `0..width` × `0..height`, |ab| < 10 px,
+`m` outside 0.05-100, or two measurements on the SAME image whose metres per pixel differ by more than 3 % (max / min - 1;
+the message names the image and both values: "scale: the measurements on images[0] disagree by 7.1 % (…); remove the
+wrong one"). Images are independent: each has its own scale. The job puts per image m/px and the segments into the prompt
+(`{{SCALE}}`: use them over every other scale cue) and logs `scale: image 1 0.003125 m/px from 2 measurements`. After the
+model answers, a best-effort check writes `scale check: …` lines (prefixed `warning:` when off) into the job log: the
+plan's wall bounding box against the image extent × m/px (warns above 115 % or under 25 %), and each segment against the
+nearest plan length in the same direction (wall, wall thickness, opening width, room edge; warns beyond 5 %). Never a
+failure. The prompt sent is kept as `jobs/<id>/prompt.txt`.
+
+Prompt placeholders (`{{NAME}}`, `{{HINT}}`, `{{SCALE}}`, `{{SAMPLE_PLAN}}`, `{{FLOORS}}`, `{{OUTPUT_PATH}}`, `{{REQUEST}}`, `{{SIZE}}`,
 `{{MODEL_ID}}`, `{{PROJECT}}`) are filled by `ai/jobs.py`; a leading `<!-- … -->` comment in a prompt file is dropped.
 `OUTPUT_PATH` is empty for the api runner (answer = one fenced block) and the file to write for Claude Code.
 

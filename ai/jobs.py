@@ -1,7 +1,7 @@
 # AI jobs: a queue run by one background worker thread, one job at a time. Each job keeps its JSON and inputs in
 # jobs/<id>/ (env HOMEPLOT_JOBS_DIR overrides the folder, for tests); the last 50 are kept, in memory and on disk.
 # Every output is validated by the server before it is written: an AI never overwrites a project or a model.
-import base64, binascii, json, os, queue, random, re, shutil, string, subprocess, threading, time
+import base64, binascii, json, math, os, queue, random, re, shutil, string, struct, subprocess, threading, time
 
 from . import claude_code, config, providers
 
@@ -73,6 +73,178 @@ def extract(text, langs):
         if m[1].lower() in langs:
             return m[2]
     return None
+
+
+def image_size(b):
+    """(width, height) in pixels from a JPEG / PNG / WebP header (stdlib only), or None when it cannot be read."""
+    try:
+        if b[:8] == b'\x89PNG\r\n\x1a\n' and b[12:16] == b'IHDR':
+            return struct.unpack('>II', b[16:24])
+        if b[:4] == b'RIFF' and b[8:12] == b'WEBP':
+            c = b[12:16]
+            if c == b'VP8 ' and b[23:26] == b'\x9d\x01\x2a':
+                w, h = struct.unpack('<HH', b[26:30])
+                return w & 0x3fff, h & 0x3fff
+            if c == b'VP8L' and b[20] == 0x2f:
+                v = int.from_bytes(b[21:25], 'little')
+                return (v & 0x3fff) + 1, ((v >> 14) & 0x3fff) + 1
+            if c == b'VP8X':
+                return int.from_bytes(b[24:27], 'little') + 1, int.from_bytes(b[27:30], 'little') + 1
+            return None
+        if b[:2] == b'\xff\xd8':
+            i = 2
+            while i + 4 <= len(b):
+                if b[i] != 0xFF:
+                    return None
+                while i < len(b) and b[i] == 0xFF:  # fill bytes
+                    i += 1
+                mk = b[i]
+                i += 1
+                if mk in (0x01, 0xD8) or 0xD0 <= mk <= 0xD7:
+                    continue
+                if mk in (0xD9, 0xDA):  # end / start of scan before any frame header
+                    return None
+                ln = struct.unpack('>H', b[i:i + 2])[0]
+                if 0xC0 <= mk <= 0xCF and mk not in (0xC4, 0xC8, 0xCC):
+                    h, w = struct.unpack('>HH', b[i + 3:i + 7])
+                    return (w, h) if w and h else None
+                i += ln
+    except (struct.error, IndexError):
+        return None
+    return None
+
+
+SCALE_TOL = 0.03  # user measurements on one image may disagree by at most 3 % (same rule as ai-ui-logic.js)
+
+
+def num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def check_scale(scale, sizes):
+    """Validates plan-from-image `scale` ([{ image, a, b, m }], pixels of the uploaded images, sizes = [(w, h)|None]).
+    Returns the clean list. Raises BadInput (also when measurements on one image disagree by more than 3 %)."""
+    if not isinstance(scale, list) or not 1 <= len(scale) <= 10:
+        raise BadInput('scale must be a list of 1-10 measurements')
+    out = []
+    for n, e in enumerate(scale, 1):
+        if not isinstance(e, dict) or set(e) - {'image', 'a', 'b', 'm'}:
+            raise BadInput(f'scale {n}: must be {{ image, a, b, m }}')
+        img = e.get('image')
+        if not isinstance(img, int) or isinstance(img, bool) or not 0 <= img < len(sizes):
+            raise BadInput(f'scale {n}: image must be an index into images (0-{len(sizes) - 1})')
+        if sizes[img] is None:
+            raise BadInput(f'scale {n}: the size of images[{img}] cannot be read from its header')
+        w, h = sizes[img]
+        pts = []
+        for k in ('a', 'b'):
+            p = e.get(k)
+            if not isinstance(p, list) or len(p) != 2 or not all(num(x) for x in p):
+                raise BadInput(f'scale {n}: {k} must be [x, y] in pixels')
+            if not (0 <= p[0] <= w and 0 <= p[1] <= h):
+                raise BadInput(f'scale {n}: {k} lies outside images[{img}] ({w} x {h} px)')
+            pts.append([float(p[0]), float(p[1])])
+        px = math.dist(*pts)
+        if px < 10:
+            raise BadInput(f'scale {n}: a and b must be at least 10 px apart')
+        m = e.get('m')
+        if not num(m) or not 0.05 <= m <= 100:
+            raise BadInput(f'scale {n}: m must be 0.05-100 (metres)')
+        out.append({'image': img, 'a': pts[0], 'b': pts[1], 'm': float(m)})
+    for g in scale_groups(out):
+        if g['spread'] > SCALE_TOL:
+            raise BadInput(f'scale: the measurements on images[{g["image"]}] disagree by {g["spread"] * 100:.1f} % '
+                           f'({g["lo"]:.5f} vs {g["hi"]:.5f} m/px); remove the wrong one')
+    return out
+
+
+def scale_groups(scale):
+    """Per image: { image, n, mpp (mean), lo, hi, spread (hi / lo - 1), entries: [(entry, px, mpp)] }."""
+    groups = {}
+    for e in scale:
+        px = math.dist(e['a'], e['b'])
+        groups.setdefault(e['image'], []).append((e, px, e['m'] / px))
+    out = []
+    for img in sorted(groups):
+        v = [x[2] for x in groups[img]]
+        out.append({'image': img, 'n': len(v), 'mpp': sum(v) / len(v), 'lo': min(v), 'hi': max(v),
+                    'spread': max(v) / min(v) - 1, 'entries': groups[img]})
+    return out
+
+
+def scale_prompt(scale, sizes):
+    """The {{SCALE}} text of the plan-from-image prompt."""
+    if not scale:
+        return '(none: read the scale from the drawing as described below)'
+    lines = ['The user measured known lengths on the images. These are exact: use them over every other scale cue '
+             '(printed dimensions, door widths, the notes above). Pixel coordinates are in the attached image as sent: '
+             'x to the right, y DOWN from its top-left corner (the plan\'s +y is up on the image, so flip y). '
+             'A length in the plan = its length in pixels x the image\'s metres per pixel.', '']
+    for g in scale_groups(scale):
+        w, h = sizes[g['image']]
+        lines.append(f'- Image {g["image"] + 1} ({w} x {h} px): {g["mpp"]:.6f} m per pixel '
+                     f'(1 m = {1 / g["mpp"]:.1f} px; {g["n"]} measurement{"s" if g["n"] > 1 else ""}'
+                     + (f', agreeing within {g["spread"] * 100:.1f} %' if g['n'] > 1 else '') + ')')
+        for e, px, _ in g['entries']:
+            (ax, ay), (bx, by) = e['a'], e['b']
+            lines.append(f'  - from ({ax:.1f}, {ay:.1f}) to ({bx:.1f}, {by:.1f}): {px:.1f} px = {e["m"]:.3f} m')
+    lines += ['', 'Find what each measured segment is on the drawing (a wall, a door, a dimension line) and make that '
+              'length exactly right in your plan. Say in `notes` that the scale came from the user\'s measurements.']
+    return '\n  '.join(lines)  # indented under the prompt's bullet
+
+
+def plan_scale_warnings(plan, scale, sizes):
+    """Best effort check of a plan against the user's measurements; returns warning lines for the job log
+    (never an error: the plan already passed validation)."""
+    if not scale:
+        return []
+    warn, info = [], []
+    walls = [w for w in plan.get('faceWalls') or [] if isinstance(w, list) and len(w) >= 5 and all(num(x) for x in w[:5])]
+    if walls:
+        xs = [x for w in walls for x in (w[0], w[2])]
+        ys = [y for w in walls for y in (w[1], w[3])]
+        pw, ph = max(xs) - min(xs), max(ys) - min(ys)
+        for g in scale_groups(scale):
+            iw, ih = (s * g['mpp'] for s in sizes[g['image']])
+            # the drawing fits inside the image (with some slack), and fills a fair part of it
+            if pw > iw * 1.15 or ph > ih * 1.15:
+                warn.append(f'scale check: the plan ({pw:.2f} x {ph:.2f} m) is larger than image {g["image"] + 1} at the '
+                            f'measured scale ({iw:.2f} x {ih:.2f} m)')
+            elif max(pw / iw, ph / ih) < 0.25:
+                warn.append(f'scale check: the plan ({pw:.2f} x {ph:.2f} m) covers under a quarter of image '
+                            f'{g["image"] + 1} at the measured scale ({iw:.2f} x {ih:.2f} m)')
+            else:
+                info.append(f'scale check: plan {pw:.2f} x {ph:.2f} m inside image {g["image"] + 1} ({iw:.2f} x {ih:.2f} m)')
+    # candidate lengths with a direction: wall faces, wall centre lines are the same length; openings; room edges
+    cands = []
+    for i, w in enumerate(walls):
+        cands.append((math.dist(w[:2], w[2:4]), math.atan2(w[3] - w[1], w[2] - w[0]), f'wall {i}'))
+        cands.append((w[4], math.atan2(w[2] - w[0], -(w[3] - w[1])), f'wall {i} thickness'))
+    for i, o in enumerate(plan.get('openings') or []):
+        if isinstance(o, list) and len(o) >= 7 and all(num(x) for x in (o[4], o[6])):
+            cands.append((o[4], math.radians(o[6]), f'opening {i} ({o[0]}) width'))
+    for i, r in enumerate(plan.get('rooms') or []):
+        pts = r[2] if isinstance(r, list) and len(r) >= 3 and isinstance(r[2], list) else []
+        if len(pts) >= 6 and all(num(x) for x in pts):
+            name = r[0] if isinstance(r[0], str) else f'room {i}'
+            n = len(pts) // 2
+            for k in range(n):
+                a, b = pts[2 * k:2 * k + 2], pts[2 * ((k + 1) % n):2 * ((k + 1) % n) + 2]
+                cands.append((math.dist(a, b), math.atan2(b[1] - a[1], b[0] - a[0]), f'{name} edge'))
+    for n, e in enumerate(scale, 1):
+        ang = math.atan2(-(e['b'][1] - e['a'][1]), e['b'][0] - e['a'][0])  # image y down -> plan y up
+        same = [(L, what) for L, a, what in cands
+                if L > 0 and abs(math.sin(a - ang)) < math.sin(math.radians(10))]  # parallel either way
+        if not same:
+            continue
+        L, what = min(same, key=lambda c: abs(c[0] - e['m']))
+        d = L / e['m'] - 1
+        if abs(d) > 0.05:
+            warn.append(f'scale check: measurement {n} ({e["m"]:.3f} m): no plan length in that direction is within 5 %; '
+                        f'nearest {what} {L:.3f} m ({d * 100:+.1f} %)')
+        else:
+            info.append(f'scale check: measurement {n} ({e["m"]:.3f} m) matches {what} {L:.3f} m ({d * 100:+.1f} %)')
+    return info + ['warning: ' + w for w in warn]
 
 
 class Manager:
@@ -224,7 +396,12 @@ class Manager:
             raise BadInput('name must be 1-80 characters')
         if not isinstance(hint, str) or len(hint) > 2000:
             raise BadInput('hint must be at most 2000 characters')
-        return self.images(inp.get('images'), 1, 4, 'image'), {'name': name.strip(), 'hint': hint.strip()}
+        files = self.images(inp.get('images'), 1, 4, 'image')
+        clean = {'name': name.strip(), 'hint': hint.strip()}
+        if inp.get('scale') is not None:
+            sizes = [image_size(b) for _, b in files]
+            clean['scale'], clean['sizes'] = check_scale(inp['scale'], sizes), sizes
+        return files, clean
 
     def check_model_from_request(self, project, inp):
         req, text = inp.get('request'), inp.get('text', '')
@@ -430,9 +607,14 @@ class Manager:
                 sample = f.read()
         except OSError:
             sample = ''
-        values = {'SAMPLE_PLAN': sample, 'HINT': inp['hint'] or '(none)', 'NAME': inp['name'], 'JOB_DIR': self.rel(d),
+        scale, sizes = inp.get('scale') or [], [tuple(x) if x else None for x in inp.get('sizes') or []]
+        for g in scale_groups(scale):
+            self.log(jid, f'scale: image {g["image"] + 1} {g["mpp"]:.6f} m/px from {g["n"]} measurement' + ('s' if g['n'] > 1 else ''))
+        values = {'SAMPLE_PLAN': sample, 'HINT': inp['hint'] or '(none)', 'NAME': inp['name'], 'SCALE': scale_prompt(scale, sizes), 'JOB_DIR': self.rel(d),
                   'OUTPUT': self.rel(out), 'OUTPUT_PATH': self.rel(out) if j['runner'] == 'claude-code' else '', 'FLOORS': self.floors(), 'IMAGES': ', '.join(self.rel(d, n) for n in imgs), 'RUNNER': j['runner']}
         prompt = self.prompt('plan-from-image', values)
+        with open(os.path.join(d, 'prompt.txt'), 'w', encoding='utf-8') as f:  # what the model was told (debugging, tests)
+            f.write(prompt)
         candidate = os.path.join(d, 'candidate.json')
 
         def check(text):
@@ -464,6 +646,8 @@ class Manager:
             if errs:
                 raise RuntimeError('the plan did not pass validation: ' + '; '.join(errs[:10]))
         self.check_cancel(priv)
+        for line in plan_scale_warnings(plan, scale, sizes):
+            self.log(jid, line)
         pid = self.new_project(plan, inp['name'])
         self.log(jid, f'created project {pid}')
         self.finish(jid, state='done', result={'project': pid})
