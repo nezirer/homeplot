@@ -55,6 +55,15 @@ export function moveWalls(plan, wis, d) {
     if (inBody(x1, y1) || inBody(x2, y1)) a[1] += dy;
     if (inBody(x1, y2) || inBody(x2, y2)) a[3] += dy;
   }
+  // a wall that got shorter (its end rides on a moved wall) keeps its doors/windows inside it and apart
+  const resized = new Set(p.faceWalls.map((w, i) => i).filter((i) => !wis.includes(i) && p.faceWalls[i].some((v, k) => k < 4 && v !== plan.faceWalls[i][k])));
+  p.openings.forEach((o, i) => {
+    const wi = hosts[i];
+    if (!resized.has(wi)) return;
+    const g = frame(p.faceWalls[wi]), a = local(g, o[1], o[2]).along, to = freeAlong(p, wi, a, o[4], i);
+    if (to == null || Math.abs(to - a) < 1e-9) return;
+    o[1] += g.ux * (to - a); o[2] += g.uy * (to - a);
+  });
   return p;
 }
 
@@ -158,12 +167,14 @@ export function setThickness(plan, wi, t) {
   return p;
 }
 
-// Slide opening oi along its wall so its centre is under the plan point (x, y); it stays fully inside the wall.
+// Slide opening oi along its wall so its centre is as near the plan point (x, y) as it fits: fully inside the wall and
+// OPENING_GAP clear of the wall's other openings (freeAlong; it can hop past a neighbour into the next free stretch).
+// Plan unchanged if it fits nowhere.
 export function moveOpening(plan, oi, x, y) {
   const p = clone(plan), o = p.openings[oi], wi = hostWall(plan, plan.openings[oi]);
   if (wi < 0) return p;
-  const f = frame(p.faceWalls[wi]), half = o[4] / 2, cur = local(f, o[1], o[2]).along;
-  const to = Math.min(Math.max(local(f, x, y).along, half), f.L - half);
+  const f = frame(p.faceWalls[wi]), cur = local(f, o[1], o[2]).along, to = freeAlong(plan, wi, local(f, x, y).along, o[4], oi);
+  if (to == null) return p;
   o[1] += f.ux * (to - cur); o[2] += f.uy * (to - cur);
   return p;
 }
@@ -259,20 +270,111 @@ export function uniqueRoomName(names, name) {
   for (let i = 2; ; i++) if (!names.includes(`${base} ${i}`)) return `${base} ${i}`;
 }
 
+// Rectangle [x1, y1, x2, y2, …rest] (coffer / drop ceiling) cut down to the part `pts` of a room split along a -> b:
+// the bounding box of the rectangle's overlap with the part; when an axis-aligned split line crosses the whole
+// rectangle (a, b given), the rectangle is cut exactly at the line. null if what is left is under 0.1 m² or narrower than 0.2 m.
+// shortcut: a diagonal split (Alt) or a line ending inside the rectangle keeps the overlap's bounding box, which can
+// reach over the line into the other part; upgrade to polygon ceilings if such rooms show up.
+export function clipRect(rect, pts, a = null, b = null) {
+  const [ax, ay] = a || [NaN, NaN], [bx, by] = b || [NaN, NaN]; // no line: the overlap's bounding box only
+  const [x1, y1, x2, y2] = rect, X0 = Math.min(x1, x2), X1 = Math.max(x1, x2), Y0 = Math.min(y1, y2), Y1 = Math.max(y1, y2);
+  const I = clipToBox(pts, X0, Y0, X1, Y1);
+  if (I.length < 6 || polyArea(I) < 1e-6) return null;
+  const xs = I.filter((_, i) => i % 2 === 0), ys = I.filter((_, i) => i % 2 === 1);
+  let r = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  const [cx, cy] = centroid(I), E = 1e-6;
+  if (Math.abs(ax - bx) < E && Math.min(ay, by) <= Y0 + TOL && Math.max(ay, by) >= Y1 - TOL) { if (cx < ax) r[2] = Math.min(r[2], ax); else r[0] = Math.max(r[0], ax); }
+  if (Math.abs(ay - by) < E && Math.min(ax, bx) <= X0 + TOL && Math.max(ax, bx) >= X1 - TOL) { if (cy < ay) r[3] = Math.min(r[3], ay); else r[1] = Math.max(r[1], ay); }
+  r = r.map(mm);
+  const w = r[2] - r[0], h = r[3] - r[1];
+  if (w < 0.2 - E || h < 0.2 - E || w * h < 0.1 - E) return null;
+  if (r[0] === X0 && r[1] === Y0 && r[2] === X1 && r[3] === Y1) return rect; // untouched: keep it as written
+  const ox = x1 <= x2 ? [r[0], r[2]] : [r[2], r[0]], oy = y1 <= y2 ? [r[1], r[3]] : [r[3], r[1]]; // the input's corner order
+  return [ox[0], oy[0], ox[1], oy[1], ...rect.slice(4)];
+}
+// Sutherland–Hodgman: polygon pts (any shape) clipped to the box (convex), flat [x,y,…].
+function clipToBox(pts, x0, y0, x1, y1) {
+  let out = [];
+  for (let i = 0; i < pts.length; i += 2) out.push([pts[i], pts[i + 1]]);
+  for (const [inside, cut] of [
+    [([x]) => x >= x0, (p, q) => [x0, p[1] + (q[1] - p[1]) * (x0 - p[0]) / (q[0] - p[0])]],
+    [([x]) => x <= x1, (p, q) => [x1, p[1] + (q[1] - p[1]) * (x1 - p[0]) / (q[0] - p[0])]],
+    [([, y]) => y >= y0, (p, q) => [p[0] + (q[0] - p[0]) * (y0 - p[1]) / (q[1] - p[1]), y0]],
+    [([, y]) => y <= y1, (p, q) => [p[0] + (q[0] - p[0]) * (y1 - p[1]) / (q[1] - p[1]), y1]],
+  ]) {
+    const inp = out; out = [];
+    inp.forEach((q, i) => {
+      const p = inp[(i + inp.length - 1) % inp.length];
+      if (inside(q)) { if (!inside(p)) out.push(cut(p, q)); out.push(q); } else if (inside(p)) out.push(cut(p, q));
+    });
+    if (!out.length) return [];
+  }
+  return out.flat();
+}
+function centroid(pts) {
+  let a = 0, cx = 0, cy = 0;
+  for (let i = 0; i < pts.length; i += 2) {
+    const j = (i + 2) % pts.length, c = pts[i] * pts[j + 1] - pts[j] * pts[i + 1];
+    a += c; cx += (pts[i] + pts[j]) * c; cy += (pts[i + 1] + pts[j + 1]) * c;
+  }
+  return [cx / (3 * a), cy / (3 * a)];
+}
+// Does polygon pts still have the side `side` (N/S/E/W) of the room it was cut from, whose extreme on that side is v?
+// (a ceiling beam runs along that side: the part keeps it only if it has a stretch of that edge)
+function hasSide(pts, side, v) {
+  const k = side === 'N' || side === 'S' ? 1 : 0, on = [];
+  for (let i = 0; i < pts.length; i += 2) if (Math.abs(pts[i + k] - v) < 0.01) on.push(pts[i + 1 - k]);
+  return on.length >= 2 && Math.max(...on) - Math.min(...on) > 0.05;
+}
+const sideValue = (pts, side) => { const v = pts.filter((_, i) => i % 2 === (side === 'N' || side === 'S' ? 1 : 0)); return side === 'N' || side === 'E' ? Math.max(...v) : Math.min(...v); };
+
+// Room options for part `pts` of room options `opt` split along a -> b: tile, trim, tray as they are; coffer/drop
+// clipped (clipRect, dropped when too small); beam only if the part still has that side. Other keys only when keepRest
+// (the larger part keeps the room's own options). Returns the options object or undefined when empty.
+export function splitOpts(opt, pts, orig, a, b, keepRest) {
+  if (!opt) return undefined;
+  const out = keepRest ? { ...opt } : {};
+  for (const k of ['tile', 'trim', 'tray']) if (k in opt) out[k] = opt[k];
+  for (const k of ['coffer', 'drop']) {
+    if (!Array.isArray(opt[k])) continue;
+    const r = clipRect(opt[k], pts, a, b);
+    if (r) out[k] = r; else delete out[k];
+  }
+  if (opt.beam) { if (hasSide(pts, opt.beam, sideValue(orig, opt.beam))) out.beam = opt.beam; else delete out.beam; }
+  return Object.keys(out).length ? out : undefined;
+}
+
+// Options for the polygons a room was cut into (any cut: a drawn wall, a partition): polys[0] is the part that keeps
+// the room (all its options, coffer/drop/beam fitted to it), the others get tile/trim/tray and fitted coffer/drop/beam.
+// line = [a, b] of an axis-aligned cut, for exact coffer/drop edges (optional). Returns one options object or undefined
+// per polygon. Use it wherever a room is split, so every path treats room options alike.
+export function partOptions(room, polys, line = []) {
+  return polys.map((pts, i) => splitOpts(room[3], pts, room[2], line[0], line[1], i === 0));
+}
+
 // A wall drawn a -> b (centre line) splits every room it crosses boundary to boundary. The larger part keeps the room's
-// name, floor and options; the smaller one is appended (room indices, and with them per-room floors in the designs,
-// stay put) as "<name> 2" with the same floor (and wall tiles, if any). Returns { plan, split: [[name, newName]] }.
+// name, floor and options (coffer/drop/beam cut to it: splitOpts); the smaller one is appended (room indices, and with
+// them per-room floors in the designs, stay put) as "<name> 2" with the same floor and the options that apply to it.
+// Returns { plan, split: [[name, newName]], rooms: [[index, newIndex]] } (rooms: to copy the design's floor choice).
 export function splitRooms(plan, a, b) {
-  const p = clone(plan), split = [];
+  const p = clone(plan), split = [], rooms = [];
   plan.rooms.forEach((r, ri) => {
     const parts = splitRoom(r[2], a, b);
     if (!parts) return;
-    const name = uniqueRoomName(p.rooms.map((x) => x[0]), r[0]), opt = p.rooms[ri][3];
+    const name = uniqueRoomName(p.rooms.map((x) => x[0]), r[0]), [o1, o2] = partOptions(r, parts, [a, b]);
     p.rooms[ri][2] = parts[0];
-    p.rooms.push(opt?.tile ? [name, r[1], parts[1], { tile: opt.tile }] : [name, r[1], parts[1]]);
-    split.push([r[0], name]);
+    if (o1) p.rooms[ri][3] = o1; else p.rooms[ri].length = 3;
+    p.rooms.push(o2 ? [name, r[1], parts[1], o2] : [name, r[1], parts[1]]);
+    split.push([r[0], name]); rooms.push([ri, p.rooms.length - 1]);
   });
-  return { plan: p, split };
+  return { plan: p, split, rooms };
+}
+
+// Index-keyed design map ("<i>" room floors) with key `to` set to key `from`'s value for each [from, to] pair that has one.
+export function copyIndexed(map, pairs) {
+  const out = { ...(map || {}) };
+  for (const [from, to] of pairs) if (from in out) out[to] = out[from];
+  return out;
 }
 
 // Room under the plan point (the smallest one when they overlap), or -1.

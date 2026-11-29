@@ -105,11 +105,16 @@ the same commit (remove done items, add new ones).
   body, openings hosted by it, `coffer`/`drop` ceiling edges in its body and items standing within 5 cm of either face (`itemsOnWall`) move along.
   Collinear walls touching it end to end (same line, a face flush: `collinearChain`) move with it as one wall (`moveWalls`, drawn lighter blue);
   Shift held at pointer down = only this wall.
-  Drag a door/window along its wall; Del / Sil (not Backspace) removes the selected wall (with its openings) or opening and flashes "… silindi · Geri al"; panel edits thickness (far face moves).
+  Drag a door/window along its wall (`moveOpening`: as near the cursor as it fits, 5 cm clear of the wall's other openings via `freeAlong`, so it
+  stops at a neighbour or hops past it, never overlaps). A wall drag that shortens a wall (its end rides on the moved wall) slides that wall's
+  openings back inside it the same way; Del / Sil (not Backspace) removes the selected wall (with its openings) or opening and flashes "… silindi · Geri al"; panel edits thickness (far face moves).
   "Duvar çiz": click start, click end (grid step, axis-locked, ends snap onto a crossing wall's centre line; Alt = free), chains until Esc;
   the drawn line is the centre line, 10 cm thick. A drawn wall whose ends lie within 20 cm of a room's boundary and that runs inside it splits the
-  room (`splitRooms`, non-convex safe): the larger part keeps name/floor/opts, the smaller is appended as "<name> 2" (same floor, `tile` copied).
-  Deleting the wall does not merge them back (undo does). Click inside a room (no wall/opening there) to select it: the panel renames it.
+  room (`splitRooms`, non-convex safe): the larger part keeps name/floor/opts, the smaller is appended as "<name> 2" (same floor). Options per
+  part (`partOptions(room, polys, line?)`, reusable for any room cut; polys[0] keeps the room): `tile`, `trim`, `tray` copied; `coffer`/`drop` rectangles cut to each part (`clipRect`: exact for an axis-aligned line
+  across the rectangle, else the overlap's bounding box; dropped under 0.1 m² or 0.2 m wide); `beam` kept only by a part that still has that
+  side. The design's floor choice of the room (`state.floors`) is copied to the new room's index in every variant (`copyIndexed`, deps
+  `designCopy`, before the commit); undo cuts it like any removed room key. Deleting the wall does not merge them back (undo does). Click inside a room (no wall/opening there) to select it: the panel renames it.
   "Kapı ekle" / "Pencere ekle": click a wall (preview follows the cursor, Esc = cancel); the opening lands on its centre line as near the
   click as it fits inside the wall, 5 cm clear of the wall's other openings (`addOpening`/`freeAlong`; door sill 0, 90 × 210 cm; window
   sill 90, 120 × 140 cm; rot = wall direction folded into [0, 180)). The selected opening's panel edits kind, width (shifts to fit or is
@@ -118,7 +123,9 @@ the same commit (remove done items, add new ones).
   `measure.refresh()`. Saved by `PUT /projects/<id>/plan.json` 400 ms after a change (`window.evHold` + `evSyncVersion()` keep live reload from firing).
   Close-time save: hidden/closed with an unconfirmed edit, the tab writes the plan to localStorage `ev-plan-pending:<id>` (`{ tabs: { <tab>: { base,
   hash, t, plan } }, rejected }`, `projects.js`) plus a keepalive PUT if ≤ 60 KB. The next load replays a record only if the server still holds its
-  `base` plan (`resolvePending`); otherwise it goes to `rejected` (last 3, never applied). Geri al reverts a replay.
+  `base` plan (`resolvePending`); otherwise it goes to `rejected` (last 3, never applied). Geri al reverts a replay. The Yapı panel shows a quiet
+  "Kaydedilemeyen N değişiklik" link while `rejected` is not empty: the list gives each record's time and "İndir (JSON)" (its plan text as a file);
+  "Temizle" (asks first) empties `rejected`. Nothing there ever applies a record.
 - Wall paint (`state.paint` "<wall>:<face>") and floors (`state.floors` "<room>") are keyed by index in every variant: Sil renumbers paint
   (`renumberPaint`); an undo that removes walls/rooms (drawn wall, split) cuts their keys from all variants (`cutIndexed`, deps `designCut`) and redo
   puts them back (`designAdd`).

@@ -8,7 +8,8 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   materials, ceilings (coffers, drops, beams), a made-up sample flat as the default project.
 - **Views**: 2D plan, 3D dollhouse with lowered walls, first-person walk with collisions.
 - **Yapı (structure) tool**: move walls (doors, windows, rooms and furniture follow), change thickness, draw walls
-  (splits rooms), add/remove doors and windows, rename rooms, own undo stack, safe save to disk.
+  (splits rooms, with their ceiling options and floor choice), add/remove doors and windows (never overlapping, also
+  when dragged), rename rooms, own undo stack, safe save to disk with a list of rejected close-time saves.
 - **Projects**: several homes, start screen (open, rename, copy, delete), per-project storage.
 - **Furniture**: catalog with search and room filters, drag, resize, rotate, duplicate, lock built-ins; GLB pipeline
   (`models/`), user-added `.glb` models, model export/import.
@@ -39,8 +40,6 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - Scale step for plan import: pick a known length on the image (a door, a dimension line).
 - DXF import (CAD), then DWG via conversion.
 - New project "Duvarları kendin çiz": rooms and floors from drawn walls.
-- Yapı gaps: a split-off room does not take `trim`/`coffer`/`drop`; a dragged door can overlap another opening; no
-  screen for rejected close-time saves.
 - UI polish: dialogs instead of `prompt`/`confirm`, keyboard access to file pickers, phone layout of Liste.
 
 ## Later (v0.3+)

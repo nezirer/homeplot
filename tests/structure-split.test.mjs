@@ -53,7 +53,7 @@ test('splitRooms: larger part keeps name/floor/options, new part appended with a
   assert.deepEqual(split, [['Salon', 'Salon 3']]);
   assert.equal(p.rooms.length, 3);
   assert.equal(p.rooms[0][0], 'Salon'); assert.deepEqual(p.rooms[0][3], { trim: true, tile: 'x' }); near(polyArea(p.rooms[0][2]), 9);
-  assert.deepEqual(p.rooms[2].slice(0, 2), ['Salon 3', 'Meşe']); assert.deepEqual(p.rooms[2][3], { tile: 'x' });
+  assert.deepEqual(p.rooms[2].slice(0, 2), ['Salon 3', 'Meşe']); assert.deepEqual(p.rooms[2][3], { tile: 'x', trim: true });
   assert.equal(plan.rooms.length, 2); assert.equal(plan.rooms[0][2], rect); // input untouched
   assert.deepEqual(splitRooms(plan, [5, 0], [5, 1]).split, []);
 });
@@ -114,4 +114,45 @@ test('cutIndexed splits paint/floor keys at an index', () => {
   assert.deepEqual(cutIndexed({ '0:4': 'a', '3:5': 'b', '4:4': 'c', '12:5': 'd' }, 4), { keep: { '0:4': 'a', '3:5': 'b' }, gone: { '4:4': 'c', '12:5': 'd' } });
   assert.deepEqual(cutIndexed({ 2: 'Meşe', 5: 'Mermer' }, 3), { keep: { 2: 'Meşe' }, gone: { 5: 'Mermer' } });
   assert.deepEqual(cutIndexed(undefined, 0), { keep: {}, gone: {} });
+});
+
+test('splitRooms: the new part gets trim/tray, coffer/drop cut to it and the beam only if it keeps that side', () => {
+  // 4 x 3 room, split by a vertical wall at x=1: left part 1 x 3 (new), right part 3 x 3 (keeps the room)
+  const opts = { trim: true, tray: true, coffer: [0.5, 0.5, 3.5, 2.5], drop: [0, 0, 0.9, 3, 0.25], beam: 'N', note: 'x' };
+  const plan = { faceWalls: [], openings: [], rooms: [['Salon', 'Meşe', rect, opts]] };
+  const { plan: p, rooms } = splitRooms(plan, [1, 0], [1, 3]);
+  assert.deepEqual(rooms, [[0, 1]]);
+  assert.deepEqual(p.rooms[0][3], { trim: true, tray: true, coffer: [1, 0.5, 3.5, 2.5], beam: 'N', note: 'x' }); // drop lay in the cut-off part
+  assert.deepEqual(p.rooms[1][3], { trim: true, tray: true, coffer: [0.5, 0.5, 1, 2.5], drop: [0, 0, 0.9, 3, 0.25], beam: 'N' });
+  assert.deepEqual(plan.rooms[0][3].coffer, [0.5, 0.5, 3.5, 2.5]); // input untouched
+  // horizontal split at y=1: only the top part (larger, y 1..3) keeps the north beam; a sliver of coffer is dropped
+  const q = splitRooms({ ...plan, rooms: [['Salon', 'Meşe', rect, { beam: 'N', coffer: [0, 0.85, 4, 3] }]] }, [0, 1], [4, 1]).plan;
+  assert.deepEqual(q.rooms[0][3], { beam: 'N', coffer: [0, 1, 4, 3] });
+  assert.equal(q.rooms[1].length, 3); // coffer strip 0.15 m deep < 0.2: dropped; no N side: no beam -> no options
+  const s = splitRooms({ ...plan, rooms: [['Salon', 'Meşe', rect, { beam: 'S' }]] }, [0, 1], [4, 1]).plan;
+  assert.equal(s.rooms[0].length, 3); assert.deepEqual(s.rooms[1][3], { beam: 'S' }); // the beam goes with its side
+});
+
+test('clipRect: keeps an untouched rectangle as written, the input corner order, and drops tiny leftovers', async () => {
+  const { clipRect } = await import('../structure-geo.js');
+  const r = [3, 2, 0.5, 0.5];
+  assert.equal(clipRect(r, [1, 0, 4, 0, 4, 3, 1, 3], [1, -1], [1, 4]).join(), [3, 2, 1, 0.5].join()); // reversed order kept
+  const same = [2, 0.5, 3, 2]; assert.equal(clipRect(same, [1, 0, 4, 0, 4, 3, 1, 3], [1, 0], [1, 3]), same);
+  assert.equal(clipRect([0, 0, 1.1, 3], [1, 0, 4, 0, 4, 3, 1, 3], [1, 0], [1, 3]), null); // 10 cm wide strip
+  assert.equal(clipRect([5, 5, 6, 6], rect, [1, 0], [1, 3]), null); // no overlap
+});
+
+test('copyIndexed: the new room takes the original room floor choice when it has one', async () => {
+  const { copyIndexed } = await import('../structure-geo.js');
+  assert.deepEqual(copyIndexed({ 0: 'oak', 2: 'tile' }, [[0, 3], [1, 4]]), { 0: 'oak', 2: 'tile', 3: 'oak' });
+  assert.deepEqual(copyIndexed(undefined, [[0, 1]]), {});
+});
+
+test('partOptions: reusable for any cut (no line: coffer/drop fitted by overlap)', async () => {
+  const { partOptions } = await import('../structure-geo.js');
+  const room = ['Salon', 'Meşe', rect, { trim: true, coffer: [0.5, 0.5, 3.5, 2.5], beam: 'W', note: 1 }];
+  const [a, b] = partOptions(room, [[1, 0, 1, 3, 4, 3, 4, 0], [0, 0, 0, 3, 1, 3, 1, 0]]);
+  assert.deepEqual(a, { trim: true, coffer: [1, 0.5, 3.5, 2.5], note: 1 }); // lost the west side: no beam
+  assert.deepEqual(b, { trim: true, coffer: [0.5, 0.5, 1, 2.5], beam: 'W' });
+  assert.deepEqual(partOptions(['A', 'x', rect], [rect]), [undefined]);
 });
