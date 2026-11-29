@@ -67,3 +67,25 @@ test('setOpening edits sizes and kind; a wider opening shifts to fit or is refus
   assert.equal(setOpening(p0, 0, { kind: 'P' }).openings[0][0], 'P');
   assert.deepEqual(p0.openings[1], addOpening(plan(), 'W', 3.4, 3.05, { w: 1 }).plan.openings[1]); // input untouched
 });
+
+test('moveOpening keeps OPENING_GAP from the other openings on its wall (hops to the nearest free spot)', async () => {
+  const { moveOpening } = await import('../structure-geo.js');
+  const p0 = plan(); p0.openings.push(['W', 0.7, 3.05, 0.9, 1.2, 1.4, 0]); // window x 0.1..1.3, door x 1.6..2.5
+  const x = (p, i) => p.openings[i][1]; // the north wall's face runs along x from 0
+  near(x(moveOpening(p0, 1, 1.0, 3), 1), 0.95); // free up to door edge 1.6 - 0.05 - 0.6
+  near(x(moveOpening(p0, 1, 1.7, 3), 1), 0.95); // nearer the left free stretch than the right one (from 3.15)
+  near(x(moveOpening(p0, 1, 2.9, 3), 1), 3.15); // past the door: the next free stretch
+  near(x(moveOpening(p0, 0, 0.2, 3), 0), 1.3 + 0.05 + 0.45); // the door stops at the window
+  near(x(moveOpening(p0, 0, 3.9, 3), 0), 3.55); // and inside the wall
+});
+
+test('a wall drag that shortens a wall keeps its door inside it', async () => {
+  const { moveWall } = await import('../structure-geo.js');
+  const p0 = plan(); p0.openings = [['D', 3.4, 3.05, 0, 0.9, 2.1, 0]]; // door x 2.95..3.85 on the north wall
+  const p = moveWall(p0, 2, -0.8); // east wall (4,3)->(4,0): its left (body side) is +x, so -0.8 moves it in to x 3.2
+  const east = p.faceWalls[2][0];
+  assert.ok(east < 4, `east wall moved in to ${east}`);
+  const o = p.openings[0];
+  assert.ok(o[1] + 0.45 <= east + 1e-9, `door right edge ${o[1] + 0.45} inside ${east}`);
+  near(o[1], 3.2 - 0.45); assert.deepEqual(moveWall(p0, 2, 0.3).openings, p0.openings); // longer wall: door stays
+});

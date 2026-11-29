@@ -88,7 +88,9 @@ function showPanel() {
     return;
   }
   // row 1: actions; .br breaks the line so the selection's fields form row 2 (hidden when nothing is selected)
-  panel.innerHTML = '<button type="button" data-a="draw">Duvar çiz</button><button type="button" data-a="addD">Kapı ekle</button><button type="button" data-a="addW">Pencere ekle</button><button type="button" data-a="rooms" title="Duvarların kapattığı, odası olmayan alanlara oda ekler (var olan odalara dokunmaz)">Odaları duvarlardan oluştur</button><span class="br"></span>';
+  panel.innerHTML = '<button type="button" data-a="draw">Duvar çiz</button><button type="button" data-a="addD">Kapı ekle</button><button type="button" data-a="addW">Pencere ekle</button><button type="button" data-a="rooms" title="Duvarların kapattığı, odası olmayan alanlara oda ekler (var olan odalara dokunmaz)">Odaları duvarlardan oluştur</button>';
+  rejectedPanel();
+  panel.insertAdjacentHTML('beforeend', '<span class="br"></span>');
   panel.querySelector('[data-a=draw]').onclick = () => { sel = hov = null; drawing = D.newDrawing(A.PLAN.faceWalls.length === 0); refresh(); };
   panel.querySelector('[data-a=rooms]').onclick = roomsFromWallsCmd;
   for (const k of ['D', 'W']) panel.querySelector(`[data-a=add${k}]`).onclick = () => { sel = hov = null; placing = { kind: k, at: null }; refresh(); };
@@ -102,6 +104,35 @@ function showPanel() {
   }
   else if (sel?.room != null) roomPanel();
   const del = panel.querySelector('[data-a=del]'); if (del) del.onclick = delSel;
+}
+// Close-time saves that were not applied (the server plan had changed meanwhile): a quiet link in row 1 opens the
+// list; each record can be downloaded as JSON, "Temizle" forgets them. Never applied from here.
+let showRejected = false;
+function rejectedPanel() {
+  const rej = readPending(localStorage, A.PROJECT).rejected;
+  if (!rej.length) { showRejected = false; return; }
+  const mk = (tag, props) => Object.assign(document.createElement(tag), props);
+  const link = mk('button', { type: 'button', className: 'link', textContent: `Kaydedilemeyen ${rej.length} değişiklik`,
+    title: 'Kapanan sekmelerden kalan, sunucudaki daha yeni plan yüzünden uygulanmamış Yapı değişiklikleri', onclick: () => { showRejected = !showRejected; showPanel(); } });
+  link.dataset.a = 'rej'; link.setAttribute('aria-expanded', String(showRejected));
+  panel.append(link);
+  if (!showRejected) return;
+  const when = (t) => new Date(t).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' }), box = mk('div', { className: 'rej' });
+  box.append(mk('span', { className: 'info', textContent: 'Uygulanmadı: kaydedildiğinde sunucudaki plan değişmişti. İndirip elle karşılaştırabilirsin.' }));
+  rej.forEach((r) => {
+    const row = mk('span', { textContent: when(r.t) });
+    row.append(mk('button', { type: 'button', textContent: 'İndir (JSON)', onclick: () => {
+      const a = mk('a', { href: URL.createObjectURL(new Blob([r.plan], { type: 'application/json' })),
+        download: `${A.PROJECT}-plan-kaydedilemeyen-${new Date(r.t).toISOString().slice(0, 16).replace(/[:T]/g, '-')}.json` });
+      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    } }));
+    box.append(row);
+  });
+  box.append(mk('button', { type: 'button', textContent: 'Temizle', onclick: () => {
+    if (!confirm(`Kaydedilemeyen ${rej.length} Yapı değişikliği silinsin mi? (İndirmediysen geri gelmez.)`)) return;
+    editPending((s) => { s.rejected = []; }); showRejected = false; showPanel();
+  } }));
+  panel.append(box);
 }
 function stopDrawing() { drawing = null; refresh(); }
 // "Duvarları kendin çiz" projects open here (start.js): Yapı is on, Duvar çiz starts with outer walls.
@@ -118,8 +149,11 @@ function drawTo(pt) {
   const before = clone(plan()), next = addWall(before, drawing.a, pt, drawing.t);
   if (!next) return false;
   // a wall across a room splits it; deleting the wall later does not merge them back
-  const { plan: p1, split } = splitRooms(next, drawing.a, pt);
-  const r = roomsAfterDraw(before, p1), closed = D.closes(drawing, pt);
+  const { plan: p1, split, rooms } = splitRooms(next, drawing.a, pt);
+  const r = roomsAfterDraw(before, p1), closed = D.closes(drawing, pt), copies = [...rooms, ...r.rooms];
+  // new parts of a split room take its floor choice in every variant; before the rebuild so it shows at once.
+  // An undo of this step cuts the keys again (dropRemoved), redo puts them back.
+  if (copies.length) A.designCopy('floors', copies);
   commit(r.plan);
   const msg = [...split, ...r.split].map(([a, b]) => `${a} / ${b}`), wasOutline = drawing.outline;
   drawing = closed ? D.afterClose(drawing) : { ...drawing, a: pt, b: pt, n: drawing.n + 1, typed: '' };
@@ -235,7 +269,7 @@ async function recoverPending() {
   try { const r = await fetch(`projects/${A.PROJECT}/plan.json`, { cache: 'no-store' }); if (!r.ok) return; server = JSON.stringify(await r.json()); } catch { return; }
   const res = editPending((s) => { const x = resolvePending(s, server); Object.assign(s, x.store); return x; });
   if (!res) return;
-  if (res.conflicts) A.flash('Kapanan bir sekmedeki kaydedilmemiş Yapı değişikliği, sunucudaki daha yeni plan yüzünden uygulanmadı');
+  if (res.conflicts) A.flash('Kapanan bir sekmedeki kaydedilmemiş Yapı değişikliği, sunucudaki daha yeni plan yüzünden uygulanmadı (Yapı → Kaydedilemeyen değişiklik)');
   if (!res.put || dirty || server !== JSON.stringify(A.PLAN)) return; // edits here, or a plan newer than ours: next load decides
   window.evHold = true;
   try {

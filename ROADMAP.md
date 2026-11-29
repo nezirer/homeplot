@@ -8,7 +8,8 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   materials, ceilings (coffers, drops, beams), a made-up sample flat as the default project.
 - **Views**: 2D plan, 3D dollhouse with lowered walls, first-person walk with collisions.
 - **Yapı (structure) tool**: move walls (doors, windows, rooms and furniture follow), change thickness, draw walls
-  (splits rooms), add/remove doors and windows, rename rooms, own undo stack, safe save to disk.
+  (splits rooms, with their ceiling options and floor choice), add/remove doors and windows (never overlapping, also
+  when dragged), rename rooms, own undo stack, safe save to disk with a list of rejected close-time saves.
 - **Projects**: several homes, start screen (open, rename, copy, delete), per-project storage.
 - **Draw your own walls**: new project "Duvarları kendin çiz" opens in Yapı → Duvar çiz; outer 25 cm / inner 10 cm walls,
   close a chain by clicking its start, typed segment lengths, rooms from the closed regions ("Odaları duvarlardan oluştur"
@@ -55,8 +56,6 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   running the whole length of a wall within 40 cm of it (shelf, slab edge on the wall layer) is read as part of a
   thicker wall (the same rule keeps insulated sandwich walls whole); a window gap whose only extra line runs past it
   along a face is joined silently (no W). Mirrored (OCS) texts preview rotated, not mirrored.
-- Yapı gaps: a split-off room does not take `trim`/`coffer`/`drop`; a dragged door can overlap another opening; no
-  screen for rejected close-time saves.
 - Duvar çiz gaps: rooms with an island wall inside (a shaft) get no hole; an angle can only be typed with Alt + cursor,
   not as a number; no "Oda" for an open-plan region a wall only half closes.
 - UI polish: dialogs instead of `prompt`/`confirm`, keyboard access to file pickers, phone layout of Liste.

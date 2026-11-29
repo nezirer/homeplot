@@ -124,7 +124,9 @@ the same commit (remove done items, add new ones).
   body, openings hosted by it, `coffer`/`drop` ceiling edges in its body and items standing within 5 cm of either face (`itemsOnWall`) move along.
   Collinear walls touching it end to end (same line, a face flush: `collinearChain`) move with it as one wall (`moveWalls`, drawn lighter blue);
   Shift held at pointer down = only this wall.
-  Drag a door/window along its wall; Del / Sil (not Backspace) removes the selected wall (with its openings) or opening and flashes "… silindi · Geri al"; panel edits thickness (far face moves).
+  Drag a door/window along its wall (`moveOpening`: as near the cursor as it fits, 5 cm clear of the wall's other openings via `freeAlong`, so it
+  stops at a neighbour or hops past it, never overlaps). A wall drag that shortens a wall (its end rides on the moved wall) slides that wall's
+  openings back inside it the same way; Del / Sil (not Backspace) removes the selected wall (with its openings) or opening and flashes "… silindi · Geri al"; panel edits thickness (far face moves).
   "Duvar çiz": click start, click end (grid step, axis-locked, ends snap onto a crossing wall's centre line; Alt = free), chains until Esc;
   the drawn line is the centre line. Panel: Dış duvar 25 cm / İç duvar 10 cm (outer by default on a plan with no walls, else the
   last pick or inner). After two walls, a click within 30 cm of the chain's start closes it (a new chain starts; after the outer
@@ -132,11 +134,17 @@ the same commit (remove done items, add new ones).
   (keydown in capture, so 1/2/3 do not switch modes; Esc clears the number first). Rooms (`rooms-geo.js`, `roomsAfterDraw`) after
   every drawn wall: regions the walls close (centre-line graph, dangling walls/bridges pruned, faces inset by half each
   wall's thickness, ≥ 1 m²) that are new and no room holds get "Oda", "Oda 2"… (Laminat meşe); one old room holding several new
-  regions (an L-shaped partition) is split (largest keeps it); a room ≈ one new region (≥ 90 %) is moved onto its faces. Same
+  regions (an L-shaped partition) is split (largest keeps it); a room ≈ one new region (≥ 90 %) is moved onto its faces (coffer/drop
+  refitted to the face polygon). Same
   undo step as the wall. "Odaları duvarlardan oluştur" (any project) only adds rooms for closed regions without one
   (`addMissingRooms`, < 50 % covered); it never renames, moves or deletes a room. Not handled: a region with a free-standing
   island inside (no holes), rooms of open plans with no closing wall. A drawn wall whose ends lie within 20 cm of a room's boundary and that runs inside it splits the
-  room (`splitRooms`, non-convex safe): the larger part keeps name/floor/opts, the smaller is appended as "<name> 2" (same floor, `tile` copied).
+  room (`splitRooms`, non-convex safe): the larger part keeps name/floor/opts, the smaller is appended as "<name> 2" (same floor).
+  Options per part, in both split paths (splitRooms and roomsAfterDraw): `partOptions(room, polys, line?)` (polys[0] keeps the room):
+  `tile`, `trim`, `tray` copied; `coffer`/`drop` rectangles cut to each part (`clipRect`: exact for an axis-aligned line across the
+  rectangle, else the overlap's bounding box; dropped under 0.1 m² or 0.2 m wide); `beam` kept only by a part that still has that side.
+  Both return `rooms: [[index, newIndex]]`; `drawTo` copies the design's floor choice (`state.floors`) to each new part in every
+  variant (`copyIndexed`, deps `designCopy`, before the commit); undo cuts those keys like any removed room key, redo restores them.
   Deleting the wall does not merge them back (undo does). Click inside a room (no wall/opening there) to select it: the panel renames it.
   "Kapı ekle" / "Pencere ekle": click a wall (preview follows the cursor, Esc = cancel); the opening lands on its centre line as near the
   click as it fits inside the wall, 5 cm clear of the wall's other openings (`addOpening`/`freeAlong`; door sill 0, 90 × 210 cm; window
@@ -146,7 +154,9 @@ the same commit (remove done items, add new ones).
   `measure.refresh()`. Saved by `PUT /projects/<id>/plan.json` 400 ms after a change (`window.evHold` + `evSyncVersion()` keep live reload from firing).
   Close-time save: hidden/closed with an unconfirmed edit, the tab writes the plan to localStorage `ev-plan-pending:<id>` (`{ tabs: { <tab>: { base,
   hash, t, plan } }, rejected }`, `projects.js`) plus a keepalive PUT if ≤ 60 KB. The next load replays a record only if the server still holds its
-  `base` plan (`resolvePending`); otherwise it goes to `rejected` (last 3, never applied). Geri al reverts a replay.
+  `base` plan (`resolvePending`); otherwise it goes to `rejected` (last 3, never applied). Geri al reverts a replay. The Yapı panel shows a quiet
+  "Kaydedilemeyen N değişiklik" link while `rejected` is not empty: the list gives each record's time and "İndir (JSON)" (its plan text as a file);
+  "Temizle" (asks first) empties `rejected`. Nothing there ever applies a record.
 - Wall paint (`state.paint` "<wall>:<face>") and floors (`state.floors` "<room>") are keyed by index in every variant: Sil renumbers paint
   (`renumberPaint`); an undo that removes walls/rooms (drawn wall, split) cuts their keys from all variants (`cutIndexed`, deps `designCut`) and redo
   puts them back (`designAdd`).

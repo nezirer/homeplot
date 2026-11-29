@@ -15,7 +15,7 @@ import { validateMeta, checkSize, makeId, storeModel, deleteModel, allModels, re
 await loadModels(); // GLB models join CATALOG before the save is loaded and built
 import { migrate, freshState as fresh, OLD_WALL_COLOR, mm, shiftSnapshot, addShift, importDesign } from './state.js';
 import { initProducts, renderProductFields } from './products.js';
-import { renumberPaint, cutIndexed, pickFace } from './structure-geo.js';
+import { renumberPaint, cutIndexed, copyIndexed, pickFace } from './structure-geo.js';
 import { variantStore } from './variants.js';
 import { initVariants } from './variants-ui.js';
 import * as measure from './measure.js';
@@ -1917,6 +1917,8 @@ structure.init({ scene, renderer, PLAN, PROJECT, WALLS, OPENINGS, WALL_H, applyP
   // keys of index >= n leave state[field] of every variant ({ variantId: removed keys }); designAdd puts them back
   designCut: (field, n) => { const gone = {}; remapPaint((m, id) => { const c = cutIndexed(m, n); gone[id] = c.gone; return c.keep; }, null, field); return gone; },
   designAdd: (field, gone) => remapPaint((m, id) => ({ ...m, ...gone[id] }), gone, field),
+  // a split room's new part takes the original's floor choice in every variant (an undo of the split cuts it again)
+  designCopy: (field, pairs) => remapPaint((m) => copyIndexed(m, pairs), null, field),
   shiftItems: (list) => { // [[uid, dx, dz]] from a moved wall (three coords); saved without a design-undo step
     for (const [uid, dx, dz] of list) { const it = findItem(uid); if (it) { it.x = mm(it.x + dx); it.z = mm(it.z + dz); placeObj(it); } }
     addShift(shiftPend, list, state.items); clearTimeout(shiftTimer); shiftTimer = setTimeout(flushShift, 600); // history follows (A4)

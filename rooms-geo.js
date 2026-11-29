@@ -6,6 +6,7 @@
 // pulled onto it, segments split where they meet or cross) -> dangling walls and bridges pruned -> faces of the graph
 // (half-edge walk) -> every bounded face offset inwards by half of each edge's wall thickness -> regions >= minArea.
 // Dangling wall stubs inside a region are ignored (the region runs under them).
+import { partOptions } from './structure-geo.js';
 const EPS = 0.005; // points closer than 5 mm are one vertex
 const mm = (v) => Math.round(v * 1000) / 1000;
 
@@ -225,13 +226,15 @@ export function addMissingRooms(plan, floor = 'Laminat meşe') {
 // After one or more walls were drawn (before = the plan without them): regions that are new since `before` and
 // share one old room (a partition that did not run straight across, so splitRooms could not cut it) split that room:
 // the largest new region keeps it (name, floor, options; its polygon becomes the region), the others are appended
-// as "<name> 2", … with the same floor. A room that is nearly one new region (at least 90 % of it) takes that region's
+// as "<name> 2", … with the same floor; options per region by partOptions (structure-geo.js), as for splitRooms.
+// A room that is nearly one new region (at least 90 % of it) takes that region's
 // polygon (on the wall faces). Then addMissingRooms. Regions that existed before are not touched.
-// Returns { plan, added: [names], split: [[name, newName]] }.
+// Returns { plan, added: [names], split: [[name, newName]], rooms: [[index, newIndex]] } (rooms: the new parts, to
+// copy the design's floor choice like splitRooms).
 export function roomsAfterDraw(before, plan, floor = 'Laminat meşe') {
   const same = (p, q) => Math.abs(signedArea(p) - signedArea(q)) < 0.01 && Math.abs(cen(p)[0] - cen(q)[0]) < 0.02 && Math.abs(cen(p)[1] - cen(q)[1]) < 0.02;
   const old = roomsFromWalls(before.faceWalls), fresh = roomsFromWalls(plan.faceWalls).filter((p) => !old.some((q) => same(p, q)));
-  const rooms = plan.rooms.map((r) => r.slice()), split = [];
+  const rooms = plan.rooms.map((r) => r.slice()), split = [], pairs = [];
   const owner = fresh.map((p) => { // the old room covering most of this region (at least half), or -1
     let best = -1, bc = 0.5;
     rooms.forEach((r, i) => { const c = coverage(p, [r[2]]); if (c >= bc) { bc = c; best = i; } });
@@ -241,21 +244,25 @@ export function roomsAfterDraw(before, plan, floor = 'Laminat meşe') {
   for (let ri = 0; ri < n0; ri++) {
     const mine = fresh.filter((_, k) => owner[k] === ri).sort((p, q) => signedArea(q) - signedArea(p));
     if (mine.length < 2) continue;
-    const r = rooms[ri], base = r[0].replace(/ \d+$/, ''), opt = r[3];
+    const r = rooms[ri], base = r[0].replace(/ \d+$/, ''), opts = partOptions(r, mine); // options cut to each region
     r[2] = mine[0];
-    for (const pts of mine.slice(1)) {
+    if (opts[0]) r[3] = opts[0]; else r.length = 3;
+    mine.slice(1).forEach((pts, k) => {
       const name = nextName([...rooms.map((x) => x[0]), base], base);
-      rooms.push(opt?.tile ? [name, r[1], pts, { tile: opt.tile }] : [name, r[1], pts]);
-      split.push([r[0], name]);
-    }
+      rooms.push(opts[k + 1] ? [name, r[1], pts, opts[k + 1]] : [name, r[1], pts]);
+      split.push([r[0], name]); pairs.push([ri, rooms.length - 1]);
+    });
   }
   // a room that is (nearly) one new region, e.g. a part splitRooms cut along the wall's centre line: onto its faces
   fresh.forEach((p, k) => {
     const ri = owner[k];
     if (ri < 0 || owner.filter((o) => o === ri).length > 1) return;
-    if (coverage(rooms[ri][2], [p]) >= 0.9) rooms[ri][2] = p;
+    if (coverage(rooms[ri][2], [p]) < 0.9) return;
+    // coffer/drop that reached into the wall body (a part cut along the centre line) end on the face too
+    if (rooms[ri][3]) { const o = partOptions(rooms[ri], [p])[0]; if (o) rooms[ri][3] = o; else rooms[ri].length = 3; }
+    rooms[ri][2] = p;
   });
   const res = addMissingRooms({ ...plan, rooms }, floor);
-  return { plan: res.plan, added: res.added, split };
+  return { plan: res.plan, added: res.added, split, rooms: pairs };
 }
 const cen = (p) => { let x = 0, y = 0; const n = p.length / 2; for (let i = 0; i < p.length; i += 2) { x += p[i]; y += p[i + 1]; } return [x / n, y / n]; };

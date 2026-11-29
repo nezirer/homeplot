@@ -147,3 +147,27 @@ test('structure-draw: closing the chain, typed lengths, thickness after the outl
   assert.equal(D.newDrawing(false).t, D.INNER_T);
   assert.match(D.panelHTML(D.newDrawing(true)), /başlangıca tıklayınca kapanır/);
 });
+
+test('roomsAfterDraw: an L partition split gives each region the options that apply (partOptions) and the index pairs', () => {
+  const before = draw([rect]);
+  const withRoom = addMissingRooms(before).plan;
+  withRoom.rooms[0] = ['Salon', 'Ceviz', withRoom.rooms[0][2], { trim: true, tile: 'x', beam: 'S', coffer: [0.5, 0.5, 4.5, 3.5], drop: [3, 2.5, 4.8, 3.8] }];
+  const after = draw([[[[2, 0], [2, 2], [5, 2]], 0.1]], 0.1, JSON.parse(JSON.stringify(withRoom)));
+  const { plan, rooms } = roomsAfterDraw(withRoom, after);
+  assert.deepEqual(rooms, [[0, 1]]);
+  const [big, small] = plan.rooms;
+  assert.deepEqual([big[3].trim, big[3].tile, small[3].trim, small[3].tile], [true, 'x', true, 'x']);
+  assert.equal(big[3].beam, 'S'); assert.equal(small[3].beam, 'S'); // both still reach the south wall
+  assert.ok(big[3].drop && !small[3].drop); // the drop lies in the big (L) region only
+  const [sx0, sy0, sx1, sy1] = box(small[2]), c = small[3].coffer;
+  assert.ok(c[0] >= sx0 - 1e-9 && c[1] >= sy0 - 1e-9 && c[2] <= sx1 + 1e-9 && c[3] <= sy1 + 1e-9, `${c} inside ${[sx0, sy0, sx1, sy1]}`);
+});
+
+test('roomsAfterDraw: a part moved onto the new wall face has its coffer end on that face', () => {
+  const before = addMissingRooms(draw([rect])).plan;
+  const after = draw([[[[2, 0], [2, 4]], 0.1]], 0.1, JSON.parse(JSON.stringify(before)));
+  after.rooms = [['Oda', 'Ceviz', [2, 0.1, 4.9, 0.1, 4.9, 3.9, 2, 3.9], { coffer: [2, 0.5, 4.5, 3.5], trim: true }], ['Oda 2', 'Ceviz', [0.1, 0.1, 2, 0.1, 2, 3.9, 0.1, 3.9]]];
+  const { plan } = roomsAfterDraw(before, after);
+  assert.deepEqual(plan.rooms[0][3], { coffer: [2.05, 0.5, 4.5, 3.5], trim: true });
+  assert.equal(plan.rooms[1].length, 3);
+});
