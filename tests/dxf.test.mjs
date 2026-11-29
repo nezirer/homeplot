@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseDXF, sniff, cleanText, bulgePts, aciColor, guessUnits, DxfError } from '../dxf.js';
+import { parseDXF, sniff, cleanText, bulgePts, aciColor, guessUnits, ocsMatrix, MAX_SEGS, DxfError } from '../dxf.js';
 
 const fx = (f) => readFileSync(new URL(`./fixtures/dxf/${f}`, import.meta.url));
 const close = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} ≉ ${b}`);
@@ -88,4 +88,77 @@ test('paper space entities are skipped; unknown entities are counted', () => {
   const d = parseDXF(doc({ ents: [L('A', 0, 0, 1, 0), [...L('A', 0, 0, 5, 0), '67', '1'], ['0', 'MESH', '8', 'A']] }));
   assert.equal(d.segments.length, 1);
   assert.deepEqual(d.warnings, ['1 × MESH skipped']);
+});
+
+// ---- OCS (extrusion), bad numbers, imperial guess, block explosions ----
+const NEG = ['210', '0', '220', '0', '230', '-1'];
+const bbox = (segs) => [Math.min(...segs.flatMap((s) => [s.x1, s.x2])), Math.min(...segs.flatMap((s) => [s.y1, s.y2])), Math.max(...segs.flatMap((s) => [s.x1, s.x2])), Math.max(...segs.flatMap((s) => [s.y1, s.y2]))];
+const H_M = [['9', '$INSUNITS', '70', '6']];
+
+test('extrusion (0, 0, -1) mirrors x for LWPOLYLINE, ARC, CIRCLE, INSERT and TEXT (arbitrary axis algorithm)', () => {
+  const lw = ['0', 'LWPOLYLINE', '8', 'W', '90', '2', '70', '0', '10', '1', '20', '2', '10', '3', '20', '2', ...NEG];
+  const arc = ['0', 'ARC', '8', 'A', '10', '5', '20', '0', '40', '1', '50', '0', '51', '90', ...NEG];
+  const circle = ['0', 'CIRCLE', '8', 'C', '10', '2', '20', '7', '40', '0.5', ...NEG];
+  const text = ['0', 'TEXT', '8', 'T', '10', '4', '20', '1', '40', '0.2', '50', '0', '1', 'SALON', ...NEG];
+  const blk = ['0', 'BLOCK', '8', '0', '2', 'B', '70', '0', '10', '0', '20', '0', ...L('0', 0, 0, 1, 0), '0', 'ENDBLK'];
+  const ins = ['0', 'INSERT', '8', 'I', '2', 'B', '10', '10', '20', '3', '50', '0', ...NEG];
+  const d = parseDXF(doc({ header: H_M, blocks: [blk], ents: [lw, arc, circle, text, ins] }));
+  const on = (l) => d.segments.filter((s) => s.layer === l);
+  assert.deepEqual(bbox(on('W')).map((v) => +v.toFixed(9)), [-3, 2, -1, 2]);
+  // OCS arc 0° → 90° around (5, 0) is the world arc 180° → 90° around (-5, 0): the upper-left quarter
+  const a = bbox(on('A'));
+  close(a[0], -6); close(a[1], 0); close(a[2], -5); close(a[3], 1);
+  for (const s of on('A')) close(Math.hypot(s.x1 + 5, s.y1), 1, 1e-9);
+  const c = bbox(on('C'));
+  close((c[0] + c[2]) / 2, -2, 1e-9); close((c[1] + c[3]) / 2, 7, 1e-9);
+  assert.deepEqual([+d.texts[0].x.toFixed(9), d.texts[0].y, +d.texts[0].rot.toFixed(9)], [-4, 1, 180]);
+  // the block's line 0 → 1 along x at the insert (10, 3) runs from x -10 to -11 in the world
+  assert.deepEqual(bbox(on('I')).map((v) => +v.toFixed(9)), [-11, 3, -10, 3]);
+  close(d.inserts[0].x, -10); assert.equal(d.inserts[0].sx, -1);
+  // the default extrusion and an explicit (0, 0, 1) change nothing
+  const plain = parseDXF(doc({ header: H_M, ents: [lw.slice(0, -6)] })), up = parseDXF(doc({ header: H_M, ents: [[...lw.slice(0, -6), '210', '0', '220', '0', '230', '1']] }));
+  assert.deepEqual(bbox(plain.segments), [1, 2, 3, 2]); assert.deepEqual(bbox(up.segments), [1, 2, 3, 2]);
+});
+
+test('general extrusion follows the DXF arbitrary axis algorithm', () => {
+  // N = (1, 0, 0): |Nx| ≥ 1/64, so Ax = Wz × N = (0, 1, 0) and Ay = N × Ax = (0, 0, 1) (seen from above: x → y, y → nothing)
+  assert.deepEqual(ocsMatrix(1, 0, 0).map((v) => +v.toFixed(12) + 0), [0, 1, 0, 0, 0, 0]);
+  // N = (0, 0, -1): Ax = (0, 1, 0) × N = (-1, 0, 0), Ay = (0, 1, 0)
+  assert.deepEqual(ocsMatrix(0, 0, -1).map((v) => v + 0), [-1, 0, 0, 1, 0, 0]);
+  // a tilted extrusion keeps lengths along the world axis it shares
+  const m = ocsMatrix(0, 0.6, 0.8);
+  close(Math.hypot(m[0], m[1]), 1, 1e-12); close(Math.hypot(m[2], m[3]), 0.8, 1e-12);
+});
+
+test('non-finite coordinates are dropped, not allowed to null the box or the unit guess', () => {
+  const d = parseDXF(doc({ ents: [L('W', 0, 0, 12000, 0), L('W', 0, 0, 0, 8000), L('W', 'nan', 0, 5, 5), L('W', 0, 0, 'inf', 1), ['0', 'TEXT', '8', 'T', '10', 'x', '20', '1', '1', 'A']] }));
+  assert.equal(d.segments.length, 2);
+  assert.equal(d.texts.length, 0);
+  assert.deepEqual([d.units.name, d.units.source], ['mm', 'guess']);
+  close(d.bbox[2], 12);
+});
+
+test('unitless imperial drawings ($MEASUREMENT 0): inches or feet by size', () => {
+  const imp = [['9', '$MEASUREMENT', '70', '0']];
+  const inch = parseDXF(doc({ header: imp, ents: [L('W', 0, 0, 480, 0), L('W', 0, 0, 0, 360)] })); // a 40 × 30 ft flat in inches
+  assert.equal(inch.units.name, 'inç'); close(inch.bbox[2], 12.192, 1e-9);
+  const ft = parseDXF(doc({ header: imp, ents: [L('W', 0, 0, 40, 0), L('W', 0, 0, 0, 30)] }));
+  assert.equal(ft.units.name, 'ft'); close(ft.bbox[2], 12.192, 1e-9);
+  assert.equal(parseDXF(doc({ header: imp, ents: [] })).units.name, 'inç');
+  assert.equal(guessUnits(480, true), 1); assert.equal(guessUnits(40, true), 2); assert.equal(guessUnits(480), 5);
+});
+
+test('MINSERT arrays nested in each other stop with a clear error instead of hanging', () => {
+  const mins = (name, b) => ['0', 'INSERT', '8', '0', '2', b, '10', '0', '20', '0', '70', '40', '71', '40', '44', '1', '45', '1'];
+  const bomb = (leaf) => doc({
+    blocks: [['0', 'BLOCK', '2', 'L0', '10', '0', '20', '0', ...leaf, '0', 'ENDBLK'],
+      ['0', 'BLOCK', '2', 'L1', '10', '0', '20', '0', ...mins('a', 'L0'), '0', 'ENDBLK'],
+      ['0', 'BLOCK', '2', 'L2', '10', '0', '20', '0', ...mins('b', 'L1'), '0', 'ENDBLK']],
+    ents: [mins('c', 'L2')] });
+  for (const leaf of [L('0', 0, 0, 0.5, 0), ['0', 'POINT', '8', '0', '10', '0', '20', '0']]) {
+    const t0 = Date.now();
+    assert.throws(() => parseDXF(bomb(leaf)), (e) => e instanceof DxfError && e.code === 'toobig' && /200000 segments/.test(e.message));
+    assert.ok(Date.now() - t0 < 5000, 'stops quickly');
+  }
+  assert.equal(MAX_SEGS, 200000);
 });

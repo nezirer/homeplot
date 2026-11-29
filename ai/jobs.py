@@ -1,21 +1,24 @@
 # AI jobs: a queue run by one background worker thread, one job at a time. Each job keeps its JSON and inputs in
 # jobs/<id>/ (env HOMEPLOT_JOBS_DIR overrides the folder, for tests); the last 50 are kept, in memory and on disk.
 # Every output is validated by the server before it is written: an AI never overwrites a project or a model.
-import base64, binascii, json, math, os, queue, random, re, shutil, string, struct, subprocess, threading, time
+# Claude Code runs in a throwaway work folder outside the repository (work_dir); model sources run only in Node's
+# permission sandbox (sandbox.build_model); every subprocess gets a minimal environment (no API keys).
+import base64, binascii, hashlib, json, math, os, queue, re, secrets, shutil, string, struct, subprocess, tempfile, threading, time
 
-from . import claude_code, config, providers
+from . import claude_code, config, providers, sandbox
 
 KEEP = 50
 JOB_ID = re.compile(r'^[a-z0-9-]{6,40}$')
 PID = re.compile(r'^[a-z0-9-]{2,40}$')
 KINDS = ('plan-from-image', 'model-from-request', 'fix-notes')
-IMAGE_MAX = 8 * 1024 * 1024
+IMAGE_MAX = 7 * 1024 * 1024  # 4 images as base64 (4 x 9.4 MB) stay under serve.py JOBS_MAX (40 MB)
 DATA_URL = re.compile(r'^data:image/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=\s]+)$')
 SIGS = {'jpeg': (b'\xff\xd8\xff',), 'png': (b'\x89PNG',), 'webp': (b'RIFF',)}
 EXT = {'jpeg': 'jpg', 'png': 'png', 'webp': 'webp'}
 MIME = {'jpg': 'image/jpeg', 'jpeg': 'image/jpeg', 'png': 'image/png', 'webp': 'image/webp'}
-TR = str.maketrans({'ç': 'c', 'ğ': 'g', 'ı': 'i', 'İ': 'i', 'ö': 'o', 'ş': 's', 'ü': 'u', 'Ç': 'c', 'Ğ': 'g', 'Ö': 'o', 'Ş': 's', 'Ü': 'u'})
-# Model sources are run by node (export.mjs imports them), so a model-written source may only build geometry.
+# A cheap first filter for model sources, to send obvious mistakes back to the model early. NOT the security boundary
+# (unicode escapes, string concatenation, Function via .constructor, `export … from` all pass it): that is the node
+# permission sandbox in sandbox.build_model.
 MODEL_IMPORTS = re.compile(r"""^\s*import\s[^;]*?from\s+['"]([^'"]+)['"]""", re.M)
 MODEL_DENY = re.compile(r'\b(process|require|child_process|globalThis|global|eval|Function|fetch|XMLHttpRequest|WebSocket|Deno|Bun|import\s*\(|import\.meta)\b')
 
@@ -36,15 +39,22 @@ def now_ms():
     return int(time.time() * 1000)
 
 
-def slug(name, taken, fallback):
-    """Same rule as projects.js slug(): Turkish letters folded, a-z0-9 and -, 2-40 chars, unique with -2, -3…"""
-    base = re.sub(r'[^a-z0-9]+', '-', str(name).translate(TR).lower().encode('ascii', 'ignore').decode()).strip('-')[:34].rstrip('-')
-    if len(base) < 2:
-        base = fallback
-    cid, n = base, 2
-    while taken(cid):
-        cid, n = f'{base}-{n}', n + 1
-    return cid
+slug = sandbox.slug  # same rule as projects.js slug() (tests/slug-parity.test.mjs runs both)
+
+
+def file_hash(p):
+    try:
+        with open(p, 'rb') as f:
+            return hashlib.sha256(f.read()).hexdigest()
+    except OSError:
+        return None
+
+
+def write_atomic(p, text):
+    tmp = os.path.join(os.path.dirname(p), '.' + os.path.basename(p) + '.tmp')
+    with open(tmp, 'w', encoding='utf-8') as f:
+        f.write(text)
+    os.replace(tmp, p)
 
 
 def decode_image(s):
@@ -256,12 +266,24 @@ class Manager:
         self.private = {}  # id -> { cancel: Event, input: dict (decoded) }
         self.lock = threading.Lock()
         self.q = queue.Queue()
+        self.mkdir(self.dir)
         self.load()
         threading.Thread(target=self.worker, daemon=True, name='homeplot-jobs').start()
 
     # ---------- records ----------
+    @staticmethod
+    def mkdir(d):
+        """Job folders are user-only (0700 where the OS has modes): they hold the user's photos and plans."""
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        if os.name != 'nt':
+            try:
+                os.chmod(d, 0o700)
+            except OSError:
+                pass
+
     def load(self):
-        """Jobs from an earlier run, listed again; one that was queued or running then is marked failed."""
+        """Jobs from an earlier run, listed again; one that was queued or running then is marked failed, and what it
+        had started to install (its `pending` record: a new project, a model) is removed again."""
         if not os.path.isdir(self.dir):
             return
         for e in os.scandir(self.dir):
@@ -274,15 +296,23 @@ class Manager:
                 continue
             if not isinstance(j, dict) or j.get('id') != e.name:
                 continue
+            changed = False
             if j.get('state') in ('queued', 'running'):
                 j.update(state='failed', error='the server stopped before the job finished', finished=j.get('finished') or now_ms())
+                changed = True
+            if 'pending' in j:  # a job that ends clears it: a left-over record means it stopped while installing
+                if j.get('state') != 'done':
+                    self.undo_pending(j)
+                j.pop('pending', None)
+                changed = True
+            if changed:
                 self.save_record(j)
             self.jobs[j['id']] = j
         self.prune()
 
     def save_record(self, j):
         d = os.path.join(self.dir, j['id'])
-        os.makedirs(d, exist_ok=True)
+        self.mkdir(d)
         tmp = os.path.join(d, '.job.json.tmp')
         with open(tmp, 'w', encoding='utf-8') as f:
             json.dump(j, f, ensure_ascii=False, indent=1)
@@ -313,12 +343,35 @@ class Manager:
             self.save_record(j)
 
     def finish(self, jid, **kw):
+        """Ends the job; False when it was cancelled meanwhile (then the caller undoes what it installed)."""
         with self.lock:
             j = self.jobs[jid]
             if j['state'] == 'cancelled':
-                return
+                return False
             j.update(kw, finished=now_ms())
+            j.pop('pending', None)
             self.save_record(j)
+            return True
+
+    def set_pending(self, jid, pending):
+        """Records what the job is about to install, so a restart (or a cancel) can remove it again."""
+        with self.lock:
+            j = self.jobs[jid]
+            if pending:
+                j['pending'] = pending
+            else:  # undone: a restart must not remove an id a later job may have taken
+                j.pop('pending', None)
+            self.save_record(j)
+
+    def undo_pending(self, j):
+        pend = j.get('pending') or {}
+        pid = pend.get('project')
+        if isinstance(pid, str) and PID.match(pid) and pid != 'ev':
+            shutil.rmtree(os.path.join(self.root, 'projects', pid), ignore_errors=True)
+        mid = pend.get('model')
+        if isinstance(mid, str) and PID.match(mid):
+            self.drop_model(mid)
+        j.pop('pending', None)
 
     # ---------- submit / cancel ----------
     def runners(self):
@@ -334,7 +387,7 @@ class Manager:
             raise BadInput('unknown kind')
         if not isinstance(inp, dict):
             raise BadInput('input must be an object')
-        if project is not None and (not isinstance(project, str) or not PID.match(project)
+        if project is not None and (not isinstance(project, str) or not PID.match(project) or sandbox.reserved(project)
                                     or not os.path.isfile(os.path.join(self.root, 'projects', project, 'plan.json'))):
             raise BadInput('no such project')
         if body.get('runner') not in (None, 'api', 'claude-code'):
@@ -352,10 +405,10 @@ class Manager:
             raise Unavailable('the model API is not set up (no API key)')
         if runner == 'claude-code' and not status['claude-code']['available']:
             raise Unavailable('Claude Code (the `claude` command) is not installed or does not start')
-        jid = time.strftime('%Y%m%d-%H%M%S-') + ''.join(random.choices(string.ascii_lowercase + string.digits, k=6))
+        jid = time.strftime('%Y%m%d-%H%M%S-') + ''.join(secrets.choice(string.ascii_lowercase + string.digits) for _ in range(6))
         j = {'id': jid, 'kind': kind, 'project': project, 'runner': runner, 'state': 'queued', 'created': now_ms(), 'log': []}
         d = os.path.join(self.dir, jid)
-        os.makedirs(d)
+        os.makedirs(d, mode=0o700)
         for name, b in files:
             with open(os.path.join(d, name), 'wb') as f:
                 f.write(b)
@@ -392,7 +445,7 @@ class Manager:
 
     def check_plan_from_image(self, project, inp):
         name, hint = inp.get('name'), inp.get('hint', '')
-        if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80:
+        if not isinstance(name, str) or not 1 <= sandbox.js_len(name.strip()) <= 80:  # UTF-16 units, as check-plan.mjs counts
             raise BadInput('name must be 1-80 characters')
         if not isinstance(hint, str) or len(hint) > 2000:
             raise BadInput('hint must be at most 2000 characters')
@@ -415,8 +468,8 @@ class Manager:
         for k in ('w', 'd', 'h'):
             v = inp.get(k)
             if v is not None:
-                if not isinstance(v, (int, float)) or isinstance(v, bool) or not 0.005 <= v <= 10:
-                    raise BadInput(f'{k} must be metres (0.005-10)')
+                if not isinstance(v, (int, float)) or isinstance(v, bool) or not sandbox.SIZE[0] <= v <= sandbox.SIZE[1]:
+                    raise BadInput(f'{k} must be metres ({sandbox.SIZE[0]:g}-{sandbox.SIZE[1]:g})')
                 size[k] = v
         clean = {'text': text.strip(), **size}
         files = self.images(inp.get('photos', []), 0, 4, 'photo')
@@ -537,13 +590,36 @@ class Manager:
             raise box['e']
         return box['v']
 
-    def run_claude(self, j, priv, prompt, allowed):
-        add = [] if os.path.abspath(self.dir).startswith(os.path.abspath(self.root) + os.sep) else [os.path.abspath(self.dir)]
+    # ---------- Claude Code in a throwaway work folder ----------
+    def work_dir(self):
+        """A fresh folder outside the repository (system temp, 0700) for one Claude Code run: it gets only copies of the
+        job's inputs and read-only references, and the server reads back the one output file it names."""
+        return os.path.realpath(tempfile.mkdtemp(prefix='homeplot-job-'))
+
+    def run_claude(self, j, priv, prompt, work):
         def started(p):
             priv['proc'] = p
             if priv['cancel'].is_set():
                 claude_code.kill(p)
-        return claude_code.run(prompt, self.root, allowed, priv['cancel'].is_set, lambda s: self.log(j['id'], s), add, started=started)
+        try:
+            return claude_code.run(prompt, work, priv['cancel'].is_set, lambda s: self.log(j['id'], s), started=started)
+        finally:
+            priv.pop('proc', None)
+
+    def keep(self, jid, work, name, as_name=None):
+        """Copies a work-folder file into the job folder (the record of what Claude wrote)."""
+        src = os.path.join(work, name)
+        if os.path.isfile(src) and not os.path.islink(src):
+            shutil.copyfile(src, os.path.join(self.dir, jid, as_name or name))
+
+    @staticmethod
+    def read_output(work, name, limit=4 * 1024 * 1024):
+        """The output file Claude left in its work folder: a regular file (no link), at most `limit` bytes; else None."""
+        p = os.path.join(work, name)
+        if not os.path.isfile(p) or os.path.islink(p) or os.path.getsize(p) > limit:
+            return None
+        with open(p, encoding='utf-8', errors='replace') as f:
+            return f.read()
 
     def rel(self, *parts):
         """A path for prompts: relative to the repo root when inside it, forward slashes."""
@@ -568,13 +644,18 @@ class Manager:
         return self.node_check(['tools/check-plan.mjs', path], 'plan geometry')
 
     def node_check(self, args, what):
+        """Runs one of the repository's own validators (trusted code, never a copy a job could edit) on a file, with a
+        minimal environment; under the permission model when node has it (reads the repo and the file, writes nothing)."""
         node = shutil.which('node')
         if not node or not os.path.isfile(os.path.join(self.root, *args[0].split('/'))):
             self.current_log(f'{what} check skipped: ' + ('Node.js not found' if not node else args[0] + ' missing'))
             return []
+        flag = sandbox.permission_flag(node)
+        perm = [flag, f'--allow-fs-read={os.path.realpath(self.root)}', *(f'--allow-fs-read={os.path.realpath(a)}' for a in args[1:])] if flag else []
         try:
-            r = subprocess.run([node, *args], cwd=self.root, capture_output=True, text=True, encoding='utf-8', errors='replace',
-                               timeout=120, stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            r = subprocess.run([node, *perm, os.path.join(self.root, *args[0].split('/')), *args[1:]], cwd=self.root, capture_output=True,
+                               text=True, encoding='utf-8', errors='replace', timeout=120, stdin=subprocess.DEVNULL, env=sandbox.env(),
+                               creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         except (OSError, subprocess.SubprocessError) as e:
             return [f'{what} check could not run: {e}']
         try:
@@ -595,26 +676,27 @@ class Manager:
 
     _current = threading.local()
 
+    def sample_plan(self):
+        """The example plan shown to models: a fixed file shipped with the prompts, never the user's own flat."""
+        try:
+            with open(os.path.join(self.root, 'ai', 'prompts', 'sample-plan.json'), encoding='utf-8') as f:
+                return f.read()
+        except OSError:
+            return ''
+
     # ---------- plan-from-image ----------
     def run_plan_from_image(self, j, priv):
         jid, inp = j['id'], priv['input']
         self._current.id = jid
         d = os.path.join(self.dir, jid)
         imgs = [n for n in priv['files'] if n.startswith('image-')]
-        out = os.path.join(d, 'plan.json')
-        try:
-            with open(os.path.join(self.root, 'projects', 'ev', 'plan.json'), encoding='utf-8') as f:
-                sample = f.read()
-        except OSError:
-            sample = ''
         scale, sizes = inp.get('scale') or [], [tuple(x) if x else None for x in inp.get('sizes') or []]
         for g in scale_groups(scale):
             self.log(jid, f'scale: image {g["image"] + 1} {g["mpp"]:.6f} m/px from {g["n"]} measurement' + ('s' if g['n'] > 1 else ''))
-        values = {'SAMPLE_PLAN': sample, 'HINT': inp['hint'] or '(none)', 'NAME': inp['name'], 'SCALE': scale_prompt(scale, sizes), 'JOB_DIR': self.rel(d),
-                  'OUTPUT': self.rel(out), 'OUTPUT_PATH': self.rel(out) if j['runner'] == 'claude-code' else '', 'FLOORS': self.floors(), 'IMAGES': ', '.join(self.rel(d, n) for n in imgs), 'RUNNER': j['runner']}
+        cc = j['runner'] == 'claude-code'
+        values = {'SAMPLE_PLAN': self.sample_plan(), 'HINT': inp['hint'] or '(none)', 'NAME': inp['name'], 'SCALE': scale_prompt(scale, sizes),
+                  'OUTPUT_PATH': 'plan.json' if cc else '', 'FLOORS': self.floors(), 'IMAGES': ', '.join(imgs), 'RUNNER': j['runner']}
         prompt = self.prompt('plan-from-image', values)
-        with open(os.path.join(d, 'prompt.txt'), 'w', encoding='utf-8') as f:  # what the model was told (debugging, tests)
-            f.write(prompt)
         candidate = os.path.join(d, 'candidate.json')
 
         def check(text):
@@ -627,30 +709,42 @@ class Manager:
                 plan['name'] = inp['name']
             return plan, self.plan_errors(plan, candidate)
 
-        if j['runner'] == 'api':
+        if not cc:
+            with open(os.path.join(d, 'prompt.txt'), 'w', encoding='utf-8') as f:  # what the model was told (debugging, tests)
+                f.write(prompt)
             images = [(MIME[n.rsplit('.', 1)[1]], open(os.path.join(d, n), 'rb').read()) for n in imgs]
             prompt += ('\n\nThe floor plan image(s) are attached. Reply with the complete plan as one ```json fenced block.')
             plan = self.ask_api(j, priv, prompt, images, fake_name(inp.get('hint'), 'plan-from-image'), check)
         else:
-            prompt += (f'\n\nThe floor plan image(s): {values["IMAGES"]} (read them with the Read tool). '
-                       f'Write the complete plan JSON to {values["OUTPUT"]} and nothing else; do not touch projects/. '
-                       'You may check it with `node tools/check-plan.mjs ' + values['OUTPUT'] + '`.')
-            self.run_claude(j, priv, prompt, ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash(node tools/check-plan.mjs:*)'])
-            self.check_cancel(priv)
+            prompt += (f'\n\nYou are in an empty work folder. The floor plan image(s): {values["IMAGES"]} (read them with the Read tool). '
+                       'Write the complete plan JSON to plan.json in this folder and nothing else. There is no shell: the '
+                       'server checks the file with tools/check-plan.mjs after you finish.')
+            with open(os.path.join(d, 'prompt.txt'), 'w', encoding='utf-8') as f:
+                f.write(prompt)
+            work = self.work_dir()
             try:
-                with open(out, encoding='utf-8') as f:
-                    text = f.read()
-            except OSError:
-                raise RuntimeError(f'Claude Code did not write {values["OUTPUT"]}')
+                for n in imgs:
+                    shutil.copyfile(os.path.join(d, n), os.path.join(work, n))
+                self.run_claude(j, priv, prompt, work)
+                self.check_cancel(priv)
+                self.keep(jid, work, 'plan.json', 'answer.json')
+                text = self.read_output(work, 'plan.json')
+            finally:
+                shutil.rmtree(work, ignore_errors=True)
+            if text is None:
+                raise RuntimeError('Claude Code did not write plan.json')
             plan, errs = check('```json\n' + text + '\n```')
             if errs:
                 raise RuntimeError('the plan did not pass validation: ' + '; '.join(errs[:10]))
         self.check_cancel(priv)
         for line in plan_scale_warnings(plan, scale, sizes):
             self.log(jid, line)
-        pid = self.new_project(plan, inp['name'])
+        pid = self.new_project(plan, inp['name'], jid)
+        if not self.finish(jid, state='done', result={'project': pid}):  # cancelled meanwhile: take it back
+            shutil.rmtree(os.path.join(self.root, 'projects', pid), ignore_errors=True)
+            self.set_pending(jid, None)
+            raise Cancelled()
         self.log(jid, f'created project {pid}')
-        self.finish(jid, state='done', result={'project': pid})
 
     def floors(self):
         """The floor presets a room may use (FLOORS in tools/check-plan.mjs), as a quoted list for prompts."""
@@ -662,24 +756,31 @@ class Manager:
             names = []
         return ', '.join(f'"{n}"' for n in names) or '"Meşe", "Beyaz mermer", "Gri seramik"'
 
-    def new_project(self, plan, name):
+    def new_project(self, plan, name, jid=None):
         base = os.path.join(self.root, 'projects')
         os.makedirs(base, exist_ok=True)
         while True:
-            pid = slug(name, lambda i: i == 'ev' or os.path.lexists(os.path.join(base, i)), 'plan')
+            have = {n.lower() for n in os.listdir(base)}  # case-insensitive file systems (macOS, Windows): Ev = ev
+            pid = slug(name, lambda i: i == 'ev' or i in have or os.path.lexists(os.path.join(base, i)), 'plan')
             try:
                 os.mkdir(os.path.join(base, pid))  # claims the id atomically: never an existing project
                 break
             except FileExistsError:
                 continue
-        tmp = os.path.join(base, pid, '.plan.json.tmp')
-        with open(tmp, 'w', encoding='utf-8') as f:
-            f.write(self.dump_plan(plan))
-        os.replace(tmp, os.path.join(base, pid, 'plan.json'))
+        if jid:
+            self.set_pending(jid, {'project': pid})
+        try:
+            write_atomic(os.path.join(base, pid, 'plan.json'), self.dump_plan(plan))
+        except BaseException:
+            shutil.rmtree(os.path.join(base, pid), ignore_errors=True)
+            if jid:
+                self.set_pending(jid, None)
+            raise
         return pid
 
     # ---------- model-from-request ----------
     def taken_model_ids(self):
+        """Every id in use, lowercased (a model file must not clash on a case-insensitive file system)."""
         ids = set()
         try:
             with open(os.path.join(self.root, 'models', 'models.json'), encoding='utf-8') as f:
@@ -693,12 +794,16 @@ class Manager:
             ids |= set(re.findall(r'^  ([A-Za-z0-9_-]+):', block, re.M))
         except (OSError, IndexError):
             pass
-        src_dir = os.path.join(self.root, 'models', 'src')
+        md = os.path.join(self.root, 'models')
+        src_dir = os.path.join(md, 'src')
         if os.path.isdir(src_dir):
             ids |= {n[:-4] for n in os.listdir(src_dir) if n.endswith('.mjs')}
-        return ids
+        if os.path.isdir(md):
+            ids |= {n[:-4] for n in os.listdir(md) if n.endswith('.glb')}
+        return {str(i).lower() for i in ids}
 
     def model_errors(self, src):
+        """Cheap first filter (see MODEL_DENY): obvious mistakes go back to the model. Not a security check."""
         errs = []
         if not re.search(r'export\s+const\s+meta\b', src):
             errs.append('missing `export const meta = { … }`')
@@ -714,28 +819,14 @@ class Manager:
             errs.append('bare imports not allowed')
         return errs
 
-    def export_model(self, mid):
-        node = shutil.which('node')
-        if not node:
-            raise RuntimeError('Node.js (`node`) is needed to export a model; install it from nodejs.org')
-        r = subprocess.run([node, 'models/export.mjs', mid], cwd=self.root, capture_output=True, text=True, encoding='utf-8',
-                           errors='replace', timeout=180, stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-        out = (r.stdout + r.stderr).strip()
-        if r.returncode:
-            return [('export failed: ' + out[-1500:]) if out else 'export failed'], out
-        warn = [ln for ln in out.split('\n') if ln.startswith('warning:')]
-        return warn, out
-
-    def meta_errors(self, mid, inp):
-        """The exported entry must have the asked size (2 cm) and point back at its request."""
-        try:
-            with open(os.path.join(self.root, 'models', 'models.json'), encoding='utf-8') as f:
-                e = json.load(f)[mid]
-        except (OSError, ValueError, KeyError, TypeError):
-            return ['the export did not record the model in models/models.json']
-        errs = [f'meta.{k} is {e.get(k)} m but the request asks for {inp[k]:g} m' for k in ('w', 'd', 'h')
-                if k in inp and not (isinstance(e.get(k), (int, float)) and abs(e[k] - inp[k]) <= 0.02)]
-        if inp.get('request') is not None and e.get('req') != inp['request']:
+    def meta_errors(self, meta, size, inp):
+        """The whitelist (sandbox.meta_rule_errors), the asked size (2 cm) and the request id."""
+        errs = sandbox.meta_rule_errors(meta)
+        if errs:
+            return errs
+        errs = [f'meta.{k} is {meta.get(k)} m but the request asks for {inp[k]:g} m' for k in ('w', 'd', 'h')
+                if k in inp and not abs(meta[k] - inp[k]) <= 0.02]
+        if inp.get('request') is not None and meta.get('req') != inp['request']:
             errs.append(f'meta.req must be {inp["request"]}')
         return errs
 
@@ -749,12 +840,41 @@ class Manager:
                 m = json.load(f)
             if mid in m:
                 del m[mid]
-                tmp = mp + '.tmp'
-                with open(tmp, 'w', encoding='utf-8') as f:
-                    f.write(json.dumps(m, indent=2, ensure_ascii=False) + '\n')
-                os.replace(tmp, mp)
+                write_atomic(mp, json.dumps(m, indent=2, ensure_ascii=False) + '\n')
         except (OSError, ValueError, TypeError):
             pass
+
+    def install_model(self, jid, mid, src, meta, glb):
+        """Moves a validated build into models/: source, GLB, manifest entry (atomic), recorded as pending first."""
+        md = os.path.join(self.root, 'models')
+        if mid in self.taken_model_ids():
+            raise RuntimeError(f'model id {mid} was taken meanwhile')
+        self.set_pending(jid, {'model': mid})
+        try:
+            self.write_model(md, mid, src, meta, glb)
+        except BaseException:
+            self.drop_model(mid)
+            self.set_pending(jid, None)
+            raise
+
+    @staticmethod
+    def write_model(md, mid, src, meta, glb):
+        os.makedirs(os.path.join(md, 'src'), exist_ok=True)
+        write_atomic(os.path.join(md, 'src', mid + '.mjs'), src)
+        tmp = os.path.join(md, f'.{mid}.glb.tmp')
+        with open(tmp, 'wb') as f:
+            f.write(glb)
+        os.replace(tmp, os.path.join(md, mid + '.glb'))
+        mp = os.path.join(md, 'models.json')
+        try:
+            with open(mp, encoding='utf-8') as f:
+                manifest = json.load(f)
+        except FileNotFoundError:
+            manifest = {}
+        if not isinstance(manifest, dict):
+            raise RuntimeError('models/models.json is not an object')
+        manifest[mid] = {**{k: meta[k] for k in sandbox.META_KEYS if k in meta}, 'glb': f'models/{mid}.glb'}
+        write_atomic(mp, json.dumps(manifest, indent=2, ensure_ascii=False) + '\n')
 
     def run_model_from_request(self, j, priv):
         jid, inp = j['id'], priv['input']
@@ -770,37 +890,40 @@ class Manager:
         req = '\n\n'.join(x for x in (inp.get('requestText'), inp.get('text')) if x)
         if inp.get('request') is not None:
             req = f'istek {inp["request"]} (set meta.req: {inp["request"]})\n\n' + req
-        src_rel = f'models/src/{mid}.mjs'
+        cc = j['runner'] == 'claude-code'
         values = {'REQUEST': req, 'REQUEST_ID': inp.get('request') if inp.get('request') is not None else 'none', 'SIZE': size,
-                  'MODEL_ID': mid, 'OUTPUT': self.rel(d, 'model.mjs') if j['runner'] == 'api' else src_rel, 'JOB_DIR': self.rel(d),
-                  'OUTPUT_PATH': src_rel if j['runner'] == 'claude-code' else '',
-                  'IMAGES': ', '.join(self.rel(d, n) for n in photos) or '(none)', 'RUNNER': j['runner']}
+                  'MODEL_ID': mid, 'OUTPUT_PATH': f'{mid}.mjs' if cc else '', 'IMAGES': ', '.join(photos) or '(none)', 'RUNNER': j['runner']}
         prompt = self.prompt('model-from-request', values)
         self.log(jid, f'model id {mid}')
-        src_path = os.path.join(self.root, 'models', 'src', mid + '.mjs')
-        os.makedirs(os.path.dirname(src_path), exist_ok=True)
+        if not shutil.which('node'):
+            raise RuntimeError('Node.js (`node`) is needed to export a model; install it from nodejs.org')
+        built = {}
 
-        def install_and_export(src):
+        def build(src):
+            """First filter, then the sandboxed build in jobs/<id>/build; the result is kept in `built` until installed."""
             errs = self.model_errors(src)
             if errs:
                 return errs
             self.check_cancel(priv)
-            with open(src_path, 'w', encoding='utf-8') as f:
-                f.write(src)
-            errs, out = self.export_model(mid)
+
+            def started(p):
+                priv['proc'] = p
+                if priv['cancel'].is_set():
+                    claude_code.kill(p)
+            meta, glb, got, out, errs = sandbox.build_model(self.root, src, os.path.join(d, 'build'), started=started)
+            priv.pop('proc', None)
+            self.check_cancel(priv)
             if out:
                 self.log(jid, out.split('\n')[-1][:500])
             if not errs:
-                errs = self.meta_errors(mid, inp)
-            if errs:
-                self.drop_model(mid)
+                errs = self.meta_errors(meta, got, inp)
+            if not errs:
+                built.update(src=src, meta=meta, glb=glb)
             return errs
 
-        if j['runner'] == 'api':
-            if os.path.lexists(src_path):
-                raise RuntimeError(f'{src_rel} already exists')
+        if not cc:
             images = [(MIME[n.rsplit('.', 1)[1]], open(os.path.join(d, n), 'rb').read()) for n in photos]
-            prompt += f'\n\nReply with the complete source of {src_rel} as one ```js fenced block.'
+            prompt += f'\n\nReply with the complete source of models/src/{mid}.mjs as one ```js fenced block.'
 
             def check(text):
                 src = extract(text, ('js', 'javascript', 'mjs'))
@@ -810,41 +933,48 @@ class Manager:
                     return None, ['no ```js block with the model source found']
                 with open(os.path.join(d, 'model.mjs'), 'w', encoding='utf-8') as f:
                     f.write(src)
-                return src, install_and_export(src)
+                return src, build(src)
 
-            try:
-                self.ask_api(j, priv, prompt, images, fake_name(inp.get('text'), 'model-from-request'), check)
-            except BaseException:
-                self.drop_model(mid)
-                raise
+            self.ask_api(j, priv, prompt, images, fake_name(inp.get('text'), 'model-from-request'), check)
         else:
-            if not shutil.which('node'):
-                raise RuntimeError('Node.js (`node`) is needed to export a model; install it from nodejs.org')
-            prompt += (f'\n\nReference photos: {values["IMAGES"]} (read them with the Read tool). Write the model source to '
-                       f'{src_rel}, then run `node models/export.mjs {mid}`; change no other file.')
+            prompt += (f'\n\nYou are in a work folder holding the reference photos ({values["IMAGES"]}; read them with the Read '
+                       'tool) and, read-only for reference, catalog.js (the primitive kit) and models-README.md. Write the '
+                       f'model source to {mid}.mjs in this folder and change no other file. There is no shell: the server '
+                       'builds the GLB and checks the size after you finish.')
+            work = self.work_dir()
             try:
-                self.run_claude(j, priv, prompt, ['Read', 'Write', 'Edit', 'Glob', 'Grep', f'Bash(node models/export.mjs {mid})'])
+                for n in photos:
+                    shutil.copyfile(os.path.join(d, n), os.path.join(work, n))
+                shutil.copyfile(os.path.join(self.root, 'catalog.js'), os.path.join(work, 'catalog.js'))
+                shutil.copyfile(os.path.join(self.root, 'models', 'README.md'), os.path.join(work, 'models-README.md'))
+                self.run_claude(j, priv, prompt, work)
                 self.check_cancel(priv)
-                try:
-                    with open(src_path, encoding='utf-8') as f:
-                        src = f.read()
-                except OSError:
-                    raise RuntimeError(f'Claude Code did not write {src_rel}')
-                errs = install_and_export(src)  # the server re-checks and re-exports whatever Claude left
-                if errs:
-                    raise RuntimeError('the model did not pass validation: ' + '; '.join(errs[:10]))
-            except BaseException:
-                self.drop_model(mid)
-                raise
-        if priv['cancel'].is_set():
+                self.keep(jid, work, f'{mid}.mjs', 'model.mjs')
+                src = self.read_output(work, f'{mid}.mjs', 1024 * 1024)
+            finally:
+                shutil.rmtree(work, ignore_errors=True)
+            if src is None:
+                raise RuntimeError(f'Claude Code did not write {mid}.mjs')
+            errs = build(src)
+            if errs:
+                raise RuntimeError('the model did not pass validation: ' + '; '.join(errs[:10]))
+        self.check_cancel(priv)
+        self.install_model(jid, mid, built['src'], built['meta'], built['glb'])
+        if not self.finish(jid, state='done', result={'model': mid}):  # cancelled meanwhile: take it back
             self.drop_model(mid)
+            self.set_pending(jid, None)
             raise Cancelled()
-        self.finish(jid, state='done', result={'model': mid})
+        shutil.rmtree(os.path.join(d, 'build'), ignore_errors=True)
 
     # ---------- fix-notes (Claude Code only: needs a tool loop) ----------
     def run_fix_notes(self, j, priv):
+        """Claude edits a COPY of the project's plan.json beside a copy of its notes (+ photos), in a work folder. The
+        edited plan is applied only if it adds no plan error, and only if the project's plan did not change meanwhile
+        (the user's tab may have saved Yapı edits); the old plan stays in jobs/<id>/plan-before.json for undo.
+        Code changes are out of scope (an interactive `claude` in the Homeplot folder does those)."""
         jid, project = j['id'], j['project']
         self._current.id = jid
+        d = os.path.join(self.dir, jid)
         notes_dir = self.notes_dir(project)
         try:
             with open(os.path.join(notes_dir, 'notlar.md'), encoding='utf-8') as f:
@@ -856,32 +986,60 @@ class Manager:
         plan_path = os.path.join(self.root, 'projects', project, 'plan.json')
         with open(plan_path, encoding='utf-8') as f:
             before = f.read()
-        with open(os.path.join(self.dir, jid, 'plan-before.json'), 'w', encoding='utf-8') as f:
+        start_hash = hashlib.sha256(before.encode('utf-8')).hexdigest()
+        with open(os.path.join(d, 'plan-before.json'), 'w', encoding='utf-8') as f:
             f.write(before)
         try:
             name = json.loads(before).get('name') or project
         except (ValueError, AttributeError):
             name = project
-        values = {'PROJECT': project, 'NAME': name, 'HINT': priv['input'].get('hint') or '(none)', 'NOTES': notes, 'NOTES_FILE': self.rel(notes_dir, 'notlar.md'),
-                  'PLAN_FILE': self.rel(plan_path), 'JOB_DIR': self.rel(self.dir, jid), 'RUNNER': 'claude-code'}
+        values = {'PROJECT': project, 'NAME': name, 'HINT': priv['input'].get('hint') or '(none)', 'NOTES': notes, 'RUNNER': 'claude-code'}
         prompt = self.prompt('fix-notes', values)
-        allowed = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash(npm test)', 'Bash(node tools/check-plan.mjs:*)',
-                   'Bash(node models/export.mjs:*)', 'Bash(git log:*)', 'Bash(git diff:*)', 'Bash(git status)']
-        result = self.run_claude(j, priv, prompt, allowed)
-        with open(plan_path, encoding='utf-8') as f:
-            after = f.read()
+        work = self.work_dir()
+        try:
+            with open(os.path.join(work, 'plan.json'), 'w', encoding='utf-8') as f:
+                f.write(before)
+            with open(os.path.join(work, 'notlar.md'), 'w', encoding='utf-8') as f:
+                f.write(notes)
+            photos = sorted(n for n in os.listdir(notes_dir) if re.match(r'^n\d+-[A-Za-z0-9_-]{0,80}\.jpg$', n))[:40]
+            for n in photos:
+                p = os.path.join(notes_dir, n)
+                if os.path.isfile(p) and not os.path.islink(p):
+                    shutil.copyfile(p, os.path.join(work, n))
+            result = self.run_claude(j, priv, prompt, work)
+            self.check_cancel(priv)
+            self.keep(jid, work, 'plan.json', 'plan-after.json')
+            after = self.read_output(work, 'plan.json')
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+        if after is None:
+            raise RuntimeError('plan.json was removed or is not a plain file')
+        res = {'summary': result[:4000]}
         if after != before:
             try:
                 plan = json.loads(after)
+            except ValueError as e:
+                raise RuntimeError(f'the edited plan is not JSON ({e}); nothing was changed')
+            try:
+                old = json.loads(before)
             except ValueError:
-                plan = None
-            errs = self.plan_errors(plan, os.path.join(self.dir, jid, 'candidate.json'))
-            if errs:
-                with open(plan_path, 'w', encoding='utf-8') as f:
-                    f.write(before)
-                raise RuntimeError('the edited plan did not pass validation and was restored: ' + '; '.join(errs[:10]))
-            self.log(jid, 'plan.json changed and passed validation')
-        self.finish(jid, state='done', result={'summary': result[:4000]})
+                old = None
+            old_errs = set(self.plan_errors(old, os.path.join(d, 'candidate-before.json')))
+            new = [e for e in self.plan_errors(plan, os.path.join(d, 'candidate.json')) if e not in old_errs]
+            if new:
+                raise RuntimeError('the edited plan adds plan errors, nothing was changed: ' + '; '.join(new[:10]))
+            self.check_cancel(priv)
+            if file_hash(plan_path) != start_hash:
+                raise RuntimeError(f'projects/{project}/plan.json changed while the job ran (an edit in the app?); nothing was '
+                                   f'changed. The edited plan is in jobs/{jid}/plan-after.json')
+            written = self.dump_plan(plan)
+            write_atomic(plan_path, written)
+            res.update(plan=True, backup=f'jobs/{jid}/plan-before.json')
+            self.log(jid, f'plan.json changed and passed validation; the old plan is kept in jobs/{jid}/plan-before.json')
+        if not self.finish(jid, state='done', result=res) and res.get('plan'):  # cancelled meanwhile: put the old plan back
+            if file_hash(plan_path) == hashlib.sha256(written.encode('utf-8')).hexdigest():
+                write_atomic(plan_path, before)
+            raise Cancelled()
 
 
 def fake_name(text, default):

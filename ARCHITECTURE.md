@@ -44,7 +44,8 @@ written. A job can run on one of two **runners**:
 
 1. **Claude Code (subscription).** The user's own `claude` CLI, on their Claude plan. Interactive: the user runs
    `claude` in the folder and asks (workflows in `.claude/workflows/`, rules in `CLAUDE.md`). From the app: the server
-   starts `claude -p "<task>"` in the repo folder (headless), so the same job buttons work without a terminal.
+   starts `claude -p "<task>"` headless in a throwaway work folder that holds only copies of the job's inputs (not in
+   the repo), so the same job buttons work without a terminal.
 2. **Model API (any provider).** The server calls the provider's HTTP API with the user's key: Anthropic Messages API
    or any OpenAI-compatible Chat Completions endpoint (OpenAI, OpenRouter, Google Gemini's OpenAI endpoint, a local
    Ollama / LM Studio). The model returns structured output (JSON or one source file); the server validates it and
@@ -55,8 +56,8 @@ written. A job can run on one of two **runners**:
 | Kind | Input | Output (validated) | Runners |
 |---|---|---|---|
 | `plan-from-image` | floor-plan image(s), project name, optional known measure (e.g. "entrance door 90 cm") | new `projects/<id>/plan.json` (`valid_plan` + geometry check `tools/check-plan.mjs`) | API, Claude Code |
-| `model-from-request` | catalog request id (`notlar/istekler.md`) or text + photos, w × d × h | `models/src/<id>.mjs` → `node models/export.mjs <id>` (size within 2 cm) | API (needs Node), Claude Code (`glb` workflow) |
-| `fix-notes` | the project's open notes | plan/code edits | Claude Code only (needs a tool loop) |
+| `model-from-request` | catalog request id (`notlar/istekler.md`) or text + photos, w × d × h | one source file → built in the node permission sandbox → meta whitelist, size within 2 cm → the server installs `models/src/<id>.mjs`, `models/<id>.glb`, the `models.json` entry | API, Claude Code (both need Node 22+) |
+| `fix-notes` | the project's open notes (+ photos) | an edited copy of the project's `plan.json` (no code changes: those need an interactive `claude`) | Claude Code only (needs a tool loop) |
 
 ### Keys and safety
 
@@ -77,6 +78,22 @@ written. A job can run on one of two **runners**:
 - **Keys stay with their host.** Changing the provider or base URL drops the stored key; plain `http://` only for a
   loopback model server; provider redirects are refused, so a key is only ever sent to the address it was entered for.
 - AI output never overwrites an existing project: `plan-from-image` creates a new project id; models get a new id.
+  `fix-notes` replaces the project's plan only if the edit adds no plan error and the plan did not change while the
+  job ran; the old plan stays in `jobs/<id>/plan-before.json`.
+
+What is a boundary and what is not:
+
+| Layer | Boundary? | What it does |
+|---|---|---|
+| Node permission model (`node --permission`, Node 22+; `--experimental-permission` on 20) for model sources | **yes** (file system, processes) | `models/export.mjs --sandbox`: read only three.js, `catalog.js`, `usermodels.js`, `models/export.mjs`/`meta.mjs` and the one source; write only one temp folder; no child processes, workers, addons or WASI; empty environment. A node without it builds no model at all. **Not covered:** the network (Node 20/22 have no network permission): a source can open sockets, but it can read no secret. It can also reach the local server like curl can (a request without `Origin` passes the Host/Origin checks), so the local API needs its own authentication for this to be closed. Also CPU/memory/disk use inside its temp folder (bounded by a 180 s timeout and a 1 GB heap only). |
+| Claude Code work folder + flags (`--restricted`, `--tools Read,Write,Edit,Glob,Grep`, `--permission-mode dontAsk`, `--strict-mcp-config`, `--safe-mode`) | **mostly** (enforced by the Claude Code CLI, not by the OS) | Claude runs outside the repo in a temp folder with copies of the inputs, without shell, web or MCP tools; project/user settings, hooks and `CLAUDE.md` are not loaded, so a file planted in the folder changes nothing. It runs as the user: the confinement of its file tools is the CLI's, so a CLI bug would be one. A `claude` without these flags is refused. |
+| Server-side validation of every output | **yes** for what lands in the repo | The server reads one output file back and checks it with the repo's own validators (`valid_plan`, `tools/check-plan.mjs` run by the server, the meta whitelist, a GLB header check); only then it moves it into `projects/` or `models/`. |
+| Minimal subprocess environment (`ai/sandbox.py env()`) | **yes** for secrets in env vars | node gets PATH/TEMP/LANG only; `claude` also gets its home, proxy settings and `CLAUDE_CODE_OAUTH_TOKEN`. No `*_API_KEY` / `*_TOKEN` otherwise; `ANTHROPIC_API_KEY` is never passed to `claude` (it would bill that key instead of the subscription). |
+| `MODEL_DENY` / `MODEL_IMPORTS` regex in `ai/jobs.py` | **no** | A cheap first filter that sends obvious mistakes back to the model; unicode escapes, string concatenation, `(()=>{}).constructor`, `export … from` pass it. |
+| Prompt rules ("change no other file") | **no** | Guidance for the model only. |
+
+Interactive use (`claude` in the folder, `node models/export.mjs <id>` by hand) is the user's own session: the export
+still builds in the sandbox, but Claude there has whatever tools the user allows.
 
 ### Status
 

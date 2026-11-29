@@ -5,6 +5,8 @@
 //   studyo-cm.dxf   studio + bathroom, cm, Turkish codepage (ANSI_1254 bytes), walls as one closed rectangle per wall
 //                   on a layer with no telling name (KATMAN1), a door drawn as POLYLINE with a bulge (no block),
 //                   window blocks over a continuous wall, a 60 cm kitchen counter on MOBILYA
+//   detay-m.dxf     2 rooms, m, everything on one layer DUVAR: window glass and a sill drawn in the wall gaps, a niche
+//                   in a wall face, the entrance door block and a room text with extrusion (0, 0, -1) (mirrored, OCS)
 //   plan.dwg        DWG magic only (AC1032), binary.dxf  binary DXF sentinel only
 import { writeFileSync } from 'node:fs';
 
@@ -51,11 +53,12 @@ const poly = (layer, verts, closed = false) => (p) => { // old-style POLYLINE + 
 };
 const arc = (layer, cx, cy, r, a0, a1) => (p) => { p(0, 'ARC'); p(8, layer); p(10, cx); p(20, cy); p(30, 0); p(40, r); p(50, a0); p(51, a1); };
 const circle = (layer, cx, cy, r) => (p) => { p(0, 'CIRCLE'); p(8, layer); p(10, cx); p(20, cy); p(30, 0); p(40, r); };
-const insert = (layer, name, x, y, { rot = 0, sx = 1, sy = 1 } = {}) => (p) => {
+const insert = (layer, name, x, y, { rot = 0, sx = 1, sy = 1, down = false } = {}) => (p) => {
   p(0, 'INSERT'); p(8, layer); p(2, name); p(10, x); p(20, y); p(30, 0);
   if (sx !== 1) p(41, sx); if (sy !== 1) p(42, sy); if (rot) p(50, rot);
+  if (down) { p(210, 0); p(220, 0); p(230, -1); } // extrusion (0, 0, -1): OCS x = -world x
 };
-const text = (layer, x, y, h, s) => (p) => { p(0, 'TEXT'); p(8, layer); p(10, x); p(20, y); p(30, 0); p(40, h); p(1, s); };
+const text = (layer, x, y, h, s, down = false) => (p) => { p(0, 'TEXT'); p(8, layer); p(10, x); p(20, y); p(30, 0); p(40, h); p(1, s); if (down) { p(210, 0); p(220, 0); p(230, -1); } };
 const mtext = (layer, x, y, h, s) => (p) => { p(0, 'MTEXT'); p(8, layer); p(10, x); p(20, y); p(30, 0); p(40, h); p(71, 5); p(1, s); };
 const dim = (layer, x1, y1, x2, y2, dx, dy, value, over = '') => (p) => {
   p(0, 'DIMENSION'); p(8, layer); p(2, '*D1'); p(10, dx); p(20, dy); p(30, 0); p(11, (x1 + x2) / 2); p(21, dy); p(31, 0);
@@ -160,6 +163,37 @@ function broken(layer, x1, y1, x2, y2, gaps, use = line) {
   const s = dxf({ units: 5, codepage: 'ANSI_1254', layers, blocks, ents });
   const cp = { 'Ş': 0xde, 'ş': 0xfe, 'İ': 0xdd, 'ı': 0xfd, 'Ğ': 0xd0, 'ğ': 0xf0, 'Ü': 0xdc, 'ü': 0xfc, 'Ö': 0xd6, 'ö': 0xf6, 'Ç': 0xc7, 'ç': 0xe7, '²': 0xb2 };
   writeFileSync(new URL('studyo-cm.dxf', dir), Buffer.from([...s].map((ch) => cp[ch] ?? ch.charCodeAt(0))));
+}
+
+// ---------- detay-m.dxf (m, one wall layer with details) ----------
+{
+  const D = 'DUVAR';
+  const ents = [
+    // outer 6 × 4 m, 20 cm walls; entrance gap x 1..1.9 at the bottom, window gap x 1.5..3 at the top, x 5.8..6 window y 1.5..2.5
+    ...broken(D, 0, 0, 6, 0, [[1, 1.9]]), ...broken(D, 0.2, 0.2, 5.8, 0.2, [[0.8, 1.7]]),
+    ...broken(D, 0, 4, 6, 4, [[1.5, 3]]), ...broken(D, 0.2, 3.8, 5.8, 3.8, [[1.3, 2.8], [4.3, 5.3]]),
+    line(D, 0, 0, 0, 4), line(D, 0.2, 0.2, 0.2, 3.8),
+    ...broken(D, 6, 0, 6, 4, [[1.5, 2.5]]), ...broken(D, 5.8, 0.2, 5.8, 3.8, [[1.3, 2.3]]),
+    // 10 cm partition x 3.5..3.6 with a door gap y 1..1.8
+    ...broken(D, 3.5, 0.2, 3.5, 3.8, [[0.8, 1.6]]), ...broken(D, 3.6, 0.2, 3.6, 3.8, [[0.8, 1.6]]),
+    // jambs
+    line(D, 1, 0, 1, 0.2), line(D, 1.9, 0, 1.9, 0.2), line(D, 1.5, 3.8, 1.5, 4), line(D, 3, 3.8, 3, 4),
+    line(D, 5.8, 1.5, 6, 1.5), line(D, 5.8, 2.5, 6, 2.5), line(D, 3.5, 1, 3.6, 1), line(D, 3.5, 1.8, 3.6, 1.8),
+    // top window: two glass lines inside the wall, a sill 5 cm proud of the outer face
+    line(D, 1.5, 3.87, 3, 3.87), line(D, 1.5, 3.93, 3, 3.93), line(D, 1.4, 4.05, 3.1, 4.05), line(D, 1.4, 4, 1.4, 4.05), line(D, 3.1, 4, 3.1, 4.05),
+    // right window: one glass line on the centre
+    line(D, 5.9, 1.5, 5.9, 2.5),
+    // niche: the right room's top inner face steps back 10 cm over x 4.5..5.5
+    line(D, 4.5, 3.8, 4.5, 3.9), line(D, 4.5, 3.9, 5.5, 3.9), line(D, 5.5, 3.9, 5.5, 3.8),
+    // entrance door hinged at (1.9, 0.2), swinging towards x 1.0: the KAPI block mirrored by its extrusion (OCS x = -1.9)
+    insert('KAPI', 'KAPI', -1.9, 0.2, { down: true }),
+    insert('KAPI', 'KAPI', 3.5, 1, { rot: 90, sx: 0.8 / 0.9, sy: 0.8 / 0.9 }),
+    text('YAZI', 1.5, 2.2, 0.25, 'SALON'),
+    text('YAZI', -4.4, 2.2, 0.25, 'YATAK ODASI', true), // world (4.4, 2.2): the right room
+  ];
+  const blocks = { KAPI: [line('0', 0, 0, 0, 0.9), arc('0', 0, 0, 0.9, 0, 90)] };
+  const layers = [['0', 7], [D, 7], ['KAPI', 3], ['YAZI', 2]];
+  writeFileSync(new URL('detay-m.dxf', dir), dxf({ units: 6, layers, blocks, ents }));
 }
 
 writeFileSync(new URL('plan.dwg', dir), Buffer.concat([Buffer.from('AC1032'), Buffer.alloc(122, 0)]));

@@ -1,11 +1,14 @@
 // DXF drawing → Homeplot plan (pure, deterministic, tested in Node: tests/dxf-plan.test.mjs).
 // Input: parseDXF() output (dxf.js) and the layers the user marked as walls / doors / windows.
-//   1. Wall-layer segments are merged into straight lines (same direction within 0.35°, same offset within 3 mm).
-//   2. Parallel lines 5-60 cm apart that overlap pair up, nearest first; each overlap is a wall piece (centre line +
-//      thickness). A piece shorter than it is thick, or inside a wall already found, is dropped (door jambs, wall ends).
+//   1. Wall-layer segments are merged into straight lines (same direction within 0.35°, wrapping at 180°, same offset
+//      within 3 mm).
+//   2. Parallel lines 5-60 cm apart that overlap pair up (pairLines: a DP per stretch between line ends, kept consistent
+//      with the neighbouring stretches); each pair's run is a wall piece (centre line + thickness). A piece shorter than
+//      it is thick, or inside a wall already found, is dropped (door jambs, wall ends). After joining (3), a wall inside a
+//      thicker one is dropped (glass / sill lines paired in a window gap, a niche back).
 //   3. Collinear pieces of the same thickness join across gaps: up to 45 cm (a wall abutting from one side) silently,
 //      up to 3.5 m with an opening in the gap: a door (door-layer / door-block geometry or an arc in the gap), a window
-//      (window geometry), else a passage (P, up to 2.5 m). Door / window blocks over a continuous wall become openings
+//      (window geometry, or wall-layer lines inside the wall's body), else a passage (P, up to 2.5 m). Door / window blocks over a continuous wall become openings
 //      too (insert geometry projected on the wall it sits on).
 //   4. Wall ends snap to the centre line of the wall they run into (L corners and T joints close; plan.js fills them).
 //   5. Rooms: the centre lines rasterised on a 2 cm grid, flood fill from outside, every closed region of 1 m² or more
@@ -21,6 +24,7 @@ export const WINDOW_RE = /pencere|window|glaz|fenster|^a-?win|^cam\b|doğrama|do
 
 const MIN_T = 0.05, MAX_T = 0.6, JOIN = 0.45, MAX_GAP = 3.5, MAX_PASS = 2.5;
 const ANG = 0.006; // rad
+const ABSORB_T = 0.4; // a pair may enclose other lines (insulation, glass, a sill) only up to this thickness
 
 // ---------- straight lines from segments ----------
 // Groups segments by direction (cluster), then by offset, and merges overlapping / touching ones.
@@ -32,7 +36,6 @@ export function mergeLines(segs) {
     if (L < 0.01) continue;
     let a = Math.atan2(s.y2 - s.y1, s.x2 - s.x1);
     a = ((a % Math.PI) + Math.PI) % Math.PI; // [0, π)
-    if (a > Math.PI - ANG / 2) a -= Math.PI;
     items.push({ a, s });
   }
   items.sort((p, q) => p.a - q.a);
@@ -40,6 +43,11 @@ export function mergeLines(segs) {
   for (const it of items) {
     const c = clusters[clusters.length - 1];
     if (c && it.a - c.last < ANG) { c.items.push(it); c.last = it.a; } else clusters.push({ items: [it], last: it.a });
+  }
+  // directions wrap at π: a cluster ending just below π continues the first one (lines at -0.2° and +0.1° are parallel)
+  if (clusters.length > 1 && clusters[0].items[0].a + Math.PI - clusters[clusters.length - 1].last < ANG) {
+    const tail = clusters.pop();
+    clusters[0].items.unshift(...tail.items.map((it) => ({ a: it.a - Math.PI, s: it.s })));
   }
   const lines = [];
   clusters.forEach((cl, k) => {
@@ -70,14 +78,6 @@ export function mergeLines(segs) {
   return lines;
 }
 
-// interval list helpers ([a, b] sorted, disjoint)
-const subtract = (iv, used) => {
-  let out = [iv];
-  for (const [a, b] of used) out = out.flatMap(([p, q]) => (b <= p || a >= q ? [[p, q]] : [[p, Math.min(p, a)], [Math.max(q, b), q]].filter(([x, y]) => y - x > 1e-6)));
-  return out;
-};
-const addIv = (used, [a, b]) => { used.push([a, b]); used.sort((p, q) => p[0] - q[0]); };
-
 // point in a piece's body (centre line along u at offset c, s0..s1, thickness t)
 const inPiece = (p, x, y, tol = 0) => {
   const s = x * p.ux + y * p.uy, q = -x * p.uy + y * p.ux;
@@ -86,32 +86,97 @@ const inPiece = (p, x, y, tol = 0) => {
 const pt = (p, s, c = p.c) => [p.ux * s - p.uy * c, p.uy * s + p.ux * c];
 
 // ---------- wall pieces from parallel line pairs ----------
+// Per direction, lines that can interact (within MAX_T of each other and overlapping along) form a component. Its
+// length is cut into elementary intervals (between any two line ends); in each one the lines present are paired by a
+// small DP: as many pairs as possible, then as few lines left alone as possible (a pair up to 40 cm thick may enclose
+// lines: insulation, glass, a sill), then the thinnest in total (= nearest first); pairs never overlap across.
+// Then consistency: a pair that runs on next door and whose two lines carry on through this interval replaces the
+// local pairing when its run is longer, so a short extra line near or inside a wall (niche back, sill line, window
+// glass drawn on the wall layer) is a detail, not a reason to split or thin the wall. Lines between a pair's faces
+// are absorbed. Runs of the same pair become pieces.
+const sameIv = (a, b) => Math.abs(a - b) < 1e-4;
+function pairDP(act, fixed) {
+  // act: lines sorted by c; fixed: pairs [A, B] that must stay. Lines of a fixed pair or between its faces are taken.
+  const m = act.length, taken = new Uint8Array(m), pos = new Map(act.map((l, i) => [l, i]));
+  for (const [A, B] of fixed) for (let i = pos.get(A); i <= pos.get(B); i++) taken[i] = 1;
+  const best = new Array(m + 1); best[m] = { n: 0, u: 0, d: 0, pick: null };
+  for (let i = m - 1; i >= 0; i--) {
+    let b = { n: best[i + 1].n, u: best[i + 1].u + (taken[i] ? 0 : 1), d: best[i + 1].d, pick: null };
+    if (!taken[i]) for (let j = i + 1; j < m && !taken[j]; j++) {
+      const d = act[j].c - act[i].c;
+      if (d > MAX_T + 1e-9 || (j > i + 1 && d > ABSORB_T + 1e-9)) break;
+      if (d < MIN_T - 1e-9) continue;
+      const n = best[j + 1].n + 1, u = best[j + 1].u, dd = best[j + 1].d + d;
+      if (n > b.n || (n === b.n && (u < b.u || (u === b.u && dd < b.d - 1e-9)))) b = { n, u, d: dd, pick: j };
+    }
+    best[i] = b;
+  }
+  const out = fixed.slice();
+  for (let i = 0; i < m;) { const j = best[i].pick; if (j == null) i++; else { out.push([act[i], act[j]]); i = j + 1; } }
+  return out.sort((p, q) => p[0].c - q[0].c);
+}
+function pairComponent(ls) {
+  const xs = [];
+  for (const l of ls) xs.push(l.s0, l.s1);
+  xs.sort((a, b) => a - b);
+  const cut = xs.filter((x, i) => i === 0 || !sameIv(x, xs[i - 1]));
+  const iv = [];
+  for (let j = 0; j + 1 < cut.length; j++) {
+    const a = cut[j], b = cut[j + 1], mid = (a + b) / 2;
+    iv.push({ a, b, len: b - a, act: ls.filter((l) => l.s0 <= mid && l.s1 >= mid) });
+  }
+  for (const v of iv) v.P = v.act.length > 1 ? pairDP(v.act, []) : [];
+  const key = (p) => p[0].i + ',' + p[1].i, has = (v, k) => v.P.some((p) => key(p) === k);
+  const run = (k, j, dir) => { let t = 0; for (let q = j; q >= 0 && q < iv.length && has(iv[q], k); q += dir) t += iv[q].len; return t; };
+  for (let pass = 0, changed = true; changed && pass < 8; pass++) {
+    changed = false;
+    for (let j = 0; j < iv.length; j++) {
+      const v = iv[j];
+      for (const n of [j - 1, j + 1]) {
+        if (n < 0 || n >= iv.length) continue;
+        for (const q of iv[n].P) {
+          const k = key(q);
+          if (has(v, k) || !v.act.includes(q[0]) || !v.act.includes(q[1])) continue;
+          const R = run(k, n, n - j);
+          const conf = v.P.filter((p) => p[0] === q[0] || p[1] === q[1] || p[0] === q[1] || p[1] === q[0] || (p[0].c < q[1].c && p[1].c > q[0].c));
+          const C = Math.max(0, ...conf.map((p) => run(key(p), j - 1, -1) + v.len + run(key(p), j + 1, 1)));
+          if (R > C + 1e-9) { v.P = pairDP(v.act, [...v.P.filter((p) => !conf.includes(p)), q]); changed = true; }
+        }
+      }
+    }
+  }
+  const out = [];
+  for (let j = 0; j < iv.length; j++) for (const p of iv[j].P) {
+    const k = key(p);
+    if (j > 0 && has(iv[j - 1], k) && sameIv(iv[j - 1].b, iv[j].a)) continue; // not the start of its run
+    let e = j; while (e + 1 < iv.length && has(iv[e + 1], k) && sameIv(iv[e].b, iv[e + 1].a)) e++;
+    const [A, B] = p;
+    out.push({ k: A.k, ux: A.ux, uy: A.uy, c: (A.c + B.c) / 2, t: B.c - A.c, s0: iv[j].a, s1: iv[e].b });
+  }
+  return out;
+}
 export function pairLines(lines) {
   const byK = new Map();
   lines.forEach((l, i) => { l.i = i; (byK.get(l.k) || byK.set(l.k, []).get(l.k)).push(l); });
-  const cand = [];
+  const raw = [];
   for (const ls of byK.values()) {
-    ls.sort((p, q) => p.c - q.c);
-    for (let a = 0; a < ls.length; a++) for (let b = a + 1; b < ls.length; b++) {
-      const d = ls[b].c - ls[a].c;
-      if (d > MAX_T + 1e-9) break;
-      if (d < MIN_T - 1e-9) continue;
-      const o0 = Math.max(ls[a].s0, ls[b].s0), o1 = Math.min(ls[a].s1, ls[b].s1);
-      if (o1 - o0 > 0.05) cand.push({ A: ls[a], B: ls[b], d, o0, o1 });
+    ls.sort((p, q) => p.c - q.c || p.s0 - q.s0 || p.i - q.i);
+    const up = ls.map((_, i) => i), find = (i) => (up[i] === i ? i : (up[i] = find(up[i])));
+    for (let a = 0; a < ls.length; a++) for (let b = a + 1; b < ls.length && ls[b].c - ls[a].c <= MAX_T + 1e-9; b++) {
+      if (Math.min(ls[a].s1, ls[b].s1) - Math.max(ls[a].s0, ls[b].s0) > 1e-6) up[find(b)] = find(a);
     }
+    const comps = new Map();
+    ls.forEach((l, i) => { const r = find(i); (comps.get(r) || comps.set(r, []).get(r)).push(l); });
+    for (const comp of comps.values()) if (comp.length > 1) raw.push(...pairComponent(comp));
   }
-  cand.sort((p, q) => p.d - q.d || p.A.i - q.A.i || p.B.i - q.B.i);
-  const used = new Map(lines.map((l) => [l.i, []])), pieces = [];
-  for (const { A, B, d, o0, o1 } of cand) {
-    let free = subtract([o0, o1], used.get(A.i));
-    free = free.flatMap((iv) => subtract(iv, used.get(B.i)));
-    for (const [s0, s1] of free) {
-      if (s1 - s0 < Math.max(0.05, d)) continue; // shorter than thick: door jambs, the ends of rectangle walls
-      const p = { k: A.k, ux: A.ux, uy: A.uy, c: (A.c + B.c) / 2, t: d, s0, s1 };
-      const [mx, my] = pt(p, (s0 + s1) / 2);
-      if (pieces.some((o) => inPiece(o, mx, my, -0.005))) continue;
-      pieces.push(p); addIv(used.get(A.i), [s0, s1]); addIv(used.get(B.i), [s0, s1]);
-    }
+  // shorter than thick: door jambs, the ends of rectangle walls; a piece whose middle is inside one already kept: dropped
+  raw.sort((p, q) => p.t - q.t || (q.s1 - q.s0) - (p.s1 - p.s0) || p.k - q.k || p.c - q.c || p.s0 - q.s0);
+  const pieces = [];
+  for (const p of raw) {
+    if (p.s1 - p.s0 < Math.max(0.05, p.t)) continue;
+    const [mx, my] = pt(p, (p.s0 + p.s1) / 2);
+    if (pieces.some((o) => inPiece(o, mx, my, -0.005))) continue;
+    pieces.push(p);
   }
   return pieces;
 }
@@ -347,6 +412,8 @@ export function extractPlan(dxf, opts = {}) {
     }
     return false;
   })());
+  // wall-layer lines inside the body (not on a face) along most of a gap: a window drawn on the wall layer
+  const innerLines = (w, s0, s1) => lines.some((l) => l.k === w.k && Math.abs(l.c - w.c) < w.t / 2 - 0.005 && Math.min(l.s1, s1) - Math.max(l.s0, s0) > 0.5 * (s1 - s0));
   const faceSpans = (w, s0, s1) => lines.some((l) => l.k === w.k && (Math.abs(l.c - (w.c - w.t / 2)) < 0.01 || Math.abs(l.c - (w.c + w.t / 2)) < 0.01) && l.s0 <= s0 + 0.02 && l.s1 >= s1 - 0.02);
   for (const r of runs) {
     r.ps.sort((p, q) => p.s0 - q.s0);
@@ -365,6 +432,7 @@ export function extractPlan(dxf, opts = {}) {
           if (d.length && (!wn.length || len(d) >= len(wn))) kind = 'D';
           else if (wn.length) kind = 'W';
           else if (inside(cur, arcSegs, g0 + 0.03, g1 - 0.03, t / 2 + gap).length) kind = 'D';
+          else if (innerLines(cur, g0, g1)) kind = 'W'; // glass / sill lines drawn on the wall layer
           else if (gap <= MAX_PASS) kind = 'P';
         }
       }
@@ -374,6 +442,14 @@ export function extractPlan(dxf, opts = {}) {
     }
     walls.push(cur);
   }
+  // a piece inside a thicker wall (glass / sill lines paired in a window gap, a niche back) is part of that wall; in one
+  // of its openings it may stick out up to 10 cm (a sill)
+  const inThicker = (w) => walls.some((o) => {
+    if (o === w || o.k !== w.k || !(o.t > w.t + 0.005) || w.s0 < o.s0 - 0.01 || w.s1 > o.s1 + 0.01) return false;
+    const out = Math.abs(w.c - o.c) + w.t / 2 - o.t / 2;
+    return out <= 0.01 || (out <= 0.1 && o.ops.some((op) => w.s0 >= op.s - op.w / 2 - 0.02 && w.s1 <= op.s + op.w / 2 + 0.02));
+  });
+  walls.splice(0, walls.length, ...walls.filter((w) => !inThicker(w)));
   // centre-line end points
   for (const w of walls) { [w.ax, w.ay] = pt(w, w.s0); [w.bx, w.by] = pt(w, w.s1); }
 

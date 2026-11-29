@@ -1,10 +1,10 @@
 // Validator for projects/<id>/plan.json, the gate every AI-generated (or hand-written) plan passes before it lands
 // in projects/. Strict (errors) on what breaks the app, lenient (warnings) on style.
 // Run: node tools/check-plan.mjs <plan.json>  → one JSON line { ok, errors, warnings }; exit 0 ok, 1 not ok, 2 unreadable.
-// Import: checkPlan(plan) → { ok, errors, warnings }. Indices in messages are 0-based array indices.
-import { readFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
-import { buildWalls } from '../plan.js';
+// Import: checkPlan(plan, { types? }) → { ok, errors, warnings }. Indices in messages are 0-based array indices.
+// Pure apart from the optional Node-only catalog read below: the browser imports it too (dxf-ui.js checks a plan
+// before writing it), so no static node: imports and nothing that loads a project (plan-geo.js, not plan.js).
+import { buildWalls } from '../plan-geo.js';
 import { frame, local, inPoly, polyArea } from '../structure-geo.js';
 
 // Floor presets: the keys of FLOORS in app.js (tests/check-plan.test.mjs fails when the two lists drift apart).
@@ -17,10 +17,15 @@ const ROOM_OPTS = ['trim', 'tile', 'coffer', 'drop', 'tray', 'beam'];
 const TOL = 0.02; // 2 cm
 const MAX_SPAN = 60; // m, overall bounding box
 
+// Node only (null in a browser): fs for the catalog read and the CLI.
+const fs = globalThis.process?.versions?.node ? await import('node:fs').catch(() => null) : null;
+
 // Item types the app knows: CATALOG keys in catalog.js (read as text: importing it needs three) + models/models.json.
-// User-added models (ids u-…) live in a browser only and are always accepted.
-function knownTypes() {
-  const out = new Set();
+// User-added models (ids u-…) live in a browser only and are always accepted. null = unknown (no type check):
+// the browser, or nothing readable.
+export function knownTypes() {
+  if (!fs) return null;
+  const { readFileSync } = fs, out = new Set();
   try {
     const src = readFileSync(new URL('../catalog.js', import.meta.url), 'utf8');
     const block = src.slice(src.indexOf('export const CATALOG = {'), src.indexOf('\n};', src.indexOf('export const CATALOG = {')));
@@ -46,7 +51,8 @@ function segHit(ax, ay, bx, by, cx, cy, dx, dy) {
     || (o3 === 0 && on(cx, cy, dx, dy, ax, ay)) || (o4 === 0 && on(cx, cy, dx, dy, bx, by));
 }
 
-export function checkPlan(plan) {
+// opts.types: Set of item types to accept (overrides the catalog read), null = skip the type check.
+export function checkPlan(plan, opts = {}) {
   const errors = [], warnings = [], E = (m) => errors.push(m), W = (m) => warnings.push(m);
   const done = () => ({ ok: errors.length === 0, errors, warnings });
   if (!plan || typeof plan !== 'object' || Array.isArray(plan)) { E('plan is not a JSON object'); return done(); }
@@ -134,7 +140,7 @@ export function checkPlan(plan) {
   });
 
   // ---- defaultItems ----
-  const types = knownTypes();
+  const types = 'types' in opts ? opts.types : knownTypes();
   plan.defaultItems.forEach((it, i) => {
     if (!it || typeof it !== 'object' || Array.isArray(it)) return E(`item ${i} must be an object`);
     if (typeof it.type !== 'string' || !it.type) E(`item ${i} needs a type`);
@@ -236,7 +242,8 @@ export function checkPlan(plan) {
 }
 
 // ---- CLI ----
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (fs && globalThis.process.argv[1] && import.meta.url === (await import('node:url')).pathToFileURL(process.argv[1]).href) {
+  const { readFileSync } = fs;
   const file = process.argv[2];
   const out = (r, code) => { console.log(JSON.stringify(r)); process.exit(code); };
   if (!file) out({ ok: false, errors: ['usage: node tools/check-plan.mjs <plan.json>'], warnings: [] }, 2);

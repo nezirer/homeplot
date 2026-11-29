@@ -12,7 +12,11 @@
 //   texts    = [{ x, y, h, rot, text, layer, ins }]
 //   dims     = [{ x1, y1, x2, y2, value, text, layer }]   value in metres (group 42 × unit), x/y = the measured points
 //   inserts  = [{ name, layer, x, y, rot, sx, sy }]  top-level (model space) INSERTs, in metres / degrees
-// Errors: thrown DxfError with .code 'dwg' | 'binary' | 'notdxf' | 'empty'.
+// OCS: LWPOLYLINE, 2D POLYLINE, ARC, CIRCLE, INSERT and TEXT are in the entity's object coordinate system (extrusion
+// 210/220/230, arbitrary axis algorithm); (0, 0, -1), common for mirrored blocks, flips x. ELLIPSE's minor axis follows
+// its extrusion too. Non-finite coordinates are dropped. Blocks exploding into more than MAX_SEGS segments (MINSERT
+// arrays nested in each other) stop with DxfError 'toobig' instead of hanging the tab.
+// Errors: thrown DxfError with .code 'dwg' | 'binary' | 'notdxf' | 'empty' | 'toobig'.
 
 export class DxfError extends Error {
   constructor(code, message) { super(message); this.code = code; }
@@ -22,6 +26,9 @@ export class DxfError extends Error {
 export const UNITS = {
   1: ['inç', 0.0254], 2: ['ft', 0.3048], 4: ['mm', 0.001], 5: ['cm', 0.01], 6: ['m', 1], 10: ['yard', 0.9144], 14: ['dm', 0.1],
 };
+
+export const MAX_SEGS = 200000; // segments + texts out of one file
+const MAX_VISITS = 2000000; // entities visited while exploding blocks (empty nested blocks make no segments)
 
 const td = (enc, bytes) => { try { return new TextDecoder(enc, enc === 'utf-8' ? { fatal: true } : undefined).decode(bytes); } catch { return null; } };
 
@@ -150,6 +157,20 @@ function structure(P) {
 const I = [1, 0, 0, 1, 0, 0];
 const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
 const apply = (m, x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+// Object coordinate system → world, as a 2D affine on the (x, y) plane at elevation z (DXF arbitrary axis algorithm;
+// the world z of the result is dropped: a plan is read from above). Identity for the default extrusion (0, 0, 1).
+export function ocsMatrix(nx = 0, ny = 0, nz = 1, z = 0) {
+  const L = Math.hypot(nx, ny, nz);
+  if (!(L > 1e-12) || !Number.isFinite(L)) return I;
+  nx /= L; ny /= L; nz /= L;
+  if (Math.abs(nx) < 1e-12 && Math.abs(ny) < 1e-12 && nz > 0) return I;
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const N = [nx, ny, nz];
+  let ax = Math.abs(nx) < 1 / 64 && Math.abs(ny) < 1 / 64 ? cross([0, 1, 0], N) : cross([0, 0, 1], N);
+  const al = Math.hypot(...ax); ax = ax.map((v) => v / al);
+  const ay = cross(N, ax);
+  return [ax[0], ax[1], ay[0], ay[1], z * nx, z * ny];
+}
 const insertMatrix = (x, y, rot, sx, sy, bx, by) => {
   const r = rot * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
   // translate(x, y) · rotate(rot) · scale(sx, sy) · translate(-bx, -by)
@@ -179,8 +200,10 @@ export function bulgePts(x1, y1, x2, y2, b) {
   return out;
 }
 
-// Guess INSUNITS for a unitless drawing from its size (a flat is 4-40 m across).
-export function guessUnits(span) {
+// Guess INSUNITS for a unitless drawing from its size (a flat is 4-40 m across). imperial ($MEASUREMENT 0): inches
+// from 150 drawing units up (a 4 m room is 157 in), else feet.
+export function guessUnits(span, imperial = false) {
+  if (imperial) return span >= 150 || !(span > 0) ? 1 : 2;
   if (!(span > 0)) return 6;
   if (span >= 3000) return 4;
   if (span >= 300) return 5;
@@ -200,9 +223,15 @@ export function parseDXF(input, opts = {}) {
   // raw (drawing-unit) geometry first; the unit scale is applied at the end, after a unitless file's size is known
   const segs = [], texts = [], dims = [], inserts = [], skipped = new Map();
   const lay = (e, parent) => { const l = str(e, 8, '0'); return l === '0' && parent ? parent : l; };
+  const fin = Number.isFinite;
+  let visits = 0;
+  const budget = () => {
+    if (segs.length + texts.length > MAX_SEGS || visits > MAX_VISITS) throw new DxfError('toobig', `the drawing explodes into more than ${MAX_SEGS} segments (blocks / MINSERT arrays nested in each other)`);
+  };
   const seg = (m, p, q, layer, kind, ins) => {
     const [x1, y1] = apply(m, p[0], p[1]), [x2, y2] = apply(m, q[0], q[1]);
-    if (x1 !== x2 || y1 !== y2) segs.push({ x1, y1, x2, y2, layer, kind, ins });
+    if (!(fin(x1) && fin(y1) && fin(x2) && fin(y2))) return; // a NaN / Infinity coordinate: drop the segment
+    if (x1 !== x2 || y1 !== y2) { segs.push({ x1, y1, x2, y2, layer, kind, ins }); if (!(segs.length & 1023)) budget(); }
   };
   const chain = (m, pts, closed, layer, kind, ins) => {
     for (let k = 1; k < pts.length; k++) seg(m, pts[k - 1], pts[k], layer, kind, ins);
@@ -215,11 +244,21 @@ export function parseDXF(input, opts = {}) {
     return out;
   };
   const scaleOf = (m) => Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
-  const rotOf = (m) => Math.atan2(m[1], m[0]) * 180 / Math.PI;
+  // direction (degrees) of the angle a (degrees, in the source space) after the linear part of m: mirrors flip it
+  const dirOf = (m, a) => { const r = a * Math.PI / 180, c = Math.cos(r), s = Math.sin(r); return Math.atan2(m[1] * c + m[3] * s, m[0] * c + m[2] * s) * 180 / Math.PI; };
+  // the entity's OCS (extrusion 210/220/230) at its elevation (38 for LWPOLYLINE, else the z of point 10)
+  const ocsOf = (e, zc = 30) => {
+    if (!e.g.some(([c]) => c === 210 || c === 220 || c === 230)) return I;
+    return ocsMatrix(num(e, 210, 0), num(e, 220, 0), num(e, 230, 1), num(e, zc, 0) || 0);
+  };
 
-  function emit(e, m, parent, ins, depth) {
+  function emit(e, m0, parent, ins, depth) {
     if (num(e, 67) === 1) return; // paper space
+    if (++visits > MAX_VISITS) budget();
     const layer = lay(e, parent), t = e.type;
+    // OCS entities: their points are mapped through the extrusion first (MTEXT, LINE, ELLIPSE, SPLINE, DIMENSION are WCS)
+    const m = ['LWPOLYLINE', 'ARC', 'CIRCLE', 'INSERT', 'TEXT'].includes(t) ? mul(m0, ocsOf(e, t === 'LWPOLYLINE' ? 38 : 30))
+      : t === 'POLYLINE' && !(num(e, 70) & 8) ? mul(m0, ocsOf(e)) : m0;
     if (t === 'LINE') seg(m, [num(e, 10), num(e, 20)], [num(e, 11), num(e, 21)], layer, 'line', ins);
     else if (t === 'LWPOLYLINE') {
       const vs = [];
@@ -234,10 +273,14 @@ export function parseDXF(input, opts = {}) {
     } else if (t === 'ARC') chain(m, arcPts(num(e, 10), num(e, 20), num(e, 40), num(e, 50), num(e, 51)), false, layer, 'arc', ins);
     else if (t === 'CIRCLE') chain(m, arcPts(num(e, 10), num(e, 20), num(e, 40), 0, 360), false, layer, 'circle', ins);
     else if (t === 'ELLIPSE') {
-      const cx = num(e, 10), cy = num(e, 20), mx = num(e, 11), my = num(e, 21), ratio = num(e, 40, 1);
+      const cx = num(e, 10), cy = num(e, 20), mx = num(e, 11), my = num(e, 21), mz = num(e, 31), ratio = num(e, 40, 1);
+      // minor axis = extrusion × major axis (× ratio); (0, 0, 1) gives (-my, mx)
+      let N = [num(e, 210, 0), num(e, 220, 0), num(e, 230, 1)]; const nl = Math.hypot(...N); N = nl > 1e-12 ? N.map((v) => v / nl) : [0, 0, 1];
+      const vx = N[1] * mz - N[2] * my, vy = N[2] * mx - N[0] * mz;
       let a0 = num(e, 41, 0), a1 = num(e, 42, Math.PI * 2); if (a1 <= a0) a1 += Math.PI * 2;
+      if (!(a1 - a0 <= Math.PI * 2 + 1e-9)) a1 = a0 + Math.PI * 2; // also NaN: one full turn at most
       const n = Math.max(4, Math.ceil((a1 - a0) / (7.5 * Math.PI / 180))), pts = [];
-      for (let k = 0; k <= n; k++) { const a = a0 + (a1 - a0) * k / n, c = Math.cos(a), s = Math.sin(a) * ratio; pts.push([cx + mx * c - my * s, cy + my * c + mx * s]); }
+      for (let k = 0; k <= n; k++) { const a = a0 + (a1 - a0) * k / n, c = Math.cos(a), s = Math.sin(a) * ratio; pts.push([cx + mx * c + vx * s, cy + my * c + vy * s]); }
       chain(m, pts, false, layer, 'curve', ins);
     } else if (t === 'SPLINE') {
       // shortcut: the fit points (else the control polygon) as straight segments; fine for plan symbols, crude for curved walls
@@ -254,10 +297,16 @@ export function parseDXF(input, opts = {}) {
       // TEXT with an alignment uses the second point (11/21)
       const aligned = t === 'TEXT' && (num(e, 72) || num(e, 73)) && e.g.some(([c]) => c === 11);
       const [x, y] = apply(m, aligned ? num(e, 11) : num(e, 10), aligned ? num(e, 21) : num(e, 20));
-      const rot = t === 'MTEXT' && e.g.some(([c]) => c === 11) ? Math.atan2(num(e, 21), num(e, 11)) * 180 / Math.PI : num(e, 50);
-      texts.push({ x, y, h: num(e, 40, 1) * scaleOf(m), rot: rot + rotOf(m), text: s, layer, ins });
+      if (!fin(x) || !fin(y)) return;
+      // MTEXT: 11/21 is a world direction; else 50 is the angle in the OCS (TEXT) / the extrusion's plane (MTEXT)
+      const rot = t === 'MTEXT' && e.g.some(([c]) => c === 11) ? dirOf(m, Math.atan2(num(e, 21), num(e, 11)) * 180 / Math.PI)
+        : dirOf(t === 'MTEXT' ? mul(m, ocsOf(e)) : m, num(e, 50)); // dirOf reads only the linear part
+      const h = num(e, 40, 1) * scaleOf(m);
+      texts.push({ x, y, h: fin(h) ? h : 0, rot: fin(rot) ? rot : 0, text: s, layer, ins });
+      if (!(texts.length & 1023)) budget();
     } else if (t === 'DIMENSION') {
       const [x1, y1] = apply(m, num(e, 13), num(e, 23)), [x2, y2] = apply(m, num(e, 14), num(e, 24));
+      if (![x1, y1, x2, y2].every(fin)) return;
       const value = num(e, 42, NaN), over = cleanText(str(e, 1));
       dims.push({ x1, y1, x2, y2, value: Number.isFinite(value) ? value * scaleOf(m) : Math.hypot(x2 - x1, y2 - y1), text: over && over !== '<>' ? over.replace('<>', '').trim() || over : '', layer });
     } else if (t === 'INSERT') {
@@ -273,7 +322,9 @@ export function parseDXF(input, opts = {}) {
         let k = ins;
         if (depth === 0) {
           const [x, y] = apply(m, num(e, 10) + ox, num(e, 20) + oy);
-          k = inserts.push({ name: b.name, layer, x, y, rot, sx, sy }) - 1;
+          if (!fin(x) || !fin(y)) continue;
+          const flip = m[0] * m[3] - m[1] * m[2] < 0; // mirrored by its extrusion
+          k = inserts.push({ name: b.name, layer, x, y, rot: fin(rot) ? dirOf(m, rot) : 0, sx: flip ? -sx : sx, sy }) - 1;
         }
         for (const be of b.ents) emit(be, mm, layer, k, depth + 1);
       }
@@ -282,6 +333,7 @@ export function parseDXF(input, opts = {}) {
     }
   }
   for (const e of entities) emit(e, I, null, -1, 0);
+  budget();
   for (const [t, n] of skipped) warnings.push(`${n} × ${t} skipped`);
 
   // ---- units ----
@@ -294,7 +346,7 @@ export function parseDXF(input, opts = {}) {
   let code = hv('$INSUNITS', 70), source = 'header';
   if (opts.units && UNITS[opts.units]) { code = opts.units; source = 'user'; }
   else if (!UNITS[code]) {
-    code = hv('$MEASUREMENT', 70) === 0 && !rb ? 1 : guessUnits(rb ? Math.max(rb[2] - rb[0], rb[3] - rb[1]) : 0);
+    code = guessUnits(rb ? Math.max(rb[2] - rb[0], rb[3] - rb[1]) : 0, hv('$MEASUREMENT', 70) === 0);
     source = 'guess';
   }
   const [uname, k] = UNITS[code];

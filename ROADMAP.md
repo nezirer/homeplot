@@ -27,7 +27,9 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - **Platform**: double-click launchers (macOS, Windows), local HTTP API, live reload, CI on Ubuntu/macOS/Windows.
 
 - **DXF import**: new project "CAD dosyasından (DXF)": ASCII DXF reader (`dxf.js`), deterministic wall / door / window /
-  room extraction (`dxf-plan.js`), preview with layer roles, AI fallback with the raster's exact scale.
+  room extraction (`dxf-plan.js`), preview with layer roles, AI fallback with the raster's exact scale. Extrusion
+  (OCS) handled, extra lines near walls (glass, sills, niches) do not break walls, plans pass `checkPlan` in the
+  browser before they are written (`plan-geo.js` keeps the validator free of the user's project).
 
 ## In progress
 
@@ -38,6 +40,10 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   plan checked against it.
 - **Model from a request** and **fix my notes** as one-click jobs.
 - **Security**: Host/Origin checks so other web pages cannot write to the local server.
+  AI jobs: model sources build only in Node's permission sandbox, Claude Code runs headless in a throwaway folder
+  (no shell/web/MCP) and the server validates and installs its one output, minimal subprocess environment.
+  Open: the local API needs its own authentication (a sandboxed model source can still reach it over the network:
+  Node 22 has no network permission).
 
 ## Next (v0.2)
 
@@ -45,7 +51,10 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   plan, 3D, walk, Yapı drawing, a render, AI settings) and a short demo video.
 - GitHub Pages landing page (`docs/`) and a v0.1 release zip.
 - DXF import gaps: curved walls (arcs on the wall layer) are not paired; walls drawn as single lines or hatches only
-  are not found; no multi-storey / layout (paper space) handling; DWG only through an external converter.
+  are not found; no multi-storey / layout (paper space) handling; DWG only through an external converter. A line
+  running the whole length of a wall within 40 cm of it (shelf, slab edge on the wall layer) is read as part of a
+  thicker wall (the same rule keeps insulated sandwich walls whole); a window gap whose only extra line runs past it
+  along a face is joined silently (no W). Mirrored (OCS) texts preview rotated, not mirrored.
 - Yapı gaps: a split-off room does not take `trim`/`coffer`/`drop`; a dragged door can overlap another opening; no
   screen for rejected close-time saves.
 - Duvar çiz gaps: rooms with an island wall inside (a shaft) get no hole; an angle can only be typed with Alt + cursor,

@@ -170,6 +170,8 @@ def static_ok(path):
         return parts[0] in OPEN_DIRS or os.path.splitext(parts[0])[1].lower() in ROOT_EXT
     if parts[0] in OPEN_DIRS:
         return True
+    if parts[0] == 'tools' and len(parts) == 2 and parts[1].endswith(('.mjs', '.js')):
+        return True  # tools/check-plan.mjs: the DXF import checks a plan in the browser before creating it
     if parts[0] == 'notlar':
         return 'private'  # the token is needed (parse_request asks for it; send_head checks again)
     if parts[0] == 'projects' and PID.match(parts[1]):
@@ -449,6 +451,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         super().do_GET()
 
     def put_plan(self, pid):
+        if ai_jobs.sandbox.reserved(pid):  # con, nul, com1…: a Windows device, never a folder
+            return self.send_error(400, 'reserved id')
         size = self.body_size(PLAN_MAX)
         if size is None:
             return

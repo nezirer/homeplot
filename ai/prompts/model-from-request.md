@@ -1,7 +1,8 @@
 <!--
 Placeholders: {{REQUEST}} {{SIZE}} {{MODEL_ID}} {{OUTPUT_PATH}}
-Job kind: model-from-request. May come with reference photos. The answer is built with `node models/export.mjs {{MODEL_ID}}`,
-which rejects nothing but warns when the built size is more than 2 cm off meta (the job treats that as a failure).
+Job kind: model-from-request. May come with reference photos. The server builds the answer in Node's permission sandbox
+(models/export.mjs --sandbox: no processes, no file access but three.js and catalog.js), checks `meta` against the
+whitelist in models/meta.mjs and fails the job when the built size is more than 2 cm off meta.
 The primitive kit is described inline below (no {{KIT}} needed); keep it in sync with the exports of catalog.js.
 -->
 # Task: model a piece of furniture for the Homeplot catalog
@@ -52,7 +53,9 @@ export function build(g, { w, d, h, color }) {
 Rules:
 
 - Import only `three` and names from `'../../catalog.js'` (the list below). No other imports, no `fetch`, no file or
-  network access, no textures, no randomness.
+  network access, no textures, no randomness. The build runs in a sandbox: anything else fails the job.
+- `meta` holds only the keys shown: `name` (1-60 characters, no `<` `>`), `cat` from the list, `w`/`d`/`h` from 0.01
+  to 6 m, `color` as `#rrggbb`, optional `wall` (true/false), `req` (the request id) and `light`.
 - Origin = centre of the footprint on the floor. x = width (−w/2 … w/2), y = up (0 … h), z = depth (−d/2 … d/2),
   the FRONT faces +z (the back, against the wall, is at z = −d/2). Metres.
 - The model must fill **exactly** w × d × h: its bounding box from (−w/2, 0, −d/2) to (w/2, h, d/2), within 1 cm.

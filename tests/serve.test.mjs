@@ -166,7 +166,7 @@ test('access token: API, writes and notlar/ need it; ?t= sets the cookie; static
   assert.equal((await bare('/api/ai', { headers: { 'X-Homeplot-Token': 'wrong-token-1234567890' } })).status, 401);
   assert.ok(!fs.existsSync(new URL(`projects/${TID}`, ROOT)));
   // read-only viewing works without it
-  for (const p of ['/', '/index.html', '/start.js', '/__projects', '/__version', '/projects/ev/plan.json', '/models/models.json', '/models/preview.html', '/docs/'])
+  for (const p of ['/', '/index.html', '/start.js', '/tools/check-plan.mjs', '/plan-geo.js', '/__projects', '/__version', '/projects/ev/plan.json', '/models/models.json', '/models/preview.html', '/docs/'])
     assert.equal((await bare(p)).status, 200, p);
   // never served
   for (const p of ['/.git/config', '/.git/HEAD', '/.claude/workflows/glb.js', '/jobs/', '/__pycache__/', '/ai/config.py', '/serve.py',

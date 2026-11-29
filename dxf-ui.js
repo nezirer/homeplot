@@ -1,11 +1,13 @@
 // Start screen → Yeni proje → "CAD dosyasından (DXF)": pick a .dxf, preview it (layers with colour, show/hide, role
 // Duvar / Kapı / Pencere guessed by name and geometry), "Duvarları çıkar" draws the extracted plan over the drawing,
-// Oluştur writes it as a NEW project (PUT /projects/<new id>/plan.json) and opens it. When the extraction is poor,
+// Oluştur checks the plan with tools/check-plan.mjs (errors block, warnings are listed) and writes it as a NEW project
+// (PUT /projects/<new id>/plan.json) and opens it. When the extraction is poor,
 // "Yapay zekâya gönder" rasterises the visible layers to a PNG and starts a plan-from-image job with the exact scale.
 // Parsing and extraction are pure: dxf.js, dxf-plan.js. Styles live here so index.html only carries the hook.
 import { parseDXF, UNITS } from './dxf.js';
 import { extractPlan, guessRoles, poorResult } from './dxf-plan.js';
 import { slug } from './projects.js';
+import { checkPlan } from './tools/check-plan.mjs';
 import { startJob } from './ai-ui.js';
 
 const $ = (s) => document.querySelector(s);
@@ -17,6 +19,7 @@ export const ERRORS = {
   binary: 'İkili (binary) DXF desteklenmiyor. CAD programında ASCII DXF olarak kaydet (ODA File Converter da çevirir).',
   notdxf: 'Bu dosya DXF değil (ASCII DXF bekleniyor).',
   empty: 'Dosya boş.',
+  toobig: 'Çizim çok büyük: bloklar (iç içe MINSERT dizileri) 200 000\'den fazla çizgiye açılıyor. CAD programında gereksiz blokları patlatıp sil ya da yalnız kat planını ayrı bir DXF olarak kaydet.',
 };
 
 const CSS = `
@@ -40,6 +43,9 @@ const CSS = `
 #dxfFields .dxfbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
 #dxfStats { color: var(--mute); }
 #dxfPoor { margin: 6px 0 0; color: #8a4b00; } #dxfPoor:empty { display: none; }
+#dxfCheck { margin: 6px 0 0; font-size: 12px; } #dxfCheck[hidden] { display: none; }
+#dxfCheck b { font-weight: 600; } #dxfCheck.bad b { color: #b00020; } #dxfCheck.warn b { color: #8a4b00; }
+#dxfCheck ul { margin: 2px 0 0; padding-left: 18px; max-height: 120px; overflow: auto; color: var(--mute); }
 @media (max-width: 760px) { #dxfFields .dxfwrap { grid-template-columns: 1fr; } #dxfCanvas { height: 260px; } #dxfLayers { max-height: 200px; } }
 `;
 
@@ -49,6 +55,7 @@ const HTML = `
 <div class="dxfwrap" id="dxfWrap" hidden><canvas id="dxfCanvas" aria-label="DXF çizimi önizleme (tekerlek: yakınlaştır, sürükle: kaydır)"></canvas><div id="dxfLayers" aria-label="Katmanlar"></div></div>
 <div class="dxfbar" id="dxfBar" hidden><button type="button" class="on" id="dxfExtract">Duvarları çıkar</button><label class="chk" style="margin:0"><input type="checkbox" id="dxfShowPlan" checked disabled> Çıkarılan planı göster</label><button type="button" id="dxfFit">Sığdır</button><span id="dxfStats" role="status"></span></div>
 <p id="dxfPoor"></p>
+<div id="dxfCheck" role="status" hidden></div>
 <div class="dxfbar" id="dxfAiBar" hidden><button type="button" id="dxfAI" title="Görünen katmanları görsel olarak yapay zekâya gönderir; ölçek çizimden bilinir">Yapay zekâya gönder</button><small style="color:var(--mute)">Çıkarma zayıfsa: görünen katmanlar ölçekli bir görsel olarak gider.</small></div>
 <small id="dxfErr" class="err" role="alert"></small>`;
 
@@ -133,6 +140,24 @@ export function initNewDxf(form, { list, put, go }) {
   }
   const pick = (k) => [...roles].filter(([, v]) => v === k).map(([n]) => n);
 
+  // ---- plan check (tools/check-plan.mjs; its messages stay English, the heading is Turkish) ----
+  const MAX_SHOWN = 8;
+  function showCheck(r) {
+    const box = $('#dxfCheck');
+    box.hidden = !r || (r.ok && !r.warnings.length);
+    if (box.hidden) { box.textContent = ''; return; }
+    const list = r.ok ? r.warnings : r.errors;
+    box.className = r.ok ? 'warn' : 'bad';
+    box.textContent = '';
+    box.append(Object.assign(document.createElement('b'), { textContent: r.ok
+      ? `Plan denetimi: ${r.warnings.length} uyarı (proje yine de oluşturulabilir).`
+      : `Plan denetimden geçmedi (${r.errors.length} hata): bu haliyle kaydedilmez. Katmanları değiştir ya da yapay zekâya gönder.` }));
+    const ul = document.createElement('ul');
+    for (const m of list.slice(0, MAX_SHOWN)) ul.append(Object.assign(document.createElement('li'), { textContent: m }));
+    if (list.length > MAX_SHOWN) ul.append(Object.assign(document.createElement('li'), { textContent: `… ve ${list.length - MAX_SHOWN} tane daha` }));
+    box.append(ul);
+  }
+
   // ---- extraction ----
   function extract() {
     err('');
@@ -143,6 +168,7 @@ export function initNewDxf(form, { list, put, go }) {
     $('#dxfPoor').textContent = poor ? `Sonuç zayıf: ${poor} Katmanları değiştir ya da yapay zekâya gönder.` : '';
     $('#dxfAI').classList.toggle('on', !!poor);
     $('#dxfShowPlan').disabled = !res.plan; $('#dxfShowPlan').checked = true;
+    showCheck(res.plan ? checkPlan(res.plan, { types: null }) : null);
     draw();
   }
   $('#dxfExtract').onclick = extract;
@@ -271,18 +297,25 @@ export function initNewDxf(form, { list, put, go }) {
   };
 
   return {
-    reset() { bytes = dxf = res = null; fname = ''; roles = new Map(); hidden = new Set(); err(''); $('#dxfPoor').textContent = ''; $('#dxfStats').textContent = '';
+    reset() { bytes = dxf = res = null; fname = ''; roles = new Map(); hidden = new Set(); err(''); $('#dxfPoor').textContent = ''; $('#dxfStats').textContent = ''; showCheck(null);
       ['#dxfHead', '#dxfWrap', '#dxfBar', '#dxfAiBar'].forEach((s) => { $(s).hidden = true; }); sync(); },
     // Oluştur: writes the extracted plan as a new project and opens it. Errors stay in the dialog.
     async submit(name) {
       err('');
       if (!dxf) { drop.focus(); return err('Önce bir DXF dosyası seç.'); }
-      if (!res) extract();
+      const fresh = !res;
+      if (fresh) extract();
       if (!res.plan) return err('Plan çıkarılamadı: duvar katmanlarını seç ya da yapay zekâya gönder.');
+      const plan = { ...res.plan, name, notes: [`DXF'ten içe aktarıldı: ${fname} (${dxf.units.name}), ${new Date().toISOString().slice(0, 10)}`] };
+      const chk = checkPlan(plan, { types: null }); // the exact plan that would be written
+      showCheck(chk);
+      if (!chk.ok) return err('Plan geçersiz, proje oluşturulmadı (ayrıntılar yukarıda).');
+      // warnings the user has not seen yet (extracted just now): show them first, the next Oluştur goes ahead
+      if (fresh && chk.warnings.length) return err('Plan denetiminin uyarılarına bak; uygunsa yeniden "Oluştur ve aç"a bas.');
       const go_ = $('#newGo'); go_.disabled = true;
       try {
         const id = slug(name, (await list()).map((x) => x.id)); // a fresh id: never an existing project
-        await put(id, { ...res.plan, name, notes: [`DXF'ten içe aktarıldı: ${fname} (${dxf.units.name}), ${new Date().toISOString().slice(0, 10)}`] }, { create: true });
+        await put(id, plan, { create: true });
         go(id);
       } catch (e) { err(e.message); } finally { go_.disabled = false; }
     },

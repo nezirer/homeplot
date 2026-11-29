@@ -42,7 +42,9 @@ the same commit (remove done items, add new ones).
 | File | What |
 |---|---|
 | `projects/<id>/plan.json` | The home as data: `{ name, wallH, faceWalls, openings, rooms, defaultItems, center?, walk?, north?, notes? }` |
-| `plan.js` | Loads the active project's plan (top-level await; Node: always `ev`) and builds `WALLS` (face lines → centre lines), `OPENINGS`, `ROOMS`, `DEFAULT_ITEMS`, `WALL_H`; exports `PROJECT`, `PLAN` |
+| `plan.js` | Loads the active project's plan (top-level await; Node: always `ev`, a UTF-8 BOM is skipped) and builds `WALLS` (face lines → centre lines), `OPENINGS`, `ROOMS`, `DEFAULT_ITEMS`, `WALL_H`; exports `PROJECT`, `PLAN`, `applyPlan`, and re-exports `plan-geo.js` |
+| `plan-geo.js` | Pure plan geometry, no IO (`toCentreLines`, `trimOrphanEnds`, `buildWalls`, `roundPlan`): import it, not `plan.js`, from anything that must not load a project (`tools/check-plan.mjs`, the browser's DXF check) |
+| `tools/check-plan.mjs` | Plan validator `checkPlan(plan, { types? })` + CLI. Browser-safe: no static `node:` imports (Node's `fs` is loaded only under Node for the CLI and the catalog item types; `types: null` skips that check) |
 | `projects.js` | Pure project helpers (tested in Node): storage keys per project, copy/delete browser data, last opened, `slug`, `blankPlan` |
 | `start.js` | Entry module: opens `?p=<id>` (imports `app.js`) or shows the start screen (project cards, new project) |
 | `dxf.js` / `dxf-plan.js` / `dxf-ui.js` | DXF import: ASCII DXF reader / wall, opening and room extraction into a plan (both pure, tested in Node) / the start screen's "CAD dosyasından (DXF)" fields (see DXF import) |
@@ -204,21 +206,29 @@ the same commit (remove done items, add new ones).
 ## DXF import (`dxf.js`, `dxf-plan.js`, `dxf-ui.js`)
 
 - `parseDXF(bytes, { units? })` (pure): ASCII DXF only. HEADER `$INSUNITS` (unitless: guessed from the drawing's size,
-  `units.source = 'guess'`; the UI's Birim select overrides), `$DWGCODEPAGE` (UTF-8 first, else that codepage), LAYER
+  `units.source = 'guess'`; with `$MEASUREMENT` 0 inches from 150 units across, else feet; the UI's Birim select overrides), `$DWGCODEPAGE` (UTF-8 first, else that codepage), LAYER
   table, LINE, LWPOLYLINE / POLYLINE (bulges → 7.5° chords), ARC, CIRCLE, ELLIPSE, SPLINE (fit / control points), INSERT
   (nested, rotated, scaled, mirrored, MINSERT; block layer `0` takes the insert's layer), TEXT / MTEXT (formatting
-  stripped, `\U+XXXX`), DIMENSION (group 42 measured value). Paper space is skipped. Out: segments in metres with layer and
+  stripped, `\U+XXXX`), DIMENSION (group 42 measured value). OCS: LWPOLYLINE, 2D POLYLINE, ARC, CIRCLE, INSERT and TEXT go
+  through their extrusion (210/220/230, arbitrary axis algorithm, `ocsMatrix`; (0, 0, -1) = mirrored x), ELLIPSE's minor axis too. Non-finite
+  coordinates are dropped. More than `MAX_SEGS` (200 000) segments + texts, or 2 M entity visits (nested MINSERT arrays), throws `DxfError` `toobig`. Paper space is skipped. Out: segments in metres with layer and
   top-level insert index. DWG (magic `AC10xx`) and binary DXF throw `DxfError` codes `dwg` / `binary`; the UI explains
   converting (ODA File Converter, LibreDWG `dwg2dxf`). No conversion code.
 - `extractPlan(dxf, { walls, doors, windows, name })` (pure, deterministic): steps in the file's header comment.
-  Wall layers → parallel lines 5-60 cm apart → walls; collinear gaps get D / W / P openings, door / window blocks over
+  Wall layers → parallel lines 5-60 cm apart → walls (directions cluster across 0°/180°; per stretch between line ends a DP
+  pairs the lines present: most pairs, fewest lines left alone (a pair ≤ 40 cm may enclose lines: insulation, glass), then
+  nearest; a pair whose lines carry on from next door wins over a shorter local pairing, so a niche back, sill or glass
+  line never splits or thins a wall; a piece inside a thicker wall (or ≤ 10 cm proud of it in one of its openings) is
+  dropped); collinear gaps get D / W / P openings (wall-layer lines inside the body along the gap = W), door / window blocks over
   continuous walls too; ends snap to the centre line they run into; rooms by raster flood fill (named from texts
   inside, floor by name); widest door on an outside wall = `E`; origin centred; `faceWalls` emitted from centre line +
   thickness. `guessRoles` picks layers by name (duvar/wall/A-WALL, kapı/door, pencere/window/glaz) or, for walls,
   by paired length; window/door layers also from block names. Every fixture plan passes `checkPlan` with no warnings
   (`tests/dxf-plan.test.mjs`); fixtures `tests/fixtures/dxf/` are written by `make.mjs` there.
 - UI: radio `kind=dxf` + `#dxfFields` in `#newBox` (markup and styles built by `dxf-ui.js`), canvas preview (wheel zoom,
-  drag pan, Sığdır), layer rows (show, role), "Duvarları çıkar" overlays walls / openings / rooms. Oluştur = `slug()`
+  drag pan, Sığdır), layer rows (show, role), "Duvarları çıkar" overlays walls / openings / rooms and lists
+  `checkPlan` errors / warnings in `#dxfCheck` (Turkish heading, the validator's English messages). Oluştur runs `checkPlan` on the exact plan
+  it would write: errors block; warnings not shown yet (no "Duvarları çıkar" first) stop it once; then `slug()`
   against `/__projects` (a new id, never overwrites) → PUT → open. "Yapay zekâya gönder" rasterises the visible layers
   (1800 px, black on white) and calls `startJob('plan-from-image', { name, images, hint, scale })`: `scale` = the longest
   horizontal and vertical wall lines, both measured from the one pixel→metre mapping (the server rejects two entries
@@ -234,11 +244,25 @@ Design: `ARCHITECTURE.md` → AI runners; HTTP: `docs/API.md` → AI jobs.
   stored key (`keyCleared`), `http://` only for loopback, env keys only for the default address, an unparseable file is never
   overwritten. `ai/providers.py`: Anthropic and OpenAI-compatible over urllib, redirects refused (the key never follows one)
   (env `HOMEPLOT_AI_FAKE` = fixtures dir for tests). `ai/claude_code.py`: `claude -p`
-  headless with a restrictive `--allowedTools`. `ai/jobs.py`: one worker thread, jobs in memory (last 50) and in `jobs/<id>/`
-  (gitignored); kinds `plan-from-image` (new project only, never `ev`/existing), `model-from-request` (source text scan,
-  `node models/export.mjs`, size within 2 cm, cleanup on failure), `fix-notes` (Claude Code only; plan restored if it fails validation).
+  headless in a throwaway work folder outside the repo (system temp, removed after the job) holding only copies of the
+  job's inputs; `--restricted`, `--tools Read,Write,Edit,Glob,Grep` (no Bash, no web), `--permission-mode dontAsk`,
+  `--strict-mcp-config` with no servers, `--safe-mode` when the CLI has it; a `claude` without these flags is refused.
+  The server reads back ONE output file from that folder and runs its own validators on it (never a copy the job could edit).
+  `ai/sandbox.py`: minimal subprocess env (`env()`, `claude_env()`: no `*_API_KEY`/`*_TOKEN`; never `ANTHROPIC_API_KEY` to
+  claude, or it bills that key instead of the subscription; `CLAUDE_CODE_OAUTH_TOKEN` passes), the node sandbox for model
+  sources, the meta whitelist (= `models/meta.mjs`), `slug()` (= `projects.js` slug, `tests/models-sandbox.test.mjs` runs both).
+  `ai/jobs.py`: one worker thread, jobs in memory (last 50) and in `jobs/<id>/` (gitignored, 0700, ids from `secrets`);
+  kinds `plan-from-image` (new project only, never `ev`/existing), `model-from-request` (regex first filter, then the
+  sandboxed build, meta whitelist, size within 2 cm; the server installs source + GLB + manifest entry only after that),
+  `fix-notes` (Claude Code only; edits a copy of plan.json, applied only if it adds no plan error and the project's plan
+  did not change meanwhile; old plan in `jobs/<id>/plan-before.json`; code changes are out of scope for the one-click job).
+  What a job is installing is recorded as `pending` in `job.json`: a cancel or a restart removes it again.
+- **Model sources are code.** They only ever run in Node's permission sandbox (`models/export.mjs --sandbox`, flags in
+  `sandboxArgs()` / `sandbox.sandbox_args()`, keep both lists equal): read three.js, catalog.js, usermodels.js and the
+  source, write one temp folder, no child processes/workers/addons/WASI. Node without `--permission` = no export at all.
+  The `MODEL_DENY` regex is only a first filter. Node 20/22 have no network permission (see ARCHITECTURE.md).
 - Every AI plan passes `valid_plan()` and `node tools/check-plan.mjs` (`checkPlan()`; floors list must match app.js `FLOORS`,
-  a test checks). Prompts: `ai/prompts/<kind>.md`, placeholders listed in each file's first comment.
+  a test checks). Prompts: `ai/prompts/<kind>.md`, placeholders listed in each file's first comment; `{{SAMPLE_PLAN}}` = the fixed `ai/prompts/sample-plan.json` (never the user's own `projects/ev`).
 - UI: `ai-ui.js` (settings pane, "Yapay zekâ işleri" dock, start screen "Kat planı fotoğrafından", request "Yapay zekâ ile çiz",
   `#noteFix`), pure logic in `ai-ui-logic.js`; hidden finished jobs per browser in `ev-ai-hidden`.
 - Scale step (optional) of "Kat planı fotoğrafından": each thumbnail's Ölç (or "Görselde ölç") opens `#calib` (built by `ai-ui.js` inside
@@ -258,7 +282,9 @@ New furniture is drawn as a GLB, not as a new builder in `catalog.js`.
 1. Source `models/src/<id>.mjs` exports `meta` (`name, cat, w, d, h` in metres, `color, wall, req`, `light` for lamps: see Render) and
    `build(g, { w, d, h, color })` using the primitive kit from `catalog.js` (`B`, `SOFT`, `Cy`, …) or any THREE mesh.
    Origin = floor centre, front faces +z, y up; the model fills exactly w × d × h. Materials only, no textures.
-2. `node models/export.mjs <id>` writes `models/<id>.glb` and its entry in `models/models.json`
+2. `node models/export.mjs <id>` builds the source in the node permission sandbox (Node 22+), checks `meta` against the
+   whitelist in `models/meta.mjs` (keys `name` ≤ 60 chars without `<>`, `cat` one of Salon/Hol/Yatak odası/Mutfak/Banyo,
+   `w/d/h` 0.01-6 m, `color` `#rrggbb`, `wall`, `req`, `light`, `link`, `price`, `brand`) and writes `models/<id>.glb` and its entry in `models/models.json`
    (warns if the built size is more than 2 cm off `meta`).
 3. The app fetches `models/models.json` at start (`loadModels`) and adds each entry to `CATALOG`: catalog card with
    a rendered thumbnail, placeable like any item. Resizing stretches the GLB; the item colour picker does not recolour
