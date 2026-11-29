@@ -14,6 +14,16 @@ class ProviderError(Exception):
     pass
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """urllib would follow a redirect and send x-api-key / Authorization to the new host: refuse every redirect."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise ProviderError(f'provider redirected to {urlparse(newurl).scheme}://{urlparse(newurl).netloc}{urlparse(newurl).path} '
+                            f'({code}); refusing to send the key. Check the base URL in Settings.')
+
+
+OPENER = urllib.request.build_opener(NoRedirect)
+
+
 def timeout():
     try:
         return max(10, float(os.environ.get('HOMEPLOT_AI_TIMEOUT') or 300))
@@ -40,7 +50,7 @@ def post(url, headers, body):
                                  headers={'Content-Type': 'application/json', 'User-Agent': 'homeplot', **headers})
     host = urlparse(url).hostname
     try:
-        with urllib.request.urlopen(req, timeout=timeout()) as r:
+        with OPENER.open(req, timeout=timeout()) as r:
             return json.loads(r.read().decode('utf-8'))
     except urllib.error.HTTPError as e:
         try:

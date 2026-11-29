@@ -11,6 +11,9 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   (splits rooms, with their ceiling options and floor choice), add/remove doors and windows (never overlapping, also
   when dragged), rename rooms, own undo stack, safe save to disk with a list of rejected close-time saves.
 - **Projects**: several homes, start screen (open, rename, copy, delete), per-project storage.
+- **Draw your own walls**: new project "Duvarları kendin çiz" opens in Yapı → Duvar çiz; outer 25 cm / inner 10 cm walls,
+  close a chain by clicking its start, typed segment lengths, rooms from the closed regions ("Odaları duvarlardan oluştur"
+  adds missing ones in any project).
 - **Furniture**: catalog with search and room filters, drag, resize, rotate, duplicate, lock built-ins; GLB pipeline
   (`models/`), user-added `.glb` models, model export/import.
 - **Surfaces**: per-face wall paint (plan and 3D), floor per room, CC0 photo textures.
@@ -24,22 +27,37 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - **AI with Claude Code**: `CLAUDE.md`/`AGENTS.md` rules, `glb` workflow (photos → exact-size 3D model).
 - **Platform**: double-click launchers (macOS, Windows), local HTTP API, live reload, CI on Ubuntu/macOS/Windows.
 
+- **DXF import**: new project "CAD dosyasından (DXF)": ASCII DXF reader (`dxf.js`), deterministic wall / door / window /
+  room extraction (`dxf-plan.js`), preview with layer roles, AI fallback with the raster's exact scale. Extrusion
+  (OCS) handled, extra lines near walls (glass, sills, niches) do not break walls, plans pass `checkPlan` in the
+  browser before they are written (`plan-geo.js` keeps the validator free of the user's project).
+
 ## In progress
 
 - **AI runners**: jobs API, Claude Code headless runner (subscription), model API runner (Anthropic,
   OpenAI-compatible: OpenAI, OpenRouter, Gemini, Ollama), keys on local disk, "Yapay zekâ" settings tab, jobs panel.
-- **Plan from a photo**: floor-plan image → validated new project (`tools/check-plan.mjs`, `plan` workflow).
+- **Plan from a photo**: floor-plan image → validated new project (`tools/check-plan.mjs`, `plan` workflow), with an
+  optional scale step: mark known lengths on the image (zoom/pan, touch), consistency check, m/px in the prompt, the
+  plan checked against it.
 - **Model from a request** and **fix my notes** as one-click jobs.
 - **Security**: Host/Origin checks so other web pages cannot write to the local server.
+  AI jobs: model sources build only in Node's permission sandbox, Claude Code runs headless in a throwaway folder
+  (no shell/web/MCP) and the server validates and installs its one output, minimal subprocess environment.
+  Open: the local API needs its own authentication (a sandboxed model source can still reach it over the network:
+  Node 22 has no network permission).
 
 ## Next (v0.2)
 
 - English interface (i18n), switched by Ayarlar → Arayüz dili; then README screenshots (furnished sample flat, 2x:
   plan, 3D, walk, Yapı drawing, a render, AI settings) and a short demo video.
 - GitHub Pages landing page (`docs/`) and a v0.1 release zip.
-- Scale step for plan import: pick a known length on the image (a door, a dimension line).
-- DXF import (CAD), then DWG via conversion.
-- New project "Duvarları kendin çiz": rooms and floors from drawn walls.
+- DXF import gaps: curved walls (arcs on the wall layer) are not paired; walls drawn as single lines or hatches only
+  are not found; no multi-storey / layout (paper space) handling; DWG only through an external converter. A line
+  running the whole length of a wall within 40 cm of it (shelf, slab edge on the wall layer) is read as part of a
+  thicker wall (the same rule keeps insulated sandwich walls whole); a window gap whose only extra line runs past it
+  along a face is joined silently (no W). Mirrored (OCS) texts preview rotated, not mirrored.
+- Duvar çiz gaps: rooms with an island wall inside (a shaft) get no hole; an angle can only be typed with Alt + cursor,
+  not as a number; no "Oda" for an open-plan region a wall only half closes.
 - UI polish: dialogs instead of `prompt`/`confirm`, keyboard access to file pickers, phone layout of Liste.
 
 ## Later (v0.3+)

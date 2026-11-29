@@ -27,7 +27,9 @@ import { initAI, reqButton } from './ai-ui.js';
 const $ = (s) => document.querySelector(s);
 const DEG = Math.PI / 180;
 // plan bounds in three coords (x, z = -planY); center = plan.json "center" (plan coords) or the walls' bbox centre
-const BOX = WALLS.reduce((b, [x1, y1, x2, y2]) => [Math.min(b[0], x1, x2), Math.max(b[1], x1, x2), Math.min(b[2], -y1, -y2), Math.max(b[3], -y1, -y2)], [Infinity, -Infinity, Infinity, -Infinity]);
+// a plan with no walls yet (new "Duvarları kendin çiz" project): a 12 × 10 m area around the origin; Yapı edits update it
+const wallBox = () => (WALLS.length ? WALLS.reduce((b, [x1, y1, x2, y2]) => [Math.min(b[0], x1, x2), Math.max(b[1], x1, x2), Math.min(b[2], -y1, -y2), Math.max(b[3], -y1, -y2)], [Infinity, -Infinity, Infinity, -Infinity]) : [-6, 6, -5, 5]);
+const BOX = wallBox();
 const [CX, CZ] = PLAN.center ? [PLAN.center[0], -PLAN.center[1]] : [(BOX[0] + BOX[1]) / 2, (BOX[2] + BOX[3]) / 2];
 const VIEW = Math.min(18, Math.max(6, BOX[1] - BOX[0] + 2, BOX[3] - BOX[2] + 2)); // plan view height (m): whole plan, 18 at most
 const KEYS = projectKeys(PROJECT), STORE = KEYS.store; // project 'ev': the original keys (ev-tasarim-v1, ev-variants)
@@ -543,7 +545,7 @@ function buildRooms() {
     for (let i = 0; i < pts.length; i += 2) { const j = (i + 2) % pts.length; area += pts[i] * pts[j + 1] - pts[j] * pts[i + 1]; }
     const div = document.createElement('div');
     div.className = 'room-label';
-    div.innerHTML = `<b>${name}</b><span>${Math.abs(area / 2).toFixed(1)} m²</span>`;
+    div.append(Object.assign(document.createElement('b'), { textContent: name }), Object.assign(document.createElement('span'), { textContent: `${Math.abs(area / 2).toFixed(1)} m²` }));
     const lbl = new CSS2DObject(div);
     const [lx, ly] = labelPoint(pts); lbl.position.set(lx, 0.05, -ly);
     roomGroup.add(lbl);
@@ -708,7 +710,7 @@ const TOOL_HINTS = {
   floor: 'Zemin: kaplama seç, odaya tıkla',
   note: 'Not: plana ya da 3D sahnede duvara / eşyaya / zemine tıkla, yaz · Cmd+Enter kaydeder',
   measure: 'Ölç: iki noktaya tıkla (duvar ve eşya köşelerine yapışır) · Esc iptal',
-  struct: 'Yapı: duvarı sürükle (Shift = yalnız bu duvar, Alt = serbest) · kapı / pencereyi duvarda kaydır · Del sil · Cmd+Z geri al',
+  struct: 'Yapı: duvarı sürükle (Shift = yalnız bu duvar, Alt = serbest) · kapı / pencereyi duvarda kaydır · Del sil · Cmd+Z geri al · Duvar çiz: başlangıca tıkla = kapat, odalar oluşur',
 };
 const hintText = () => (mode !== 3 && TOOL_HINTS[tool]) || HINTS[mode];
 function showHint() { clearTimeout(flashTimer); const h = $('#hint'); h.textContent = hintText(); h.classList.remove('flash'); }
@@ -1071,6 +1073,7 @@ function rebuildStructure() { // WALLS / OPENINGS / ROOMS were edited in place (
   for (const g of [wallGroup, roomGroup, ceilGroup]) g.traverse((o) => o.geometry?.dispose());
   roomGroup.clear(); ceilGroup.clear(); roomMeshes.length = 0;
   buildWalls(); buildRooms();
+  BOX.splice(0, 4, ...wallBox()); // Görünümü sıfırla fits the edited walls
   measure.refresh();
   stopPT(); R.sync();
 }
@@ -1450,7 +1453,7 @@ async function pickUserModel(f) {
     if (!isFinite(s.x + s.y + s.z) || s.x + s.y + s.z === 0) throw new Error('empty');
     umPending = { buf, scene };
     const cats = [...new Set(Object.values(CATALOG).map((d) => d.cat))];
-    $('#umCat').innerHTML = cats.map((c) => `<option>${c}</option>`).join('');
+    $('#umCat').replaceChildren(...cats.map((c) => Object.assign(document.createElement('option'), { textContent: c })));
     $('#umName').value = f.name.replace(/\.glb$/i, '');
     [$('#umW').value, $('#umD').value, $('#umH').value] = [s.x, s.z, s.y].map((v) => Math.round(v * 100)); // assumes metres, the glTF unit
     $('#umMsg').textContent = ''; $('#umModal').hidden = false; $('#umName').focus();

@@ -1,6 +1,7 @@
 # AI settings: which runner, which provider/base URL/model, and the API key. Stored in ~/.homeplot/config.json
-# (env HOMEPLOT_CONFIG overrides the path), written atomically, user-only permissions where the OS allows.
-# The key never leaves this module except into a provider request: public() reports only whether one is set.
+# (env HOMEPLOT_CONFIG overrides the path, env HOMEPLOT_HOME the folder), written atomically, user-only permissions
+# where the OS allows. The key never leaves this module except into a provider request: public() reports only whether
+# one is set. A change of provider or base URL drops the stored key (it must never go to a host it was not entered for).
 import json, os, threading
 from urllib.parse import urlparse
 
@@ -12,22 +13,53 @@ ENV_KEYS = {'anthropic': 'ANTHROPIC_API_KEY', 'openai': 'OPENAI_API_KEY'}
 _lock = threading.Lock()
 
 
+def home():
+    """Homeplot's per-user folder (config, access token): env HOMEPLOT_HOME, else the folder of HOMEPLOT_CONFIG, else ~/.homeplot."""
+    if os.environ.get('HOMEPLOT_HOME'):
+        return os.environ['HOMEPLOT_HOME']
+    if os.environ.get('HOMEPLOT_CONFIG'):
+        return os.path.dirname(os.path.abspath(os.environ['HOMEPLOT_CONFIG']))
+    return os.path.join(os.path.expanduser('~'), '.homeplot')
+
+
+def make_home(d):
+    """Creates the folder user-only (0700 on POSIX; Windows ignores the mode)."""
+    if not os.path.isdir(d):
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        try:
+            os.chmod(d, 0o700)
+        except OSError:
+            pass
+
+
 def path():
-    return os.environ.get('HOMEPLOT_CONFIG') or os.path.join(os.path.expanduser('~'), '.homeplot', 'config.json')
+    return os.environ.get('HOMEPLOT_CONFIG') or os.path.join(home(), 'config.json')
 
 
-def load():
+class ConfigError(Exception):
+    """The config file exists but cannot be read or parsed: never saved over (the key in it would be lost)."""
+
+
+def load(strict=False):
+    """The config ({} when there is none). A file that cannot be read/parsed is {} too, or ConfigError when strict."""
+    p = path()
     try:
-        with open(path(), encoding='utf-8') as f:
+        with open(p, encoding='utf-8-sig') as f:  # -sig: a file saved by Notepad starts with a BOM
             c = json.load(f)
-        return c if isinstance(c, dict) else {}
-    except (OSError, ValueError):
+        if not isinstance(c, dict):
+            raise ValueError('not an object')
+        return c
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as e:
+        if strict:
+            raise ConfigError(f'{p} cannot be read ({e}); fix or remove the file, Homeplot does not overwrite it')
         return {}
 
 
 def save(c):
     p = path()
-    os.makedirs(os.path.dirname(p) or '.', exist_ok=True)
+    make_home(os.path.dirname(os.path.abspath(p)))
     tmp = p + '.tmp'
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # created user-only (POSIX); Windows ignores the mode
     with os.fdopen(fd, 'w', encoding='utf-8') as f:
@@ -52,14 +84,26 @@ def base_url(c):
 
 
 def api_key(c):
-    """The file's key, else HOMEPLOT_API_KEY, else the provider's usual env var. '' when none."""
-    return c.get('apiKey') or os.environ.get('HOMEPLOT_API_KEY') or os.environ.get(ENV_KEYS[provider(c)]) or ''
+    """The file's key, else HOMEPLOT_API_KEY, else the provider's usual env var. '' when none.
+    Env keys only go to the provider's default address: a changed base URL needs its own key in the config."""
+    if c.get('apiKey'):
+        return c['apiKey']
+    if base_url(c) != DEFAULT_BASE[provider(c)]:
+        return ''
+    return os.environ.get('HOMEPLOT_API_KEY') or os.environ.get(ENV_KEYS[provider(c)]) or ''
+
+
+LOOPBACK = ('localhost', '127.0.0.1', '::1')
+
+
+def is_loopback(url):
+    host = (urlparse(url or '').hostname or '').lower()
+    return host in LOOPBACK or host.startswith('127.')
 
 
 def is_local(c):
     """A local OpenAI-compatible server (Ollama, LM Studio) needs no key."""
-    host = urlparse(c.get('baseUrl') or '').hostname or ''
-    return provider(c) == 'openai' and host in ('localhost', '127.0.0.1', '::1')
+    return provider(c) == 'openai' and is_loopback(c.get('baseUrl'))
 
 
 def api_configured(c):
@@ -73,35 +117,44 @@ def public(c):
 
 
 def update(body):
-    """Applies a PUT /api/ai/config body. Returns (config, error message or None)."""
+    """Applies a PUT /api/ai/config body. Returns (config, error message or None, key cleared?).
+    Raises ConfigError when the existing file cannot be parsed (it is left as it is)."""
     if not isinstance(body, dict):
-        return None, 'body must be an object'
+        return None, 'body must be an object', False
     extra = set(body) - {'runner', 'provider', 'baseUrl', 'model', 'apiKey'}
     if extra:
-        return None, 'unknown field: ' + ', '.join(sorted(extra))
+        return None, 'unknown field: ' + ', '.join(sorted(extra)), False
     if 'runner' in body and body['runner'] is not None and body['runner'] not in RUNNERS:
-        return None, 'runner must be "api", "claude-code" or null'
-    if 'provider' in body and body['provider'] not in PROVIDERS:
-        return None, 'provider must be "anthropic" or "openai"'
-    if 'baseUrl' in body:
+        return None, 'runner must be "api", "claude-code" or null', False
+    if body.get('provider') is not None and body['provider'] not in PROVIDERS:
+        return None, 'provider must be "anthropic" or "openai"', False
+    if body.get('baseUrl') is not None:
         u = body['baseUrl']
         if not isinstance(u, str) or len(u) > 500:
-            return None, 'baseUrl must be a string'
+            return None, 'baseUrl must be a string', False
         if u:
             p = urlparse(u)
             if p.scheme not in ('http', 'https') or not p.hostname or any(ch.isspace() for ch in u):
-                return None, 'baseUrl must be an http(s) URL'
-    if 'model' in body and (not isinstance(body['model'], str) or len(body['model']) > 200 or any(ch.isspace() for ch in body['model'])):
-        return None, 'model must be a string of at most 200 characters, no spaces'
-    if 'apiKey' in body and (not isinstance(body['apiKey'], str) or len(body['apiKey']) > 500 or any(ch.isspace() for ch in body['apiKey'])):
-        return None, 'apiKey must be a string without spaces'
+                return None, 'baseUrl must be an http(s) URL', False
+            if p.scheme == 'http' and not is_loopback(u):
+                return None, 'baseUrl must use https (http only for localhost / 127.0.0.1)', False
+    if body.get('model') is not None and (not isinstance(body['model'], str) or len(body['model']) > 200 or any(ch.isspace() for ch in body['model'])):
+        return None, 'model must be a string of at most 200 characters, no spaces', False
+    if body.get('apiKey') is not None and (not isinstance(body['apiKey'], str) or len(body['apiKey']) > 500 or any(ch.isspace() for ch in body['apiKey'])):
+        return None, 'apiKey must be a string without spaces', False
     with _lock:
-        c = load()
+        c = load(strict=True)
+        before = (provider(c), base_url(c))
         for k in ('runner', 'provider', 'baseUrl', 'model', 'apiKey'):
             if k in body:
                 if body[k] in (None, ''):
                     c.pop(k, None)  # "" / null = back to the default (apiKey "" removes the key)
                 else:
                     c[k] = body[k]
+        # the stored key belongs to the host it was entered for: a new provider or address drops it unless this
+        # same request brings a new key (otherwise PUT { baseUrl: <any host> } + a job would send the key there)
+        cleared = (provider(c), base_url(c)) != before and 'apiKey' in c and not body.get('apiKey')
+        if cleared:
+            del c['apiKey']
         save(c)
-    return c, None
+    return c, None, cleared

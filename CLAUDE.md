@@ -16,12 +16,23 @@ the same commit (remove done items, add new ones).
 ## Run
 
 - Users double-click `Homeplot.command` (macOS) or `Homeplot.bat` (Windows): both run `serve.py 8780 --open`
-  (opens the browser; if the port is taken it only opens the browser). Terminal: `python3 serve.py` (Windows `py serve.py`)
+  (opens the browser on the token link; if Homeplot already runs on the port it only opens the browser, another program
+  there = an error). Python 3.9+ (checked at start). Terminal: `python3 serve.py` (Windows `py serve.py`)
   → http://localhost:8780 (no-store cache, live reload, PUT into `notlar/`, project API below; fixed MIME types so
   Windows serves `.js` as JavaScript). Agents: start it detached so it outlives the session:
   `(nohup python3 serve.py 8780 >/dev/null 2>&1 &)`.
+- **Access token** (docs/API.md → Access token): `/api/*`, every PUT/POST/DELETE and `notlar/` need it (401 otherwise).
+  Agents and scripts: header `X-Homeplot-Token: $(cat ~/.homeplot/token)` (`HOMEPLOT_HOME` / `HOMEPLOT_TOKEN` move or set it).
+  A browser tab gets it once from `http://127.0.0.1:8780/?t=<token>` (cookie; the server prints the link); a tab without it
+  is read-only and shows a banner. Tests: `tests/server.mjs` `startServer()` (temp home + fixed token). Only an allow-list of
+  paths is served (no `.git`, `jobs/`, `.claude/`, `tests/`, `ai/`); pages get a CSP: no inline `on*=` handlers, no
+  `javascript:` URLs, scripts only from the repo or cdn.jsdelivr.net (inline `<script>` blocks are hashed automatically).
+- **Untrusted text never goes into `innerHTML`**: plan/room names, catalog names/categories, DXF texts, job logs, notes.
+  Build DOM nodes with `textContent` (or `Object.assign(document.createElement(…), { textContent })`); `innerHTML` only
+  for constant markup. Plan and room names are 1-80 characters without `<` `>` or control characters (`valid_plan`,
+  `checkPlan`, `cleanName()` in projects.js for UI input and DXF names).
 - Live reload: the page polls `GET /__version?p=<id>` (newest mtime of .js/.html/.css/.json/.glb files in the repo root (so `package*.json` too) and in `models/`, plus only that project's `plan.json`, so another project's plan write does not reload it; the start screen and a bare `/__version` take every `projects/*/plan.json`)
-  and reloads, except while an input has focus. A change to `serve.py` itself needs a server restart.
+  and reloads, except while an input has focus or `window.evHold` is set (a poll answer asked for before the last `evSyncVersion()` is ignored). A change to `serve.py` itself needs a server restart.
 - Tests: `npm test` (`tests/run.mjs`: node --test with `EV_PLAN` set, works in cmd/PowerShell/sh; CI runs it on
   Ubuntu, macOS and Windows, `.github/workflows/test.yml`). `npm i` once for the dev dependency `three` (used by tests' imports
   and `models/export.mjs`).
@@ -31,9 +42,12 @@ the same commit (remove done items, add new ones).
 | File | What |
 |---|---|
 | `projects/<id>/plan.json` | The home as data: `{ name, wallH, faceWalls, openings, rooms, defaultItems, center?, walk?, north?, notes? }` |
-| `plan.js` | Loads the active project's plan (top-level await; Node: always `ev`) and builds `WALLS` (face lines → centre lines), `OPENINGS`, `ROOMS`, `DEFAULT_ITEMS`, `WALL_H`; exports `PROJECT`, `PLAN` |
+| `plan.js` | Loads the active project's plan (top-level await; Node: always `ev`, a UTF-8 BOM is skipped) and builds `WALLS` (face lines → centre lines), `OPENINGS`, `ROOMS`, `DEFAULT_ITEMS`, `WALL_H`; exports `PROJECT`, `PLAN`, `applyPlan`, and re-exports `plan-geo.js` |
+| `plan-geo.js` | Pure plan geometry, no IO (`toCentreLines`, `trimOrphanEnds`, `buildWalls`, `roundPlan`): import it, not `plan.js`, from anything that must not load a project (`tools/check-plan.mjs`, the browser's DXF check) |
+| `tools/check-plan.mjs` | Plan validator `checkPlan(plan, { types? })` + CLI. Browser-safe: no static `node:` imports (Node's `fs` is loaded only under Node for the CLI and the catalog item types; `types: null` skips that check) |
 | `projects.js` | Pure project helpers (tested in Node): storage keys per project, copy/delete browser data, last opened, `slug`, `blankPlan` |
 | `start.js` | Entry module: opens `?p=<id>` (imports `app.js`) or shows the start screen (project cards, new project) |
+| `dxf.js` / `dxf-plan.js` / `dxf-ui.js` | DXF import: ASCII DXF reader / wall, opening and room extraction into a plan (both pure, tested in Node) / the start screen's "CAD dosyasından (DXF)" fields (see DXF import) |
 | `usermodels.js` | User-added GLB models: validation/fit math (tested in Node) + IndexedDB `ev-models` |
 | `reqparse.js` | Pure parser for the catalog-request box (name, `180 × 40 × 50` size, details); tested in Node |
 | `catalog.js` | `CATALOG` (built-in models: primitive builders), primitive kit, GLB loading (`loadModels`) |
@@ -44,6 +58,7 @@ the same commit (remove done items, add new ones).
 | `app.js` UI chrome | Header (one row from 761 px): 🏠 Projeler, ☰, `#brand` = `PLAN.name` (+ the project id chip for any project but `ev`), mode tabs, variants ▾, Geri al / İleri al, Render (same slot in every mode; from the plan it switches to 3D), Liste, Ayarlar, ⋯ `#fileMenu` (Görüntü al, Dışa aktar, İçe aktar, Sıfırla; keyboard menu). Icon+label buttons (`.ib`) drop the label below 1180 px. Overlays in `#view` share one layout: top row = `#clearBadge` left, `#tools` centred (Taşı, Duvar boya, Zemin, Not, Ölç, Yapı; hidden in Gez; Duvar boya in Plan paints the face on the clicked side of the nearest wall, `pickFace` in structure-geo.js, face 4 = right of the centre line, and draws painted faces as strips), `#mapCtl` right (reset view = fit the walls' box into the free area, zoom, labels); panels (`#selPanel`, `#structPanel`, tool popover `#toolOpts` for Duvar boya / Zemin / Ölç) start below the toolbar (`--ot`); `#selPanel` moves left (`.left`) when the item is under it; `--rr` = room taken by the render panel (`body.rp`), at ≤ 1100 px it replaces the sidebar; phone (≤ 760 px): panels are a bottom sheet. Hint bar text per mode + tool (`HINTS`, `TOOL_HINTS`); `flash()` returns to it. Room labels drop their m² line when they would overlap (`declutterLabels`), light in the evening (`body.eve`). Variant compare (Karşılaştır) has a Plan / 3D / Gez picker for each side's camera |
 | `measure.js` | Ölç tool, wall distances of the selected item, door/passage clearance check (`measure.update()` each frame) |
 | `structure.js` / `structure-geo.js` | Yapı tool (plan mode): drag walls / doors / windows, wall thickness, draw / delete a wall, delete an opening; writes `plan.json` via the project API / pure geometry (moveWall, setThickness, moveOpening, addWall, deleteWall, itemsOnWall, snapToWall, pick; tested in Node) |
+| `rooms-geo.js` / `structure-draw.js` | Rooms from walls (`roomsFromWalls`, `addMissingRooms`, `roomsAfterDraw`) / Duvar çiz state (closing, outer/inner thickness, typed length); both pure, tested in `tests/rooms-geo.test.mjs` |
 | `measure-geo.js` | Pure plan geometry for it (footprints, overlap, zones, snapping; tested in Node) |
 | `render.js` | Render gallery panel (📸): path tracer in its own modal, saved viewpoints (`state.views`), daylight (`state.site`) |
 | `sun.js` | Solar azimuth/elevation (NOAA formulas, pure, tested in Node) and the plan-space sun vector |
@@ -70,7 +85,9 @@ the same commit (remove done items, add new ones).
   (spawns serve.py on a free port).
 - Start screen: Aç, Yeniden adlandır (rewrites plan.json `name`), Kopyala (plan + this browser's design + note photos IndexedDB + renders via `copy-from`; the copy's notes mirror is written when a localhost tab opens it), Sil
   (server folder + browser data; disabled for `ev`). Yeni proje: "Boş dikdörtgen", "Kat planı fotoğrafından" (kind `photo`: an AI
-  `plan-from-image` job, see AI jobs) and the placeholder "Duvarları kendin çiz" (kind `draw`). Header: Ayarlar (`#startSet`), Yeni proje.
+  `plan-from-image` job, see AI jobs), "CAD dosyasından (DXF)" (kind `dxf`, see DXF import) and "Duvarları kendin çiz" (kind `draw`: `drawPlan()` = no walls, openings, rooms or
+  items; opens `?p=<id>&ciz`, start.js drops `&ciz` and turns on Yapı → Duvar çiz for the outer walls, `structure.drawOutline()`).
+  A plan with no walls works everywhere (app.js `wallBox()` falls back to a 12 × 10 m area; `rebuildStructure` refits it). Header: Ayarlar (`#startSet`), Yeni proje.
 
 ## User data: never overwrite it
 
@@ -82,7 +99,7 @@ the same commit (remove done items, add new ones).
 - Save format: Homeplot starts at `VERSION` 9 (older saves only existed in the private prototype). Changing defaults or a model's position: bump `VERSION` and add an idempotent migration step that only touches
   what the user has not changed; add a test in `tests/state.test.mjs`. Items whose colour/size the user did not set
   fall back to `CATALOG` values, so catalog edits apply without a migration.
-- Never drive the user's own tab. To test UI that saves, use **http://127.0.0.1:8780** (same server, separate
+- Never drive the user's own tab. To test UI that saves, use **http://127.0.0.1:8780/?t=<token>** (same server, separate
   browser storage). Only a localhost tab writes into `notlar/` (and makes no `notlar/` HEAD requests otherwise), so test tabs can't overwrite the user's mirror.
 - `Sıfırla` rebuilds from `DEFAULT_ITEMS` but keeps notes and requests. İçe aktar asks first and keeps them when the file has none (`importDesign`).
 - The `notlar.md`/`istekler.md` mirror is written after every save and undo/redo when its text changed; an empty list only
@@ -109,12 +126,24 @@ the same commit (remove done items, add new ones).
   stops at a neighbour or hops past it, never overlaps). A wall drag that shortens a wall (its end rides on the moved wall) slides that wall's
   openings back inside it the same way; Del / Sil (not Backspace) removes the selected wall (with its openings) or opening and flashes "… silindi · Geri al"; panel edits thickness (far face moves).
   "Duvar çiz": click start, click end (grid step, axis-locked, ends snap onto a crossing wall's centre line; Alt = free), chains until Esc;
-  the drawn line is the centre line, 10 cm thick. A drawn wall whose ends lie within 20 cm of a room's boundary and that runs inside it splits the
-  room (`splitRooms`, non-convex safe): the larger part keeps name/floor/opts, the smaller is appended as "<name> 2" (same floor). Options per
-  part (`partOptions(room, polys, line?)`, reusable for any room cut; polys[0] keeps the room): `tile`, `trim`, `tray` copied; `coffer`/`drop` rectangles cut to each part (`clipRect`: exact for an axis-aligned line
-  across the rectangle, else the overlap's bounding box; dropped under 0.1 m² or 0.2 m wide); `beam` kept only by a part that still has that
-  side. The design's floor choice of the room (`state.floors`) is copied to the new room's index in every variant (`copyIndexed`, deps
-  `designCopy`, before the commit); undo cuts it like any removed room key. Deleting the wall does not merge them back (undo does). Click inside a room (no wall/opening there) to select it: the panel renames it.
+  the drawn line is the centre line. Panel: Dış duvar 25 cm / İç duvar 10 cm (outer by default on a plan with no walls, else the
+  last pick or inner). After two walls, a click within 30 cm of the chain's start closes it (a new chain starts; after the outer
+  outline, with inner walls). Typing digits (cm, `,`/`.` allowed) + Enter draws a segment of that length towards the cursor
+  (keydown in capture, so 1/2/3 do not switch modes; Esc clears the number first). Rooms (`rooms-geo.js`, `roomsAfterDraw`) after
+  every drawn wall: regions the walls close (centre-line graph, dangling walls/bridges pruned, faces inset by half each
+  wall's thickness, ≥ 1 m²) that are new and no room holds get "Oda", "Oda 2"… (Laminat meşe); one old room holding several new
+  regions (an L-shaped partition) is split (largest keeps it); a room ≈ one new region (≥ 90 %) is moved onto its faces (coffer/drop
+  refitted to the face polygon). Same
+  undo step as the wall. "Odaları duvarlardan oluştur" (any project) only adds rooms for closed regions without one
+  (`addMissingRooms`, < 50 % covered); it never renames, moves or deletes a room. Not handled: a region with a free-standing
+  island inside (no holes), rooms of open plans with no closing wall. A drawn wall whose ends lie within 20 cm of a room's boundary and that runs inside it splits the
+  room (`splitRooms`, non-convex safe): the larger part keeps name/floor/opts, the smaller is appended as "<name> 2" (same floor).
+  Options per part, in both split paths (splitRooms and roomsAfterDraw): `partOptions(room, polys, line?)` (polys[0] keeps the room):
+  `tile`, `trim`, `tray` copied; `coffer`/`drop` rectangles cut to each part (`clipRect`: exact for an axis-aligned line across the
+  rectangle, else the overlap's bounding box; dropped under 0.1 m² or 0.2 m wide); `beam` kept only by a part that still has that side.
+  Both return `rooms: [[index, newIndex]]`; `drawTo` copies the design's floor choice (`state.floors`) to each new part in every
+  variant (`copyIndexed`, deps `designCopy`, before the commit); undo cuts those keys like any removed room key, redo restores them.
+  Deleting the wall does not merge them back (undo does). Click inside a room (no wall/opening there) to select it: the panel renames it.
   "Kapı ekle" / "Pencere ekle": click a wall (preview follows the cursor, Esc = cancel); the opening lands on its centre line as near the
   click as it fits inside the wall, 5 cm clear of the wall's other openings (`addOpening`/`freeAlong`; door sill 0, 90 × 210 cm; window
   sill 90, 120 × 140 cm; rot = wall direction folded into [0, 180)). The selected opening's panel edits kind, width (shifts to fit or is
@@ -184,20 +213,75 @@ the same commit (remove done items, add new ones).
 - Catalog requests ("Katalog istekleri"): `notlar/istekler.md` (+ `notlar/k<id>-*.jpg`): name (first line of the one-box dialog), room (selected item's room, else "Belirtilmedi"), en × derinlik ×
   yükseklik cm (parsed from the text by `reqparse.js`, else `?`), details, photos. A request shows "çizildi" when a catalog entry has `req: <id>`.
 
+## DXF import (`dxf.js`, `dxf-plan.js`, `dxf-ui.js`)
+
+- `parseDXF(bytes, { units? })` (pure): ASCII DXF only. HEADER `$INSUNITS` (unitless: guessed from the drawing's size,
+  `units.source = 'guess'`; with `$MEASUREMENT` 0 inches from 150 units across, else feet; the UI's Birim select overrides), `$DWGCODEPAGE` (UTF-8 first, else that codepage), LAYER
+  table, LINE, LWPOLYLINE / POLYLINE (bulges → 7.5° chords), ARC, CIRCLE, ELLIPSE, SPLINE (fit / control points), INSERT
+  (nested, rotated, scaled, mirrored, MINSERT; block layer `0` takes the insert's layer), TEXT / MTEXT (formatting
+  stripped, `\U+XXXX`), DIMENSION (group 42 measured value). OCS: LWPOLYLINE, 2D POLYLINE, ARC, CIRCLE, INSERT and TEXT go
+  through their extrusion (210/220/230, arbitrary axis algorithm, `ocsMatrix`; (0, 0, -1) = mirrored x), ELLIPSE's minor axis too. Non-finite
+  coordinates are dropped. More than `MAX_SEGS` (200 000) segments + texts, or 2 M entity visits (nested MINSERT arrays), throws `DxfError` `toobig`. Paper space is skipped. Out: segments in metres with layer and
+  top-level insert index. DWG (magic `AC10xx`) and binary DXF throw `DxfError` codes `dwg` / `binary`; the UI explains
+  converting (ODA File Converter, LibreDWG `dwg2dxf`). No conversion code.
+- `extractPlan(dxf, { walls, doors, windows, name })` (pure, deterministic): steps in the file's header comment.
+  Wall layers → parallel lines 5-60 cm apart → walls (directions cluster across 0°/180°; per stretch between line ends a DP
+  pairs the lines present: most pairs, fewest lines left alone (a pair ≤ 40 cm may enclose lines: insulation, glass), then
+  nearest; a pair whose lines carry on from next door wins over a shorter local pairing, so a niche back, sill or glass
+  line never splits or thins a wall; a piece inside a thicker wall (or ≤ 10 cm proud of it in one of its openings) is
+  dropped); collinear gaps get D / W / P openings (wall-layer lines inside the body along the gap = W), door / window blocks over
+  continuous walls too; ends snap to the centre line they run into; rooms by raster flood fill (named from texts
+  inside, floor by name); widest door on an outside wall = `E`; origin centred; `faceWalls` emitted from centre line +
+  thickness. `guessRoles` picks layers by name (duvar/wall/A-WALL, kapı/door, pencere/window/glaz) or, for walls,
+  by paired length; window/door layers also from block names. Every fixture plan passes `checkPlan` with no warnings
+  (`tests/dxf-plan.test.mjs`); fixtures `tests/fixtures/dxf/` are written by `make.mjs` there.
+- UI: radio `kind=dxf` + `#dxfFields` in `#newBox` (markup and styles built by `dxf-ui.js`), canvas preview (wheel zoom,
+  drag pan, Sığdır), layer rows (show, role), "Duvarları çıkar" overlays walls / openings / rooms and lists
+  `checkPlan` errors / warnings in `#dxfCheck` (Turkish heading, the validator's English messages). Oluştur runs `checkPlan` on the exact plan
+  it would write: errors block; warnings not shown yet (no "Duvarları çıkar" first) stop it once; then `slug()`
+  against `/__projects` (a new id, never overwrites) → PUT → open. "Yapay zekâya gönder" rasterises the visible layers
+  (1800 px, black on white) and calls `startJob('plan-from-image', { name, images, hint, scale })`: `scale` = the longest
+  horizontal and vertical wall lines, both measured from the one pixel→metre mapping (the server rejects two entries
+  on one image that disagree by > 3 %).
+
 ## AI jobs (`ai/`, `ai-ui.js`)
 
 Design: `ARCHITECTURE.md` → AI runners; HTTP: `docs/API.md` → AI jobs.
-- `serve.py` checks every request: `Host` must be `localhost:<port>`/`127.0.0.1:<port>`, and a PUT/POST/DELETE with an
-  `Origin` must come from the server itself (403 otherwise). Keep this for any new endpoint.
-- `ai/config.py`: `~/.homeplot/config.json` (env `HOMEPLOT_CONFIG`), keys never returned. `ai/providers.py`: Anthropic
-  and OpenAI-compatible over urllib (env `HOMEPLOT_AI_FAKE` = fixtures dir for tests). `ai/claude_code.py`: `claude -p`
-  headless with a restrictive `--allowedTools`. `ai/jobs.py`: one worker thread, jobs in memory (last 50) and in `jobs/<id>/`
-  (gitignored); kinds `plan-from-image` (new project only, never `ev`/existing), `model-from-request` (source text scan,
-  `node models/export.mjs`, size within 2 cm, cleanup on failure), `fix-notes` (Claude Code only; plan restored if it fails validation).
+- `serve.py` checks every request: `Host` must be `localhost:<port>`/`127.0.0.1:<port>`, a PUT/POST/DELETE with an
+  `Origin` must come from the server itself (403 otherwise), then the access token (401). Keep this for any new endpoint;
+  a new static folder must be added to the allow-list (`static_ok`).
+- `ai/config.py`: `~/.homeplot/config.json` (env `HOMEPLOT_CONFIG`), keys never returned; a new provider/base URL drops the
+  stored key (`keyCleared`), `http://` only for loopback, env keys only for the default address, an unparseable file is never
+  overwritten. `ai/providers.py`: Anthropic and OpenAI-compatible over urllib, redirects refused (the key never follows one)
+  (env `HOMEPLOT_AI_FAKE` = fixtures dir for tests). `ai/claude_code.py`: `claude -p`
+  headless in a throwaway work folder outside the repo (system temp, removed after the job) holding only copies of the
+  job's inputs; `--restricted`, `--tools Read,Write,Edit,Glob,Grep` (no Bash, no web), `--permission-mode dontAsk`,
+  `--strict-mcp-config` with no servers, `--safe-mode` when the CLI has it; a `claude` without these flags is refused.
+  The server reads back ONE output file from that folder and runs its own validators on it (never a copy the job could edit).
+  `ai/sandbox.py`: minimal subprocess env (`env()`, `claude_env()`: no `*_API_KEY`/`*_TOKEN`; never `ANTHROPIC_API_KEY` to
+  claude, or it bills that key instead of the subscription; `CLAUDE_CODE_OAUTH_TOKEN` passes), the node sandbox for model
+  sources, the meta whitelist (= `models/meta.mjs`), `slug()` (= `projects.js` slug, `tests/models-sandbox.test.mjs` runs both).
+  `ai/jobs.py`: one worker thread, jobs in memory (last 50) and in `jobs/<id>/` (gitignored, 0700, ids from `secrets`);
+  kinds `plan-from-image` (new project only, never `ev`/existing), `model-from-request` (regex first filter, then the
+  sandboxed build, meta whitelist, size within 2 cm; the server installs source + GLB + manifest entry only after that),
+  `fix-notes` (Claude Code only; edits a copy of plan.json, applied only if it adds no plan error and the project's plan
+  did not change meanwhile; old plan in `jobs/<id>/plan-before.json`; code changes are out of scope for the one-click job).
+  What a job is installing is recorded as `pending` in `job.json`: a cancel or a restart removes it again.
+- **Model sources are code.** They only ever run in Node's permission sandbox (`models/export.mjs --sandbox`, flags in
+  `sandboxArgs()` / `sandbox.sandbox_args()`, keep both lists equal): read three.js, catalog.js, usermodels.js and the
+  source, write one temp folder, no child processes/workers/addons/WASI. Node without `--permission` = no export at all.
+  The `MODEL_DENY` regex is only a first filter. Node 20/22 have no network permission (see ARCHITECTURE.md).
 - Every AI plan passes `valid_plan()` and `node tools/check-plan.mjs` (`checkPlan()`; floors list must match app.js `FLOORS`,
-  a test checks). Prompts: `ai/prompts/<kind>.md`, placeholders listed in each file's first comment.
+  a test checks). Prompts: `ai/prompts/<kind>.md`, placeholders listed in each file's first comment; `{{SAMPLE_PLAN}}` = the fixed `ai/prompts/sample-plan.json` (never the user's own `projects/ev`).
 - UI: `ai-ui.js` (settings pane, "Yapay zekâ işleri" dock, start screen "Kat planı fotoğrafından", request "Yapay zekâ ile çiz",
   `#noteFix`), pure logic in `ai-ui-logic.js`; hidden finished jobs per browser in `ev-ai-hidden`.
+- Scale step (optional) of "Kat planı fotoğrafından": each thumbnail's Ölç (or "Görselde ölç") opens `#calib` (built by `ai-ui.js` inside
+  `#newModal`, own injected CSS): the uploaded image large (wheel / pinch zoom, drag pans, + − ⤢ and keys), two clicks (points draggable),
+  the real length in cm (`parseLength`). Points are stored in pixels of the UPLOADED image (the window shows that data URL, so
+  `naturalWidth` = uploaded size) and sent as input `scale` (docs/API.md). Per image m/px; measurements on one image that differ by more than
+  3 % (`scaleReport`, `SCALE_TOL`) show "Ölçüler tutarsız: %7 fark. Hangisi doğru?", the most deviating one outlined, and block Oluştur.
+  Server: `check_scale` (same rules, 400), `{{SCALE}}` in the prompt, `plan_scale_warnings` after the plan (log only). Footer of `#calib` has a
+  fixed height so a tap never resizes the stage under the finger.
 - Claude Code workflows: `glb` (below) and `plan` (`.claude/workflows/plan.js`: floor-plan images → new project).
 - Never run a real paid job in tests; never save a key into the real config.
 
@@ -208,7 +292,9 @@ New furniture is drawn as a GLB, not as a new builder in `catalog.js`.
 1. Source `models/src/<id>.mjs` exports `meta` (`name, cat, w, d, h` in metres, `color, wall, req`, `light` for lamps: see Render) and
    `build(g, { w, d, h, color })` using the primitive kit from `catalog.js` (`B`, `SOFT`, `Cy`, …) or any THREE mesh.
    Origin = floor centre, front faces +z, y up; the model fills exactly w × d × h. Materials only, no textures.
-2. `node models/export.mjs <id>` writes `models/<id>.glb` and its entry in `models/models.json`
+2. `node models/export.mjs <id>` builds the source in the node permission sandbox (Node 22+), checks `meta` against the
+   whitelist in `models/meta.mjs` (keys `name` ≤ 60 chars without `<>`, `cat` one of Salon/Hol/Yatak odası/Mutfak/Banyo,
+   `w/d/h` 0.01-6 m, `color` `#rrggbb`, `wall`, `req`, `light`, `link`, `price`, `brand`) and writes `models/<id>.glb` and its entry in `models/models.json`
    (warns if the built size is more than 2 cm off `meta`).
 3. The app fetches `models/models.json` at start (`loadModels`) and adds each entry to `CATALOG`: catalog card with
    a rendered thumbnail, placeable like any item. Resizing stretches the GLB; the item colour picker does not recolour

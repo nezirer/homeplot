@@ -1,5 +1,6 @@
 <!--
-Placeholders: {{NAME}} {{HINT}} {{SAMPLE_PLAN}} {{FLOORS}} {{OUTPUT_PATH}}
+Placeholders: {{NAME}} {{HINT}} {{SCALE}} {{SAMPLE_PLAN}} {{FLOORS}} {{OUTPUT_PATH}}
+{{SCALE}} = the user's measurements on the images (metres per pixel per image and the segments), or a "(none: …)" line.
 Job kind: plan-from-image. Sent with 1-4 floor-plan images. The answer is checked by tools/check-plan.mjs.
 -->
 # Task: turn a floor plan into a Homeplot plan.json
@@ -11,6 +12,10 @@ You see 1-4 images of the floor plan of one home (a flat or one storey of a hous
 - Notes from the user about this plan (may be empty; trust them over your own reading of the image):
 
   {{HINT}}
+
+- Scale measured by the user on the images (when given, this is the scale: see "How to read the scale"):
+
+  {{SCALE}}
 
 ## Output
 
@@ -98,6 +103,9 @@ No comments inside the JSON, no trailing commas, no `NaN`, numbers in metres rou
 
 ## How to read the scale (in this order)
 
+0. **The user's measurements** above, when there are any: they win over everything below. Use the given metres per
+   pixel of each image for every length you read off it, and make each measured segment exactly its given length.
+   Only fall back to the steps below for an image without measurements.
 1. **Printed dimensions** (room sizes like `3.40 x 4.10`, dimension chains along the walls, areas in m²): use them;
    check two or more against each other. Room sizes on Turkish / European plans are usually clear inner sizes in
    metres (or cm).
