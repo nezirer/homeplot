@@ -6,7 +6,12 @@
 # pose header, stored with a .json beside it), DELETE the same path. Run: python3 serve.py [port] [--open]
 # (Windows: py serve.py). Homeplot.command / Homeplot.bat start it with --open: the browser opens on the app, and a second
 # start while one is running only opens the browser.
+# AI: GET /api/ai, PUT /api/ai/config, POST/GET /api/jobs, GET /api/jobs/<id>, POST /api/jobs/<id>/cancel (package ai/).
+# Every request must carry Host localhost:<port> or 127.0.0.1:<port> (DNS rebinding), and a PUT/POST/DELETE with an
+# Origin header must come from that same origin (no other web page can write plans or start paid jobs).
 import errno, http.server, json, os, re, shutil, sys, webbrowser
+
+from ai import config as ai_config, jobs as ai_jobs
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 NOTES = os.path.join(ROOT, 'notlar')
@@ -25,6 +30,11 @@ RENDER_DIR = re.compile(r'^/projects/([a-z0-9-]{2,40})/renders/?$')
 RENDER_FILE = re.compile(r'^/projects/([a-z0-9-]{2,40})/renders/((\d{10,14})-([a-z0-9]{1,24})-(\d{2,5})x(\d{2,5})\.(?:jpg|png))$')  # <ms>-<variant>-<w>x<h>
 SIGS = {'jpg': b'\xff\xd8\xff', 'png': b'\x89PNG'}
 HOME = 'ev'  # the user's own home: never deleted
+JOB_PATH = re.compile(r'^/api/jobs/([a-z0-9-]{6,40})$')
+JOB_CANCEL = re.compile(r'^/api/jobs/([a-z0-9-]{6,40})/cancel$')
+JOBS_MAX = 40 * 1024 * 1024  # a job body carries up to 4 images of 8 MB as base64
+CONFIG_MAX = 64 * 1024
+JOBS = None  # ai.jobs.Manager, made in main() (one worker thread per server)
 
 
 def valid_plan(p):
@@ -130,7 +140,56 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def parse_request(self):
+        """Runs for every request (any method): Host must be this server; a writing request's Origin too."""
+        if not super().parse_request():
+            return False
+        port = self.server.server_address[1]
+        hosts = {f'localhost:{port}', f'127.0.0.1:{port}'} | ({'localhost', '127.0.0.1'} if port == 80 else set())
+        if (self.headers.get('Host') or '').lower() not in hosts:
+            self.send_error(403, 'bad Host')
+            return False
+        origin = self.headers.get('Origin')
+        if self.command in ('PUT', 'POST', 'DELETE', 'PATCH') and origin is not None \
+                and origin.lower() not in (f'http://localhost:{port}', f'http://127.0.0.1:{port}'):
+            self.send_error(403, 'bad Origin')
+            return False
+        return True
+
+    def send_json(self, code, value):
+        return self.send_body(code, json.dumps(value, ensure_ascii=False).encode(), 'application/json')
+
+    def read_json(self, limit):
+        """The JSON body, or None after an error reply."""
+        try:
+            size = int(self.headers.get('Content-Length') or 0)
+        except ValueError:
+            size = -1
+        if size <= 0 or size > limit:
+            self.send_error(413 if size > limit else 400, 'bad size')
+            return None
+        try:
+            return json.loads(self.rfile.read(size).decode('utf-8'))
+        except (ValueError, UnicodeDecodeError):
+            self.send_error(400, 'bad json')
+            return None
+
+    def ai_status(self):
+        runners, c = JOBS.runners()
+        return {'runners': runners, 'config': ai_config.public(c)}
+
     def do_GET(self):
+        path = self.path.split('?')[0]
+        if path == '/api/ai':
+            return self.send_json(200, self.ai_status())
+        if path == '/api/jobs':
+            return self.send_json(200, JOBS.list())
+        m = JOB_PATH.match(path)
+        if m:
+            j = JOBS.get(m[1])
+            return self.send_json(200, j) if j else self.send_error(404, 'no such job')
+        if path.startswith('/api/'):
+            return self.send_error(404, 'unknown API path')
         if self.path == '/__projects':
             return self.send_body(200, json.dumps(project_list(), ensure_ascii=False).encode(), 'application/json')
         m = VERSION.match(self.path)
@@ -196,7 +255,25 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self):
-        m = COPY_FROM.match(self.path.split('?')[0])
+        path = self.path.split('?')[0]
+        if path == '/api/jobs':
+            body = self.read_json(JOBS_MAX)
+            if body is None:
+                return
+            try:
+                return self.send_json(202, {'id': JOBS.submit(body)})
+            except ai_jobs.BadInput as e:
+                return self.send_error(400, str(e))
+            except ai_jobs.Unavailable as e:
+                return self.send_error(409, str(e))
+        m = JOB_CANCEL.match(path)
+        if m:
+            if not JOBS.cancel(m[1]):
+                return self.send_error(404, 'no such job')
+            self.send_response(204)
+            self.end_headers()
+            return
+        m = COPY_FROM.match(path)
         if not m:
             return self.send_error(400, 'bad name')
         code = copy_renders(m[2], m[1])
@@ -233,6 +310,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
 
     def do_PUT(self):
+        if self.path.split('?')[0] == '/api/ai/config':
+            body = self.read_json(CONFIG_MAX)
+            if body is None:
+                return
+            c, err = ai_config.update(body)
+            return self.send_error(400, err) if err else self.send_json(200, self.ai_status())
         m = RENDER_FILE.match(self.path.split('?')[0])
         if m:
             return self.put_render(m)
@@ -266,6 +349,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 
 def main(argv):
+    global JOBS
     args = [a for a in argv if not a.startswith('--')]
     port = int(args[0]) if args else 8780
     url = f'http://localhost:{port}/'
@@ -278,6 +362,7 @@ def main(argv):
                 webbrowser.open(url)
             return 0
         raise
+    JOBS = ai_jobs.Manager(ROOT, valid_plan, dump_plan)  # after the bind: a second start must not touch the first one's jobs
     print(f'Homeplot: {url}  (Ctrl+C to stop)')
     if '--open' in argv:
         webbrowser.open(url)

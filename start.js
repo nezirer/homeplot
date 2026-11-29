@@ -1,11 +1,13 @@
 // Entry point: opens the project in ?p=<id> (app.js reads its plan via plan.js), or shows the start screen
 // (project cards, new project). A visit without ?p opens the last opened project; ?projeler always shows the list.
 import { ID, HOME, keys, copyData, removeData, markOpened, readList, lastProject, slug, blankPlan } from './projects.js';
+import { initAI, initNewPhoto, openSettings } from './ai-ui.js';
 
 const $ = (s) => document.querySelector(s);
 const q = new URLSearchParams(location.search), pid = q.get('p');
 const ls = (() => { try { return localStorage; } catch { return null; } })();
 const go = (id) => { location.href = '?p=' + encodeURIComponent(id); };
+let photo = null; // the "Kat planı fotoğrafından" fields of #newBox (ai-ui.js), wired by the first showStart
 
 $('#projBtn').onclick = () => { location.href = '?projeler'; };
 
@@ -13,7 +15,7 @@ if (pid && ID.test(pid)) {
   try {
     await import('./app.js');
     try { markOpened(ls, pid); } catch {}
-    document.title = `${(await import('./plan.js')).PLAN.name} · Ev Tasarım`;
+    document.title = `${(await import('./plan.js')).PLAN.name} · Homeplot`;
   } catch (err) {
     console.error(err);
     try { const x = readList(ls); if (x.last === pid) { delete x.last; ls.setItem('ev-projects', JSON.stringify(x)); } } catch {}
@@ -57,9 +59,15 @@ function thumb(plan) {
 }
 
 async function showStart(msg = '') {
+  if (!photo) {
+    initAI({ page: 'start' });
+    photo = initNewPhoto($('#newBox'));
+    $('#startSet').onclick = () => openSettings();
+    addEventListener('ai-job', (e) => { if (e.detail.kind === 'plan-from-image' && e.detail.state === 'done') showStart(); });
+  }
   document.body.classList.add('start');
   $('#start').hidden = false;
-  document.title = 'Projeler · Ev Tasarım';
+  document.title = 'Projeler · Homeplot';
   $('#startMsg').textContent = msg;
   $('#newProj').onclick = openNew;
   let list = [];
@@ -131,16 +139,20 @@ async function act(fn) {
 
 function openNew() {
   const m = $('#newModal'), f = $('#newBox');
-  m.hidden = false; f.reset(); f.elements.name.focus();
+  m.hidden = false; f.reset(); photo.reset(); f.elements.name.focus();
   m.querySelectorAll('.x').forEach((b) => { b.onclick = () => { m.hidden = true; }; });
   m.onkeydown = (e) => { if (e.key === 'Escape') m.hidden = true; };
   f.onsubmit = async (e) => {
     e.preventDefault();
     const name = f.elements.name.value.trim().slice(0, 80);
     if (!name) return;
+    if (f.elements.kind.value === 'photo') { // AI job: the project appears when it is done (Yapay zekâ işleri)
+      try { await photo.submit(); m.hidden = true; } catch (err) { if (err) $('#planErr').textContent = err.message; }
+      return;
+    }
     try {
       const id = slug(name, (await serverList()).map((x) => x.id));
-      // kind 'rect' only for now; 'draw' and 'photo' are the planned starts (PROJE.md)
+      // kind 'rect' here; 'photo' runs as an AI job above, 'draw' is still planned (ROADMAP.md)
       await putPlan(id, blankPlan(name, +f.elements.w.value / 100, +f.elements.d.value / 100));
       go(id);
     } catch (err) { m.hidden = true; showStart(err.message); }

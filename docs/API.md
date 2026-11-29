@@ -36,13 +36,65 @@ Plan format: see `CLAUDE.md` → Projects. Coordinates in metres, +y up on the p
 `GET /__version?p=<id>` returns a number that changes when code, models or that project's plan change. The page polls
 it. Without `?p`, every project's plan counts.
 
+## Request checks (every endpoint)
+
+- `Host` must be `localhost:<port>` or `127.0.0.1:<port>`, else 403 (DNS rebinding).
+- A PUT/POST/DELETE that carries an `Origin` header must come from `http://localhost:<port>` or
+  `http://127.0.0.1:<port>`, else 403 (another web page cannot write plans or start paid jobs). No `Origin` (curl,
+  scripts) is fine.
+
 ## AI jobs
 
-Planned; design in `ARCHITECTURE.md` → AI runners.
+Design: `ARCHITECTURE.md` → AI runners. Code: `ai/` (`config.py` keys and settings, `providers.py` model APIs,
+`claude_code.py` the `claude` CLI, `jobs.py` queue and validators, prompts in `ai/prompts/<kind>.md`).
+
+| Method | Path | Does |
+|---|---|---|
+| GET | `/api/ai` | `{ runners: { "claude-code": { available, version }, api: { configured } }, config: { runner, provider, baseUrl, model, keySet } }`. The key is never returned |
+| PUT | `/api/ai/config` | body `{ runner?, provider?, baseUrl?, model?, apiKey? }` (absent = unchanged, `""`/`null` = back to the default, `apiKey: ""` removes the key) → 200 with the GET body. 400 for an unknown field, `runner` not `api`/`claude-code`/null, `provider` not `anthropic`/`openai`, `baseUrl` not http(s), `model` > 200 chars |
+| POST | `/api/jobs` | body `{ kind, project?, runner?, input }` → 202 `{ id }`. 400 bad input, 409 the runner is not available / not configured |
+| GET | `/api/jobs` | every job (last 50), newest first |
+| GET | `/api/jobs/<id>` | `{ id, kind, project, runner, state, created, started?, finished?, log: [str], result?, error? }`; `state` = `queued` \| `running` \| `done` \| `failed` \| `cancelled`; times in epoch ms. 404 unknown |
+| POST | `/api/jobs/<id>/cancel` | 204 (also for a finished job: no-op). Kills a running `claude`; an API call in flight is abandoned and its result discarded. 404 unknown |
+
+- **Config:** `~/.homeplot/config.json` (env `HOMEPLOT_CONFIG` = another path), written atomically, mode 600 where the OS
+  has it. Without a key in the file: `HOMEPLOT_API_KEY`, then `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` (by provider).
+  `baseUrl: ""` = the provider default (`https://api.anthropic.com`, `https://api.openai.com/v1`); `model` reports the
+  effective model (defaults `claude-sonnet-5-5`, `gpt-4o`). `api.configured` = a key is set, or the provider is
+  `openai` with a `localhost`/`127.0.0.1` base URL (Ollama, LM Studio need no key).
+- **Runner choice:** the body's `runner`, else the config's, else `api` when configured, else `claude-code`.
+  `claude-code` = `shutil.which('claude')` answers `claude --version` (env `HOMEPLOT_CLAUDE` = another executable).
+- **Queue:** one job at a time in a background thread. Each job is written to `jobs/<id>/` (gitignored; env
+  `HOMEPLOT_JOBS_DIR` = another folder): `job.json`, `input.json`, its images, the model answers (`answer-<n>.txt`).
+  Older than the last 50 are removed. After a restart, the jobs are listed again; one that was queued/running is
+  `failed`. Ids: `<yyyymmdd>-<hhmmss>-<6 random>` (`^[a-z0-9-]{6,40}$`).
+- **api runner:** one model call (`anthropic`: `POST <base>/v1/messages`, `x-api-key`, `anthropic-version: 2023-06-01`,
+  images as base64 blocks; `openai`: `POST <base>/chat/completions`, `Authorization: Bearer`, images as `image_url` data
+  URLs), `max_tokens` 16000, timeout 300 s (env `HOMEPLOT_AI_TIMEOUT`). The answer's first ```` ```json ```` (plan) or
+  ```` ```js ```` (model) block is validated; on errors the model gets them back once, then the job fails.
+- **claude-code runner:** `claude -p --output-format json --allowedTools <list>` in the repo root, prompt on stdin. Claude
+  writes into `jobs/<id>/` (plan) or `models/src/<id>.mjs` (model); the server validates the file the same way.
+
+### Job kinds
+
+| Kind | `input` | `result` | Checks before anything is written |
+|---|---|---|---|
+| `plan-from-image` | `{ name: 1-80 chars, images: [1-4 data URLs, JPEG/PNG/WebP, ≤ 8 MB each], hint?: ≤ 2000 chars }` | `{ project }` | `valid_plan` + `node tools/check-plan.mjs` (skipped with a log line without Node). Creates a NEW project: id from the name (as `slug()`), `-2`, `-3`… when taken, never `ev`, never an existing folder; `name` = the given name |
+| `model-from-request` | `{ request?: id in notlar/[<project>/]istekler.md, text?: ≤ 4000 chars, photos?: [≤ 4 data URLs], w?, d?, h?: metres }` (request or text needed; size from the request line when not given) | `{ model }` | source may import only `three`, `three/addons/…`, `../../catalog.js` and use no `process`/`require`/`eval`/`fetch`/dynamic import…; then `node models/export.mjs <id>` (fails without Node); exported size within 2 cm of the asked size, `meta.req` = the request id. New id: not in `models/models.json`, `CATALOG` or `models/src/`. On failure the source, GLB and manifest entry are removed |
+| `fix-notes` | `{ hint?: ≤ 2000 chars }`, `project` required | `{ summary }` | Claude Code only (400 for `runner: "api"`). Tools: Read/Write/Edit/Glob/Grep, `npm test`, `node tools/check-plan.mjs`, `node models/export.mjs`, `git log/diff/status`. If the project's `plan.json` changed and fails the plan checks, it is restored |
+
+Prompt placeholders (`{{NAME}}`, `{{HINT}}`, `{{SAMPLE_PLAN}}`, `{{FLOORS}}`, `{{OUTPUT_PATH}}`, `{{REQUEST}}`, `{{SIZE}}`,
+`{{MODEL_ID}}`, `{{PROJECT}}`) are filled by `ai/jobs.py`; a leading `<!-- … -->` comment in a prompt file is dropped.
+`OUTPUT_PATH` is empty for the api runner (answer = one fenced block) and the file to write for Claude Code.
+
+Tests (`tests/ai.test.mjs`): `HOMEPLOT_AI_FAKE=<dir>` replaces the network with `<dir>/<kind>.txt` (a hint/text
+starting `fake:<name>` picks `<name>.txt`; a first line `#delay <ms>` waits).
 
 ## Example
 
 ```sh
 curl -s http://127.0.0.1:8780/__projects
 curl -s -X PUT --data-binary @my-plan.json http://127.0.0.1:8780/projects/my-flat/plan.json
+curl -s -X PUT --data '{"provider":"anthropic","apiKey":"sk-ant-..."}' http://127.0.0.1:8780/api/ai/config
+curl -s -X POST --data "{\"kind\":\"plan-from-image\",\"input\":{\"name\":\"My flat\",\"images\":[\"data:image/jpeg;base64,$(base64 -w0 plan.jpg)\"]}}" http://127.0.0.1:8780/api/jobs
 ```

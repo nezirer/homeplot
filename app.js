@@ -22,6 +22,7 @@ import * as measure from './measure.js';
 import * as structure from './structure.js';
 import { footprint, labelPoint } from './measure-geo.js';
 import { initRender } from './render.js';
+import { initAI, reqButton } from './ai-ui.js';
 
 const $ = (s) => document.querySelector(s);
 const DEG = Math.PI / 180;
@@ -1704,7 +1705,9 @@ function renderReqs() {
     t.append(b, m); row.append(t, x);
     const ph = document.createElement('div'); ph.className = 'req-ph';
     r.photos.forEach(async (id) => { const url = await photoURL(id), img = new Image(); img.src = url; img.alt = r.name; img.onclick = () => showPhoto(url); ph.append(img); });
-    row.append(ph); list.append(row);
+    row.append(ph);
+    if (!drawn(r)) row.append(reqButton(r, () => Promise.all(r.photos.map(photoData)))); // AI job: model-from-request
+    list.append(row);
   }
 }
 let reqPics = []; // files picked for the open request dialog
@@ -1829,9 +1832,10 @@ buildUI();
 initProducts({ items: () => state.items, selected: () => selected, catalog: CATALOG, rooms: ROOMS, save, $, variantName: () => variants.index().list.find((v) => v.id === variants.active())?.name,
   edit: (uid) => { if (mode === 3) setMode(2); select(uid); $('#sel-link').focus(); } }); // "link ekle" in the list
 bindNoteBox();
+initAI({ page: 'app', project: PROJECT, flash }); // ⚙ Yapay zekâ, jobs dock, notes fix button
 { // header: which project is open (B2)
   const b = $('#brand'), name = PLAN.name || PROJECT;
-  b.textContent = name; b.title = `Açık proje: ${name} (${PROJECT})`; document.title = `${name} · Ev Tasarım`;
+  b.textContent = name; b.title = `Açık proje: ${name} (${PROJECT})`; document.title = `${name} · Homeplot`;
   if (PROJECT !== HOME) b.append(Object.assign(document.createElement('small'), { className: 'pid', textContent: PROJECT, title: 'Proje kimliği: bu bir kopya ya da ayrı bir proje' }));
 }
 initVariants({ store: variants, save: () => save(false), design: () => JSON.stringify(state), fresh: () => JSON.stringify(freshState()), switchTo: switchVariant, capture: captureVariants, mode: () => mode, flash });

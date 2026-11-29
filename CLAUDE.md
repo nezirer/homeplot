@@ -69,8 +69,8 @@ the same commit (remove done items, add new ones).
   already has renders, 507 if the disk would drop under 512 MB free; all or nothing via a temp folder). Tested by `tests/serve.test.mjs`
   (spawns serve.py on a free port).
 - Start screen: Aç, Yeniden adlandır (rewrites plan.json `name`), Kopyala (plan + this browser's design + note photos IndexedDB + renders via `copy-from`; the copy's notes mirror is written when a localhost tab opens it), Sil
-  (server folder + browser data; disabled for `ev`). Yeni proje: "Boş dikdörtgen" only; "Duvarları kendin çiz" and
-  "Kat planı fotoğrafından" are disabled placeholders (kind `draw`/`photo` in `#newBox`).
+  (server folder + browser data; disabled for `ev`). Yeni proje: "Boş dikdörtgen", "Kat planı fotoğrafından" (kind `photo`: an AI
+  `plan-from-image` job, see AI jobs) and the placeholder "Duvarları kendin çiz" (kind `draw`). Header: Ayarlar (`#startSet`), Yeni proje.
 
 ## User data: never overwrite it
 
@@ -93,7 +93,7 @@ the same commit (remove done items, add new ones).
   `ev-tasarim-v1` save holds them; other variants are stored without them and read/write them there. Deleting `main`
   promotes the next variant into `ev-tasarim-v1`. Any other field (views, site, …) is per variant and kept as is.
   Read/write the design through `variants.read()/write()`, never `localStorage` `ev-tasarim-v1` directly.
-- Preferences (⚙ Ayarlar, per browser; `#setModal` is a two-pane window: `role=tablist` categories Görünüm/Düzenleme/Gez/Render/Genel, last one in `ev-settab`; each control has `data-def` = default and the pane's "Varsayılanlara dön" sets it and dispatches `change`, so new settings need `data-def`): `ev-settab`, `ev-quality`, `ev-lowwalls`, `ev-snap` (grid step, m), `ev-livereload`, `ev-clearance` (Geçiş kontrolü),
+- Preferences (⚙ Ayarlar, per browser; `#setModal` sits at body level (the start screen opens it too) and is a two-pane window: `role=tablist` categories Görünüm/Düzenleme/Gez/Render/Genel/Yapay zekâ (the AI pane is server-side config, see below, and handles its own "Varsayılanlara dön", which never removes the key), last one in `ev-settab`; each control has `data-def` = default and the pane's "Varsayılanlara dön" sets it and dispatches `change`, so new settings need `data-def`): `ev-settab`, `ev-quality`, `ev-lowwalls`, `ev-snap` (grid step, m), `ev-livereload`, `ev-clearance` (Geçiş kontrolü),
   `ev-labels` (also the map overlay button), `ev-area`, `ev-pins`, `ev-shadows` (Gerçekçi only), `ev-hint`, `ev-collide` (Gez), `ev-mouse` (low/normal/high),
   `ev-lang` (UI language, stored only: no translation yet), `ev-fov` (Gez → Görüş açısı), `ev-pt` (Render: max samples, scale, bounces), plus `ev-noside`
   from the header ☰. New app settings go in the ⚙ modal (`#setModal` in index.html).
@@ -176,6 +176,23 @@ the same commit (remove done items, add new ones).
   a note "yapıldı", so check `git log` before treating a note as open.
 - Catalog requests ("Katalog istekleri"): `notlar/istekler.md` (+ `notlar/k<id>-*.jpg`): name (first line of the one-box dialog), room (selected item's room, else "Belirtilmedi"), en × derinlik ×
   yükseklik cm (parsed from the text by `reqparse.js`, else `?`), details, photos. A request shows "çizildi" when a catalog entry has `req: <id>`.
+
+## AI jobs (`ai/`, `ai-ui.js`)
+
+Design: `ARCHITECTURE.md` → AI runners; HTTP: `docs/API.md` → AI jobs.
+- `serve.py` checks every request: `Host` must be `localhost:<port>`/`127.0.0.1:<port>`, and a PUT/POST/DELETE with an
+  `Origin` must come from the server itself (403 otherwise). Keep this for any new endpoint.
+- `ai/config.py`: `~/.homeplot/config.json` (env `HOMEPLOT_CONFIG`), keys never returned. `ai/providers.py`: Anthropic
+  and OpenAI-compatible over urllib (env `HOMEPLOT_AI_FAKE` = fixtures dir for tests). `ai/claude_code.py`: `claude -p`
+  headless with a restrictive `--allowedTools`. `ai/jobs.py`: one worker thread, jobs in memory (last 50) and in `jobs/<id>/`
+  (gitignored); kinds `plan-from-image` (new project only, never `ev`/existing), `model-from-request` (source text scan,
+  `node models/export.mjs`, size within 2 cm, cleanup on failure), `fix-notes` (Claude Code only; plan restored if it fails validation).
+- Every AI plan passes `valid_plan()` and `node tools/check-plan.mjs` (`checkPlan()`; floors list must match app.js `FLOORS`,
+  a test checks). Prompts: `ai/prompts/<kind>.md`, placeholders listed in each file's first comment.
+- UI: `ai-ui.js` (settings pane, "Yapay zekâ işleri" dock, start screen "Kat planı fotoğrafından", request "Yapay zekâ ile çiz",
+  `#noteFix`), pure logic in `ai-ui-logic.js`; hidden finished jobs per browser in `ev-ai-hidden`.
+- Claude Code workflows: `glb` (below) and `plan` (`.claude/workflows/plan.js`: floor-plan images → new project).
+- Never run a real paid job in tests; never save a key into the real config.
 
 ## Catalog models: GLB pipeline
 
