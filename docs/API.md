@@ -1,7 +1,7 @@
 # Homeplot local HTTP API
 
 `serve.py` listens on `http://127.0.0.1:8780` (port = first argument). All paths are relative to that. Project ids
-match `^[a-z0-9-]{2,40}$`; project `ev` is the default project and is never deleted or overwritten by a copy.
+match `^[a-z0-9-]{2,40}$` and are not a Windows device name (`con`, `prn`, `aux`, `nul`, `com1-9`, `lpt1-9`: 400); project `ev` is the default project and is never deleted or overwritten by a copy.
 JSON bodies are UTF-8. Errors are plain HTTP status codes with a short reason.
 
 ## Projects and plans
@@ -64,24 +64,37 @@ Design: `ARCHITECTURE.md` → AI runners. Code: `ai/` (`config.py` keys and sett
   `openai` with a `localhost`/`127.0.0.1` base URL (Ollama, LM Studio need no key).
 - **Runner choice:** the body's `runner`, else the config's, else `api` when configured, else `claude-code`.
   `claude-code` = `shutil.which('claude')` answers `claude --version` (env `HOMEPLOT_CLAUDE` = another executable).
-- **Queue:** one job at a time in a background thread. Each job is written to `jobs/<id>/` (gitignored; env
-  `HOMEPLOT_JOBS_DIR` = another folder): `job.json`, `input.json`, its images, the model answers (`answer-<n>.txt`).
-  Older than the last 50 are removed. After a restart, the jobs are listed again; one that was queued/running is
-  `failed`. Ids: `<yyyymmdd>-<hhmmss>-<6 random>` (`^[a-z0-9-]{6,40}$`).
+- **Queue:** one job at a time in a background thread. Each job is written to `jobs/<id>/` (gitignored, mode 0700
+  where the OS has modes; env `HOMEPLOT_JOBS_DIR` = another folder): `job.json`, `input.json`, its images, the model
+  answers (`answer-<n>.txt`) or what Claude wrote (`answer.json`, `model.mjs`, `plan-after.json`). Older than the last 50
+  are removed. While a job installs its output, `job.json` carries `pending: { project | model }`; a cancel that comes
+  after the install, or a restart that finds the job still queued/running, removes that project / model again (the job
+  is `failed` after a restart). Ids: `<yyyymmdd>-<hhmmss>-<6 random>` (`^[a-z0-9-]{6,40}$`, random from `secrets`).
 - **api runner:** one model call (`anthropic`: `POST <base>/v1/messages`, `x-api-key`, `anthropic-version: 2023-06-01`,
   images as base64 blocks; `openai`: `POST <base>/chat/completions`, `Authorization: Bearer`, images as `image_url` data
   URLs), `max_tokens` 16000, timeout 300 s (env `HOMEPLOT_AI_TIMEOUT`). The answer's first ```` ```json ```` (plan) or
   ```` ```js ```` (model) block is validated; on errors the model gets them back once, then the job fails.
-- **claude-code runner:** `claude -p --output-format json --allowedTools <list>` in the repo root, prompt on stdin. Claude
-  writes into `jobs/<id>/` (plan) or `models/src/<id>.mjs` (model); the server validates the file the same way.
+- **claude-code runner:** `claude -p --output-format json --restricted --tools Read,Write,Edit,Glob,Grep --allowedTools
+  <same> --disallowedTools Bash,WebFetch,WebSearch --permission-mode dontAsk --strict-mcp-config --mcp-config
+  '{"mcpServers":{}}'` (+ `--safe-mode`, `--permission-prompts none`, `--no-session-persistence` when `claude --help`
+  lists them; a `claude` without the others fails the job: "update it"), prompt on stdin, cwd = a fresh temp folder
+  outside the repository with copies of the inputs only: plan-from-image the images (output `plan.json`);
+  model-from-request the photos, `catalog.js` and `models-README.md` (output `<id>.mjs`); fix-notes `plan.json`,
+  `notlar.md` and the note photos `n<id>-*.jpg` (output the edited `plan.json`). No shell: the server reads the output
+  back (a plain file, no link, ≤ 4 MB) and validates it with its own validators; the folder is deleted afterwards.
+- **Subprocess environment:** `node` (validators, model builds) gets only `PATH`, `TEMP`/`TMP`/`TMPDIR`, `LANG`/`LC_*`
+  (+ `SYSTEMROOT`, `COMSPEC`, `PATHEXT`, `WINDIR` on Windows). `claude` also gets `HOME`/`USERPROFILE`/`APPDATA`/
+  `LOCALAPPDATA`, `XDG_*`, `CLAUDE_CONFIG_DIR`, proxy variables, `NODE_EXTRA_CA_CERTS` and `CLAUDE_CODE_OAUTH_TOKEN`
+  (its subscription login). No other `*_API_KEY` / `*_TOKEN`: in particular `ANTHROPIC_API_KEY` is never passed to
+  `claude`, which would otherwise bill that API key instead of the user's Claude subscription.
 
 ### Job kinds
 
 | Kind | `input` | `result` | Checks before anything is written |
 |---|---|---|---|
-| `plan-from-image` | `{ name: 1-80 chars, images: [1-4 data URLs, JPEG/PNG/WebP, ≤ 8 MB each], hint?: ≤ 2000 chars, scale?: [measurements, see below] }` | `{ project }` | `valid_plan` + `node tools/check-plan.mjs` (skipped with a log line without Node). Creates a NEW project: id from the name (as `slug()`), `-2`, `-3`… when taken, never `ev`, never an existing folder; `name` = the given name |
-| `model-from-request` | `{ request?: id in notlar/[<project>/]istekler.md, text?: ≤ 4000 chars, photos?: [≤ 4 data URLs], w?, d?, h?: metres }` (request or text needed; size from the request line when not given) | `{ model }` | source may import only `three`, `three/addons/…`, `../../catalog.js` and use no `process`/`require`/`eval`/`fetch`/dynamic import…; then `node models/export.mjs <id>` (fails without Node); exported size within 2 cm of the asked size, `meta.req` = the request id. New id: not in `models/models.json`, `CATALOG` or `models/src/`. On failure the source, GLB and manifest entry are removed |
-| `fix-notes` | `{ hint?: ≤ 2000 chars }`, `project` required | `{ summary }` | Claude Code only (400 for `runner: "api"`). Tools: Read/Write/Edit/Glob/Grep, `npm test`, `node tools/check-plan.mjs`, `node models/export.mjs`, `git log/diff/status`. If the project's `plan.json` changed and fails the plan checks, it is restored |
+| `plan-from-image` | `{ name: 1-80 chars (UTF-16 units, as check-plan counts), images: [1-4 data URLs, JPEG/PNG/WebP, ≤ 7 MB each (4 as base64 fit the 40 MB body limit)], hint?: ≤ 2000 chars, scale?: [measurements, see below] }` | `{ project }` | `valid_plan` + `node tools/check-plan.mjs` (skipped with a log line without Node). Creates a NEW project: id from the name (as `slug()`), `-2`, `-3`… when taken, never `ev`, never an existing folder; `name` = the given name |
+| `model-from-request` | `{ request?: id in notlar/[<project>/]istekler.md, text?: ≤ 4000 chars, photos?: [≤ 4 data URLs], w?, d?, h?: metres 0.01-6 }` (request or text needed; size from the request line when not given) | `{ model }` | A first filter (imports only `three`, `three/addons/…`, `../../catalog.js`; no `process`/`require`/`eval`/`fetch`/dynamic import…: easy to get around, not a security check). Then the build in Node's permission sandbox (`node --permission models/export.mjs --sandbox <src> <out>` with `--allow-fs-read` = three.js, `catalog.js`, `usermodels.js`, `package.json`, `models/export.mjs`, `models/meta.mjs`, the source; `--allow-fs-write` = the output folder only; no child process, worker, addon or WASI permission; empty environment; 180 s; a node without the permission model fails the job). The server checks `meta` (whitelist of `models/meta.mjs`: `name` 1-60 chars without `<>`/control chars, `cat` Salon/Hol/Yatak odası/Mutfak/Banyo, `w/d/h` 0.01-6, `color` `#rrggbb`, `wall` bool, `req` int/null, `light` true/false/`{ kind: hang\|stand, y? }`, `link`/`price`/`brand`), the GLB header (≤ 30 MB), the size (within 2 cm of the asked size) and `meta.req` = the request id, and only then writes `models/src/<id>.mjs`, `models/<id>.glb` and the `models.json` entry (atomic). New id: not in `models/models.json`, `CATALOG`, `models/src/` or `models/*.glb` (compared lowercased), never a Windows device name |
+| `fix-notes` | `{ hint?: ≤ 2000 chars }`, `project` required | `{ summary, plan?: true, backup?: "jobs/<id>/plan-before.json" }` | Claude Code only (400 for `runner: "api"`). Claude edits a copy of the project's `plan.json` beside copies of `notlar.md` and its photos (no shell, no code changes: those need an interactive `claude` in the Homeplot folder). The edited plan is applied (atomically) only if it adds no error that the old plan did not have (`valid_plan` + `tools/check-plan.mjs`) and the project's `plan.json` is unchanged since the job started (else the job fails and the edit is kept as `jobs/<id>/plan-after.json`); the old plan stays in `jobs/<id>/plan-before.json` (PUT it back to undo). A cancel after the apply puts the old plan back |
 
 **`plan-from-image` `scale`** (optional; the start screen's Ölç step and the DXF import send it): `[{ image, a: [x, y], b: [x, y], m }]`,
 1-10 entries. `image` = index into `images`; `a`, `b` = pixel coordinates in that image **as uploaded** (x right, y down from
@@ -99,7 +112,8 @@ failure. The prompt sent is kept as `jobs/<id>/prompt.txt`.
 
 Prompt placeholders (`{{NAME}}`, `{{HINT}}`, `{{SCALE}}`, `{{SAMPLE_PLAN}}`, `{{FLOORS}}`, `{{OUTPUT_PATH}}`, `{{REQUEST}}`, `{{SIZE}}`,
 `{{MODEL_ID}}`, `{{PROJECT}}`) are filled by `ai/jobs.py`; a leading `<!-- … -->` comment in a prompt file is dropped.
-`OUTPUT_PATH` is empty for the api runner (answer = one fenced block) and the file to write for Claude Code.
+`OUTPUT_PATH` is empty for the api runner (answer = one fenced block) and the file to write (in the work folder) for Claude Code.
+`{{SAMPLE_PLAN}}` is the fixed `ai/prompts/sample-plan.json`, never a project of the user.
 
 Tests (`tests/ai.test.mjs`): `HOMEPLOT_AI_FAKE=<dir>` replaces the network with `<dir>/<kind>.txt` (a hint/text
 starting `fake:<name>` picks `<name>.txt`; a first line `#delay <ms>` waits).

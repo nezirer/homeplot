@@ -230,11 +230,25 @@ Design: `ARCHITECTURE.md` → AI runners; HTTP: `docs/API.md` → AI jobs.
   `Origin` must come from the server itself (403 otherwise). Keep this for any new endpoint.
 - `ai/config.py`: `~/.homeplot/config.json` (env `HOMEPLOT_CONFIG`), keys never returned. `ai/providers.py`: Anthropic
   and OpenAI-compatible over urllib (env `HOMEPLOT_AI_FAKE` = fixtures dir for tests). `ai/claude_code.py`: `claude -p`
-  headless with a restrictive `--allowedTools`. `ai/jobs.py`: one worker thread, jobs in memory (last 50) and in `jobs/<id>/`
-  (gitignored); kinds `plan-from-image` (new project only, never `ev`/existing), `model-from-request` (source text scan,
-  `node models/export.mjs`, size within 2 cm, cleanup on failure), `fix-notes` (Claude Code only; plan restored if it fails validation).
+  headless in a throwaway work folder outside the repo (system temp, removed after the job) holding only copies of the
+  job's inputs; `--restricted`, `--tools Read,Write,Edit,Glob,Grep` (no Bash, no web), `--permission-mode dontAsk`,
+  `--strict-mcp-config` with no servers, `--safe-mode` when the CLI has it; a `claude` without these flags is refused.
+  The server reads back ONE output file from that folder and runs its own validators on it (never a copy the job could edit).
+  `ai/sandbox.py`: minimal subprocess env (`env()`, `claude_env()`: no `*_API_KEY`/`*_TOKEN`; never `ANTHROPIC_API_KEY` to
+  claude, or it bills that key instead of the subscription; `CLAUDE_CODE_OAUTH_TOKEN` passes), the node sandbox for model
+  sources, the meta whitelist (= `models/meta.mjs`), `slug()` (= `projects.js` slug, `tests/models-sandbox.test.mjs` runs both).
+  `ai/jobs.py`: one worker thread, jobs in memory (last 50) and in `jobs/<id>/` (gitignored, 0700, ids from `secrets`);
+  kinds `plan-from-image` (new project only, never `ev`/existing), `model-from-request` (regex first filter, then the
+  sandboxed build, meta whitelist, size within 2 cm; the server installs source + GLB + manifest entry only after that),
+  `fix-notes` (Claude Code only; edits a copy of plan.json, applied only if it adds no plan error and the project's plan
+  did not change meanwhile; old plan in `jobs/<id>/plan-before.json`; code changes are out of scope for the one-click job).
+  What a job is installing is recorded as `pending` in `job.json`: a cancel or a restart removes it again.
+- **Model sources are code.** They only ever run in Node's permission sandbox (`models/export.mjs --sandbox`, flags in
+  `sandboxArgs()` / `sandbox.sandbox_args()`, keep both lists equal): read three.js, catalog.js, usermodels.js and the
+  source, write one temp folder, no child processes/workers/addons/WASI. Node without `--permission` = no export at all.
+  The `MODEL_DENY` regex is only a first filter. Node 20/22 have no network permission (see ARCHITECTURE.md).
 - Every AI plan passes `valid_plan()` and `node tools/check-plan.mjs` (`checkPlan()`; floors list must match app.js `FLOORS`,
-  a test checks). Prompts: `ai/prompts/<kind>.md`, placeholders listed in each file's first comment.
+  a test checks). Prompts: `ai/prompts/<kind>.md`, placeholders listed in each file's first comment; `{{SAMPLE_PLAN}}` = the fixed `ai/prompts/sample-plan.json` (never the user's own `projects/ev`).
 - UI: `ai-ui.js` (settings pane, "Yapay zekâ işleri" dock, start screen "Kat planı fotoğrafından", request "Yapay zekâ ile çiz",
   `#noteFix`), pure logic in `ai-ui-logic.js`; hidden finished jobs per browser in `ev-ai-hidden`.
 - Scale step (optional) of "Kat planı fotoğrafından": each thumbnail's Ölç (or "Görselde ölç") opens `#calib` (built by `ai-ui.js` inside
@@ -254,7 +268,9 @@ New furniture is drawn as a GLB, not as a new builder in `catalog.js`.
 1. Source `models/src/<id>.mjs` exports `meta` (`name, cat, w, d, h` in metres, `color, wall, req`, `light` for lamps: see Render) and
    `build(g, { w, d, h, color })` using the primitive kit from `catalog.js` (`B`, `SOFT`, `Cy`, …) or any THREE mesh.
    Origin = floor centre, front faces +z, y up; the model fills exactly w × d × h. Materials only, no textures.
-2. `node models/export.mjs <id>` writes `models/<id>.glb` and its entry in `models/models.json`
+2. `node models/export.mjs <id>` builds the source in the node permission sandbox (Node 22+), checks `meta` against the
+   whitelist in `models/meta.mjs` (keys `name` ≤ 60 chars without `<>`, `cat` one of Salon/Hol/Yatak odası/Mutfak/Banyo,
+   `w/d/h` 0.01-6 m, `color` `#rrggbb`, `wall`, `req`, `light`, `link`, `price`, `brand`) and writes `models/<id>.glb` and its entry in `models/models.json`
    (warns if the built size is more than 2 cm off `meta`).
 3. The app fetches `models/models.json` at start (`loadModels`) and adds each entry to `CATALOG`: catalog card with
    a rendered thumbnail, placeable like any item. Resizing stretches the GLB; the item colour picker does not recolour

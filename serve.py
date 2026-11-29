@@ -220,6 +220,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         super().do_GET()
 
     def put_plan(self, pid):
+        if ai_jobs.sandbox.reserved(pid):  # con, nul, com1…: a Windows device, never a folder
+            return self.send_error(400, 'reserved id')
         size = int(self.headers.get('Content-Length') or 0)
         if size <= 0 or size > PLAN_MAX:
             return self.send_error(413, 'bad size')
