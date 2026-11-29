@@ -3,10 +3,21 @@
 #
 # The boundary for a model source is the node permission sandbox (sandbox_args): it reads only the three.js package,
 # catalog.js, usermodels.js, export.mjs / meta.mjs and the one source file, writes only one temporary folder, and may not
-# start processes or workers, load addons or use WASI. Node 20/22 have no network permission: a source could still open
-# a socket, but it holds no secret (empty environment, nothing readable but code) and the local API needs its token.
-# The regex scan in jobs.py (model_errors) only rejects obvious mistakes early; it is NOT a boundary.
-import json, os, re, shutil, subprocess, sys, tempfile, threading, unicodedata
+# start processes or workers, load addons or use WASI. The permission model does not cover signals, priorities, host
+# information or the network, so the child's trusted code (models/export.mjs lockdown(), run before the source is
+# imported) blocks every Node builtin but a short harmless list (no net/http/dns/os/child_process/vm/module/…, via a
+# module.registerHooks resolve hook and a wrapped process.getBuiltinModule), replaces process.kill and the other
+# process-wide calls with throwing ones, removes fetch / WebSocket, and refuses pipe or socket stdio (so stdout here is
+# a file). This parent adds the limits node has none for: a timeout (180 s), the output folder's size (BUILD_MAX, checked
+# while it runs, plus RLIMIT_FSIZE per file on POSIX) and a minimal environment. Not covered: CPU and memory use within
+# those limits (--max-old-space-size=1024). The regex scan in jobs.py (model_errors) only rejects obvious mistakes
+# early; it is NOT a boundary.
+import json, os, re, shutil, signal, subprocess, sys, tempfile, threading, time, unicodedata
+
+try:
+    import resource
+except ImportError:  # Windows: only the periodic size check
+    resource = None
 
 RESERVED = re.compile(r'^(con|prn|aux|nul|com[1-9]|lpt[1-9])$')  # Windows device names: never a folder or file name
 CATS = ('Salon', 'Hol', 'Yatak odası', 'Mutfak', 'Banyo')
@@ -14,6 +25,7 @@ SIZE = (0.01, 6.0)
 META_KEYS = ('name', 'cat', 'w', 'd', 'h', 'color', 'wall', 'req', 'light', 'link', 'price', 'brand')
 TR = str.maketrans({'ç': 'c', 'ğ': 'g', 'ı': 'i', 'İ': 'i', 'ö': 'o', 'ş': 's', 'ü': 'u', 'Ç': 'c', 'Ğ': 'g', 'Ö': 'o', 'Ş': 's', 'Ü': 'u'})
 GLB_MAX = 30 * 1024 * 1024
+BUILD_MAX = 64 * 1024 * 1024  # the build folder (source, log, output) may not grow past this (= export.mjs OUT_MAX)
 
 # Environment variables a child may see. Everything else (API keys, tokens, NODE_OPTIONS, …) is dropped.
 BASE_ENV = ('PATH', 'PATHEXT', 'SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'COMSPEC', 'TEMP', 'TMP', 'TMPDIR', 'LANG', 'LC_ALL', 'LC_CTYPE')
@@ -140,7 +152,25 @@ def sandbox_args(flag, root, src, out):
             os.path.join(m, 'export.mjs'), '--sandbox', src, out]
 
 
-def build_model(root, src_text, work, started=None, timeout=180):
+def dir_size(d, stop=None):
+    """Bytes in the files under d (links not followed); stops counting once past `stop`."""
+    n = 0
+    for top, dirs, files in os.walk(d):
+        for f in files:
+            try:
+                n += os.lstat(os.path.join(top, f)).st_size
+            except OSError:
+                pass
+            if stop is not None and n > stop:
+                return n
+    return n
+
+
+def _limit_file_size():  # POSIX child, before exec: no single file (output or log) past BUILD_MAX (SIGXFSZ kills it)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (BUILD_MAX, BUILD_MAX))
+
+
+def build_model(root, src_text, work, started=None, timeout=180, limit=BUILD_MAX):
     """Builds a model source in the sandbox inside the folder `work` (created, then filled with src.mjs and out/).
     Returns (meta, glb bytes, size [w, d, h], output text, errors). Never writes outside `work`."""
     node = shutil.which('node')
@@ -159,23 +189,40 @@ def build_model(root, src_text, work, started=None, timeout=180):
         f.write(src_text)
     log = os.path.join(work, 'build.log')
     with open(log, 'w+b') as lf:
+        # stdout is a file, never a pipe: the sandboxed child refuses pipe / socket stdio (export.mjs lockdown)
         p = subprocess.Popen([node, *sandbox_args(flag, root, src, out)], cwd=out, env=env(), stdin=subprocess.DEVNULL,
-                             stdout=lf, stderr=subprocess.STDOUT, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+                             stdout=lf, stderr=subprocess.STDOUT, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+                             preexec_fn=_limit_file_size if resource and os.name != 'nt' else None)
         if started:
             started(p)
-        try:
-            rc = p.wait(timeout)
-        except subprocess.TimeoutExpired:
-            p.kill()
-            p.wait()
-            rc = None
+        rc, too_big, end = None, False, time.monotonic() + timeout
+        while True:  # the size check runs while it builds: a source could otherwise fill the disk before the timeout
+            try:
+                rc = p.wait(0.2)
+                break
+            except subprocess.TimeoutExpired:
+                pass
+            if dir_size(work, limit) > limit:
+                too_big = True
+            if too_big or time.monotonic() > end:
+                p.kill()
+                p.wait()
+                rc = None
+                break
+        # node ignores SIGXFSZ: a write past RLIMIT_FSIZE fails with EFBIG, and the file stays at the limit
+        too_big = too_big or rc == -getattr(signal, 'SIGXFSZ', -1000) or dir_size(work, limit) >= limit
         lf.seek(0, 2)
         n = lf.tell()
         lf.seek(max(0, n - 4000))
         text = lf.read().decode('utf-8', 'replace').strip()
+    if too_big:
+        shutil.rmtree(out, ignore_errors=True)
+        return None, None, None, text[-1500:], [f'the model build wrote more than {limit // (1024 * 1024)} MB; stopped']
     if rc is None:
+        shutil.rmtree(out, ignore_errors=True)
         return None, None, None, text, [f'the model build did not finish within {timeout} s']
     if rc:
+        shutil.rmtree(out, ignore_errors=True)
         return None, None, None, text, [('export failed: ' + text[-1500:]) if text else 'export failed']
     try:
         with open(os.path.join(out, 'entry.json'), encoding='utf-8') as f:
@@ -184,6 +231,8 @@ def build_model(root, src_text, work, started=None, timeout=180):
             glb = f.read(GLB_MAX + 1)
     except (OSError, ValueError):
         return None, None, None, text, ['the build wrote no model.glb / entry.json']
+    finally:
+        shutil.rmtree(out, ignore_errors=True)  # read into memory; the job folder keeps only src.mjs and build.log
     meta = entry.get('meta') if isinstance(entry, dict) else None
     size = entry.get('size') if isinstance(entry, dict) else None
     errs = meta_rule_errors(meta)

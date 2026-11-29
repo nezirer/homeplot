@@ -2,13 +2,13 @@
 // whitelist (models/meta.mjs vs ai/sandbox.py) and slug() (projects.js vs ai/sandbox.py) on shared fixtures.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { metaErrors } from '../models/meta.mjs';
-import { permissionFlag } from '../models/export.mjs';
+import { permissionFlag, sandboxArgs } from '../models/export.mjs';
 import { slug } from '../projects.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -64,6 +64,69 @@ test('sandbox: a source cannot read files outside its allow-list (the user confi
   const r = py(['build', src, path.join(TMP, 'w-reader')]);
   assert.match(r.errors.join(' '), /ERR_ACCESS_DENIED|restricted/);
   assert.ok(!JSON.stringify(r).includes('sk-secret'));
+});
+
+// A process the test owns, to check that a source cannot signal other processes.
+async function withDummy(fn) {
+  const d = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });
+  await new Promise((r) => d.once('spawn', r));
+  try {
+    const r = await fn(d.pid);
+    await new Promise((ok) => setTimeout(ok, 300)); // a SIGKILL would show up as signalCode by now
+    assert.equal(d.signalCode, null, 'the dummy process was killed');
+    assert.equal(d.exitCode, null, 'the dummy process exited');
+    return r;
+  } finally { d.kill(); }
+}
+const fixture = (name, subs) => {
+  let t = fs.readFileSync(path.join(FIX, `${name}.mjs`), 'utf8');
+  for (const [k, v] of Object.entries(subs)) t = t.replaceAll(k, v);
+  const f = path.join(TMP, `${name}-${Object.values(subs).join('-')}.mjs`);
+  fs.writeFileSync(f, t);
+  return f;
+};
+
+test('sandbox: process.kill of the parent (the server) and of another process fails; the parent survives',
+  { skip: !sandboxed && 'node without --permission' }, async () => {
+    const r = await withDummy((pid) => py(['build', fixture('kill-parent', { __PID__: String(pid) }), path.join(TMP, 'w-kill')])); // py() asserts the helper exited 0
+    assert.match(r.output, /dummy: ERR_ACCESS_DENIED/);
+    assert.match(r.errors.join(' '), /ERR_ACCESS_DENIED: process\.kill/);
+  });
+
+test('sandbox: signals, priorities, host info, network and the module loader are all closed (probe of every known route)',
+  { skip: !sandboxed && 'node without --permission' }, async () => {
+    const r = await withDummy((pid) => py(['build', fixture('escape-probe', { __PID__: String(pid) }), path.join(TMP, 'w-probe')]));
+    const line = r.output.split('\n').find((l) => l.startsWith('probe: '));
+    assert.ok(line, r.output);
+    const probe = JSON.parse(line.slice(7));
+    assert.deepEqual(probe.open, [], 'got through: ' + probe.open.join(', '));
+    assert.ok(probe.n >= 80, `only ${probe.n} routes tried`);
+    assert.ok(r.glb > 0, 'a model that only probes still builds: the lockdown does not break a normal build');
+  });
+
+test('sandbox: a static import of node:net fails before the source runs', { skip: !sandboxed && 'node without --permission' }, () => {
+  const r = py(['build', path.join(FIX, 'net-import.mjs'), path.join(TMP, 'w-net')]);
+  assert.match(r.errors.join(' '), /ERR_ACCESS_DENIED: the module node:net/);
+});
+
+test('sandbox: the build refuses pipe stdio (a pipe handle could open another connection)', { skip: !sandboxed && 'node without --permission' }, () => {
+  const out = path.join(TMP, 'w-pipe');
+  fs.mkdirSync(out, { recursive: true });
+  const r = spawnSync(process.execPath, sandboxArgs(permissionFlag(), path.join(FIX, 'good.mjs'), out), { cwd: out, encoding: 'utf8' });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /not pipes/);
+  assert.ok(!fs.existsSync(path.join(out, 'model.glb')));
+});
+
+test('sandbox: a source that fills its output folder is stopped at 64 MB and its output removed', { skip: !sandboxed && 'node without --permission' }, () => {
+  for (const mode of ['many', 'one']) {
+    const work = path.join(TMP, `w-fill-${mode}`);
+    const t = Date.now();
+    const r = py(['build', fixture('fill-disk', { __MODE__: mode }), work]);
+    assert.match(r.errors.join(' '), /more than 64 MB/, `${mode}: ${JSON.stringify(r.errors)}`);
+    assert.ok(Date.now() - t < 60000, 'stopped long before the timeout');
+    assert.ok(!fs.existsSync(path.join(work, 'out')), 'the output folder is removed');
+  }
 });
 
 test('meta whitelist: models/meta.mjs and ai/sandbox.py agree on every fixture', () => {

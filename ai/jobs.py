@@ -6,6 +6,7 @@
 import base64, binascii, hashlib, json, math, os, queue, re, secrets, shutil, string, struct, subprocess, tempfile, threading, time
 
 from . import claude_code, config, providers, sandbox
+from .files import project_lock, write_atomic  # the same per-project lock serve.py takes for a plan PUT
 
 KEEP = 50
 JOB_ID = re.compile(r'^[a-z0-9-]{6,40}$')
@@ -50,13 +51,6 @@ def file_hash(p):
             return hashlib.sha256(f.read()).hexdigest()
     except OSError:
         return None
-
-
-def write_atomic(p, text):
-    tmp = os.path.join(os.path.dirname(p), '.' + os.path.basename(p) + '.tmp')
-    with open(tmp, 'w', encoding='utf-8') as f:
-        f.write(text)
-    os.replace(tmp, p)
 
 
 def decode_image(s):
@@ -285,7 +279,8 @@ class Manager:
 
     def load(self):
         """Jobs from an earlier run, listed again; one that was queued or running then is marked failed, and what it
-        had started to install (its `pending` record: a new project, a model) is removed again."""
+        had started to install (its `pending` record: a new project, a model) is removed again, and so is any model
+        build folder (jobs/<id>/build) left behind."""
         if not os.path.isdir(self.dir):
             return
         for e in os.scandir(self.dir):
@@ -298,6 +293,8 @@ class Manager:
                 continue
             if not isinstance(j, dict) or j.get('id') != e.name:
                 continue
+            # a model build's folder (source copy, log, output) of a job that no longer runs: never needed again
+            shutil.rmtree(os.path.join(e.path, 'build'), ignore_errors=True)
             changed = False
             if j.get('state') in ('queued', 'running'):
                 j.update(state='failed', error='the server stopped before the job finished', finished=j.get('finished') or now_ms())
@@ -451,13 +448,14 @@ class Manager:
             d = os.path.join(self.dir, jid)
             plan_path = os.path.join(self.root, 'projects', j['project'], 'plan.json')
             try:
-                with open(os.path.join(d, 'plan-before.json'), encoding='utf-8') as f:
+                with open(os.path.join(d, 'plan-before.json'), encoding='utf-8-sig') as f:
                     before = f.read()
-            except OSError:
+            except (OSError, UnicodeDecodeError):
                 return 404, 'the old plan is gone'
-            if not j['result'].get('afterHash') or file_hash(plan_path) != j['result']['afterHash']:
-                return 409, 'the plan changed after the job (an edit in the app?); not undone'
-            write_atomic(plan_path, before)
+            with project_lock(j['project']):  # check and write as one step: no plan PUT can land in between
+                if not j['result'].get('afterHash') or file_hash(plan_path) != j['result']['afterHash']:
+                    return 409, 'the plan changed after the job (an edit in the app?); not undone'
+                write_atomic(plan_path, before)
             j['undone'] = now_ms()
             j['log'].append(time.strftime('%H:%M:%S ') + 'undone: the old plan is back')
             self.save_record(j)
@@ -1050,9 +1048,10 @@ class Manager:
         if not notes.strip():
             raise RuntimeError('this project has no notes (notlar.md is empty or missing)')
         plan_path = os.path.join(self.root, 'projects', project, 'plan.json')
-        with open(plan_path, encoding='utf-8') as f:
-            before = f.read()
-        start_hash = hashlib.sha256(before.encode('utf-8')).hexdigest()
+        with open(plan_path, 'rb') as f:
+            raw = f.read()
+        start_hash = hashlib.sha256(raw).hexdigest()  # of the bytes on disk (a BOM included), as file_hash() reads them
+        before = raw.decode('utf-8-sig')  # -sig: Notepad's BOM, like serve.py
         with open(os.path.join(d, 'plan-before.json'), 'w', encoding='utf-8') as f:
             f.write(before)
         try:
@@ -1099,16 +1098,19 @@ class Manager:
             if new:
                 raise RuntimeError('the edited plan adds plan errors, nothing was changed: ' + '; '.join(new[:10]))
             self.check_cancel(priv)
-            if file_hash(plan_path) != start_hash:
-                raise RuntimeError(f'projects/{project}/plan.json changed while the job ran (an edit in the app?); nothing was '
-                                   f'changed. The edited plan is in jobs/{jid}/plan-after.json')
             written = self.dump_plan(plan)
-            write_atomic(plan_path, written)
-            res.update(plan=True, backup=f'jobs/{jid}/plan-before.json', afterHash=file_hash(plan_path))
+            with project_lock(project):  # check and write as one step: no plan PUT can land in between
+                if file_hash(plan_path) != start_hash:
+                    raise RuntimeError(f'projects/{project}/plan.json changed while the job ran (an edit in the app?); nothing was '
+                                       f'changed. The edited plan is in jobs/{jid}/plan-after.json')
+                write_atomic(plan_path, written)
+                after_hash = file_hash(plan_path)
+            res.update(plan=True, backup=f'jobs/{jid}/plan-before.json', afterHash=after_hash)
             self.log(jid, f'plan.json changed and passed validation; the old plan is kept in jobs/{jid}/plan-before.json')
         if not self.finish(jid, state='done', result=res) and res.get('plan'):  # cancelled meanwhile: put the old plan back
-            if file_hash(plan_path) == hashlib.sha256(written.encode('utf-8')).hexdigest():
-                write_atomic(plan_path, before)
+            with project_lock(project):
+                if file_hash(plan_path) == res['afterHash']:
+                    write_atomic(plan_path, before)
             raise Cancelled()
 
 

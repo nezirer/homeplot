@@ -2,7 +2,7 @@
 # (env HOMEPLOT_CONFIG overrides the path, env HOMEPLOT_HOME the folder), written atomically, user-only permissions
 # where the OS allows. The key never leaves this module except into a provider request: public() reports only whether
 # one is set. A change of provider or base URL drops the stored key (it must never go to a host it was not entered for).
-import json, os, threading
+import ipaddress, json, os, threading
 from urllib.parse import urlparse
 
 PROVIDERS = ('anthropic', 'openai')
@@ -93,12 +93,18 @@ def api_key(c):
     return os.environ.get('HOMEPLOT_API_KEY') or os.environ.get(ENV_KEYS[provider(c)]) or ''
 
 
-LOOPBACK = ('localhost', '127.0.0.1', '::1')
-
-
 def is_loopback(url):
-    host = (urlparse(url or '').hostname or '').lower()
-    return host in LOOPBACK or host.startswith('127.')
+    """True for http(s)://localhost or a loopback IP literal (127.0.0.0/8, ::1). A name like 127.evil.example is not."""
+    try:
+        host = (urlparse(url or '').hostname or '').lower().rstrip('.')
+    except ValueError:
+        return False
+    if host == 'localhost':
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def is_local(c):

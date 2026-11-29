@@ -23,6 +23,7 @@ import base64, errno, hashlib, hmac, http.server, json, os, re, secrets, shutil,
 import urllib.parse, urllib.request, webbrowser
 
 from ai import config as ai_config, jobs as ai_jobs
+from ai.files import lock_for, write_atomic  # shared with ai/jobs.py: one lock per project for every plan write
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 NOTES = os.path.join(ROOT, 'notlar')
@@ -62,12 +63,6 @@ CSP = ("default-src 'self'; script-src 'self' https://cdn.jsdelivr.net{hashes}; 
        "form-action 'self'; frame-ancestors 'none'")
 INLINE_SCRIPT = re.compile(rb'<script\b(?![^>]*\bsrc\s*=)[^>]*>(.*?)</script>', re.S | re.I)
 _csp_cache = {}
-_locks, _locks_lock = {}, threading.Lock()
-try:
-    _UMASK = os.umask(0o022)
-    os.umask(_UMASK)
-except OSError:
-    _UMASK = 0o022
 
 
 def csp(html_path=None):
@@ -125,36 +120,6 @@ def load_token():
             return t
         time.sleep(0.05)  # the other server is still writing it
     sys.exit(f'{p}: cannot read the access token')
-
-
-def lock_for(key):
-    with _locks_lock:
-        return _locks.setdefault(key, threading.Lock())
-
-
-def write_atomic(final, data):
-    """Writes data (bytes) to final via a unique temp file in the same folder, so parallel writers never share a temp
-    file and a reader never sees half a file. Windows: os.replace fails while the target is open elsewhere, so retry."""
-    folder, name = os.path.split(final)
-    fd, tmp = tempfile.mkstemp(prefix='.' + name + '.', suffix='.tmp', dir=folder)
-    try:
-        with os.fdopen(fd, 'wb') as f:
-            f.write(data)
-        try:
-            os.chmod(tmp, 0o666 & ~_UMASK)  # mkstemp makes it 0600; keep the usual mode
-        except OSError:
-            pass
-        for i in range(20):
-            try:
-                os.replace(tmp, final)
-                return
-            except PermissionError:
-                if i == 19:
-                    raise
-                time.sleep(0.05)
-    finally:
-        if os.path.exists(tmp):
-            os.remove(tmp)
 
 
 def static_ok(path):

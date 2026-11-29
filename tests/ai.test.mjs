@@ -82,9 +82,13 @@ test('GET /api/ai reports runners; config round trip never returns the key', asy
   assert.equal(s.config.keySet, false); assert.equal(s.config.baseUrl, ''); assert.equal(s.keyCleared, true);
   s = await (await json('PUT', '/api/ai/config', { apiKey: KEY })).json();
   assert.equal(s.config.keySet, true);
-  for (const bad of [{ provider: 'x' }, { baseUrl: 'ftp://a' }, { baseUrl: 'javascript:alert(1)' }, { baseUrl: 'http://example.test/v1' }, { model: 'm'.repeat(201) }, { runner: 'cloud' }, { other: 1 }, [1]])
+  for (const bad of [{ provider: 'x' }, { baseUrl: 'ftp://a' }, { baseUrl: 'javascript:alert(1)' }, { baseUrl: 'http://example.test/v1' }, { baseUrl: 'http://127.evil.example/v1' }, { baseUrl: 'http://127.0.0.1.evil.example/v1' }, { baseUrl: 'http://localhost.evil.example/v1' }, { model: 'm'.repeat(201) }, { runner: 'cloud' }, { other: 1 }, [1]])
     assert.equal((await json('PUT', '/api/ai/config', bad)).status, 400, JSON.stringify(bad));
   assert.equal((await json('PUT', '/api/ai/config', '{nope')).status, 400);
+  // http only for a loopback address: localhost, 127.0.0.0/8, [::1] (checked with ipaddress, not by prefix)
+  for (const ok of ['http://localhost:11434/v1', 'http://127.0.0.1:1234/v1', 'http://127.1.2.3/v1', 'http://[::1]:8080/v1'])
+    assert.equal((await json('PUT', '/api/ai/config', { provider: 'openai', baseUrl: ok, apiKey: KEY })).status, 200, ok);
+  await json('PUT', '/api/ai/config', { provider: 'anthropic', baseUrl: '' });
   // apiKey "" removes it
   s = await (await json('PUT', '/api/ai/config', { apiKey: '' })).json();
   assert.equal(s.config.keySet, false);
@@ -468,16 +472,19 @@ test('model-from-request (claude-code): the source Claude writes is built in the
     assert.deepEqual(repoSnapshot(), snap);
   });
 
-test('restart: a job that stopped while installing has its half-made project removed; job ids and folders are private', async () => {
+test('restart: a job that stopped while installing has its half-made project and build folder removed; job ids and folders are private', async () => {
   const jobs = path.join(TMP, 'jobs-restart'), id = '20260101-000000-zzrest', pid = `zz-test-ai-rest-${process.pid}`;
   fs.mkdirSync(path.join(jobs, id), { recursive: true });
   fs.mkdirSync(path.join(ROOT, 'projects', pid), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'projects', pid, 'plan.json'), '{}');
   fs.writeFileSync(path.join(jobs, id, 'job.json'), JSON.stringify({ id, kind: 'plan-from-image', project: null, runner: 'api', state: 'running', created: 1, log: [], pending: { project: pid } }));
+  fs.mkdirSync(path.join(jobs, id, 'build', 'out'), { recursive: true }); // a model build the stop interrupted
+  fs.writeFileSync(path.join(jobs, id, 'build', 'out', 'model.glb'), 'x'.repeat(1000));
   try {
     const s = await start(path.join(TMP, 'no-such-claude'), jobs);
     const j = await (await fetch(`${s.base}/api/jobs/${id}`)).json();
     assert.equal(j.state, 'failed');
+    assert.ok(!fs.existsSync(path.join(jobs, id, 'build')), 'the build folder is removed on restart');
     assert.equal(j.pending, undefined);
     assert.ok(!fs.existsSync(path.join(ROOT, 'projects', pid)));
     const r = await fetch(s.base + '/api/jobs', { method: 'POST', body: JSON.stringify({ kind: 'plan-from-image', input: { name: 'zz ai priv', images: [PNG], hint: 'fake:bad-plan' } }) });

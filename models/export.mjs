@@ -3,16 +3,27 @@
 // only into one temporary output folder, and start no process or worker. This file's own process (trusted) then checks
 // the output and writes models/<id>.glb and the models/models.json entry.
 //
+// The permission model does not cover signals, process priorities, host information or the network. So before the
+// source is imported, the child's trusted code (lockdown() below) also: blocks every Node builtin but a short list of
+// harmless ones (BUILTINS_OK: no net, http(s), http2, tls, dgram, dns, os, child_process, worker_threads, cluster,
+// inspector, vm, v8, module, repl, …) in a module.registerHooks resolve hook (import, import(), data: modules,
+// require, import.meta.resolve all go through it) and in a wrapped process.getBuiltinModule; replaces process.kill /
+// _kill / _debugProcess / setuid … / dlopen / binding / _linkedBinding / abort / chdir / report / execve with
+// throwing functions (non-writable, non-configurable); removes fetch, WebSocket, EventSource, XMLHttpRequest and
+// navigator; and refuses to run when stdin/stdout/stderr is a pipe or socket (its handle could open another one), so
+// both parents hand it files. Not covered: CPU and memory use (the parent's timeout and --max-old-space-size), disk
+// use of the output folder (the parent's size check), process.exit, and reading the few allowed files.
+//
 //   node models/export.mjs <id>                        models/src/<id>.mjs -> models/<id>.glb + models.json entry
 //   node models/export.mjs --sandbox <src.mjs> <out>   internal: the sandboxed build (out/model.glb, out/entry.json).
 //                                                      Only under the permission flags of sandboxArgs(); ai/jobs.py
 //                                                      starts it the same way and installs the result itself.
-import { writeFileSync, readFileSync, existsSync, mkdtempSync, rmSync, renameSync, realpathSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
+import { writeFileSync, readFileSync, existsSync, mkdtempSync, mkdirSync, rmSync, renameSync, realpathSync, readdirSync, lstatSync } from 'node:fs';
+import { closeSync, openSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { metaErrors } from './meta.mjs';
+import * as nodeModule from 'node:module'; // the sandboxed child needs registerHooks before any source runs (lockdown)
 
 const here = path.dirname(fileURLToPath(import.meta.url)); // already the real path (node resolves the main module)
 const root = path.dirname(here);
@@ -31,24 +42,55 @@ export function sandboxArgs(flag, src, out) {
     path.join(here, 'export.mjs'), '--sandbox', src, out];
 }
 
+const OUT_MAX = 64 << 20; // same as ai/sandbox.py BUILD_MAX
+
+// Node builtins a model source may still import (everything else is blocked: see the header comment). fs is here
+// because the permission model limits it to the allowed files and the output folder.
+export const BUILTINS_OK = new Set(['assert', 'assert/strict', 'buffer', 'crypto', 'events', 'fs', 'fs/promises', 'path', 'path/posix',
+  'path/win32', 'process', 'querystring', 'stream', 'stream/promises', 'stream/web', 'string_decoder', 'timers', 'timers/promises',
+  'url', 'util', 'util/types', 'zlib']);
+
 if (process.argv[2] === '--sandbox') await sandboxBuild(process.argv[3], process.argv[4]);
-else if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) exportId(process.argv[2]);
+else if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await exportId(process.argv[2]);
 
 function fail(msg) { console.error('error: ' + msg); process.exit(1); }
 
-function exportId(id) {
+async function exportId(id) {
   if (!/^[a-z0-9-]{2,40}$/.test(id || '')) { console.error('usage: node models/export.mjs <id>  (a-z, 0-9, -)'); process.exit(1); }
   const flag = permissionFlag();
   if (!flag) fail(`node ${process.version} has no permission model (--permission), and models are only built inside it. Install Node.js 22 or newer.`);
   const src = path.join(here, 'src', `${id}.mjs`);
   if (!existsSync(src)) fail(`models/src/${id}.mjs not found`);
-  const out = realpathSync(mkdtempSync(path.join(tmpdir(), 'homeplot-export-'))); // real path: the permission model compares paths literally
+  // loaded here, not at the top: the sandboxed child (same file) never loads them
+  const { spawn } = await import('node:child_process');
+  const { tmpdir } = await import('node:os');
+  const tmp = realpathSync(mkdtempSync(path.join(tmpdir(), 'homeplot-export-'))); // real path: the permission model compares paths literally
+  const out = path.join(tmp, 'out'), logs = path.join(tmp, 'log');
+  process.on('exit', () => rmSync(tmp, { recursive: true, force: true })); // fail() exits without running `finally`
   try {
+    mkdirSync(out); mkdirSync(logs);
     const env = { PATH: process.env.PATH || '' };
     for (const k of ['SYSTEMROOT', 'SystemRoot', 'TEMP', 'TMP', 'LANG']) if (process.env[k]) env[k] = process.env[k];
-    const r = spawnSync(process.execPath, sandboxArgs(flag, src, out), { cwd: out, env, encoding: 'utf8', timeout: 180000, maxBuffer: 4 << 20 });
+    // stdout / stderr are files outside `out` (the child refuses pipes); the child writes them through its fds only
+    const fo = openSync(path.join(logs, 'stdout'), 'w'), fe = openSync(path.join(logs, 'stderr'), 'w');
+    let r;
+    try {
+      // like ai/sandbox.py build_model: stopped after 180 s, or as soon as its folders pass OUT_MAX (a full disk)
+      const child = spawn(process.execPath, sandboxArgs(flag, src, out), { cwd: out, env, stdio: ['ignore', fo, fe] });
+      r = await new Promise((resolve) => {
+        let why = null;
+        const stop = (w) => { why ??= w; child.kill('SIGKILL'); };
+        const timer = setTimeout(() => stop('timed out after 180 s'), 180000);
+        const poll = setInterval(() => { if (dirSize(tmp) > OUT_MAX) stop(`wrote more than ${OUT_MAX >> 20} MB`); }, 200);
+        child.on('error', (e) => { why ??= e.message; });
+        child.on('close', (status) => { clearTimeout(timer); clearInterval(poll); resolve({ status: why ? null : status, error: why && { message: why } }); });
+      });
+    } finally { closeSync(fo); closeSync(fe); }
+    const tail = (n) => { const b = readFileSync(path.join(logs, n)); return b.subarray(Math.max(0, b.length - (1 << 20))).toString('utf8'); };
+    r.stdout = tail('stdout'); r.stderr = tail('stderr');
     process.stderr.write(r.stderr || '');
     if (r.status !== 0) { process.stdout.write(r.stdout || ''); fail('the build failed' + (r.error ? ` (${r.error.message})` : '')); }
+    if (dirSize(out) > OUT_MAX) fail(`the build wrote more than ${OUT_MAX >> 20} MB`);
     const entry = JSON.parse(readFileSync(path.join(out, 'entry.json'), 'utf8'));
     const errs = metaErrors(entry?.meta);
     const glb = readFileSync(path.join(out, 'model.glb'));
@@ -62,8 +104,14 @@ function exportId(id) {
     renameSync(manifestPath + '.tmp', manifestPath);
     process.stdout.write((r.stdout || '').replace(/^models\/model\.glb/m, `models/${id}.glb`));
   } finally {
-    rmSync(out, { recursive: true, force: true });
+    rmSync(tmp, { recursive: true, force: true });
   }
+}
+
+function dirSize(d) {
+  let n = 0;
+  for (const e of readdirSync(d, { withFileTypes: true })) n += e.isDirectory() ? dirSize(path.join(d, e.name)) : lstatSync(path.join(d, e.name)).size;
+  return n;
 }
 
 export function validGlb(b) {
@@ -77,6 +125,7 @@ async function sandboxBuild(src, out) {
   if (!process.permission) fail('--sandbox only runs under the permission model');
   const { Group, Box3, Vector3 } = await import('three');
   const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
+  lockdown();
   // GLTFExporter reads Blobs with FileReader, which Node lacks.
   globalThis.FileReader ??= class {
     async #read(blob, dataUrl) {
@@ -104,4 +153,51 @@ async function sandboxBuild(src, out) {
   writeFileSync(path.join(out, 'model.glb'), Buffer.from(glb));
   writeFileSync(path.join(out, 'entry.json'), JSON.stringify({ meta, size: [size.x, size.z, size.y] }));
   console.log(`models/model.glb  ${(glb.byteLength / 1024).toFixed(0)} KB  size ${size.x.toFixed(2)} x ${size.z.toFixed(2)} x ${size.y.toFixed(2)} m (w x d x h)`);
+}
+
+function denied(what) {
+  return Object.assign(new Error(`ERR_ACCESS_DENIED: ${what} is not available inside the model sandbox`), { code: 'ERR_ACCESS_DENIED' });
+}
+
+// The trusted part of the sandboxed child, run once before the model source (and catalog.js) is imported. Fails
+// closed: without module.registerHooks (Node 22.15+ / 23.5+) nothing is built.
+function lockdown() {
+  const { registerHooks, isBuiltin } = nodeModule;
+  if (typeof registerHooks !== 'function' || typeof isBuiltin !== 'function')
+    fail(`node ${process.version} has no module.registerHooks, which the model sandbox needs: install Node.js 22.15 or newer`);
+  // stdio: a pipe or socket handle (Pipe / TCP wrap) could be used to make another connection; the parents give files
+  for (const s of [process.stdin, process.stdout, process.stderr]) {
+    const h = s?._handle?.constructor?.name;
+    if (h === 'Pipe' || h === 'TCP') fail('--sandbox needs stdin, stdout and stderr to be files or a terminal, not pipes');
+  }
+  const bare = (s) => (typeof s === 'string' && s.startsWith('node:') ? s.slice(5) : s);
+  const blocked = (s) => typeof s === 'string' && (s.startsWith('node:') || isBuiltin(s)) && !BUILTINS_OK.has(bare(s));
+  registerHooks({
+    resolve(specifier, context, next) {
+      if (blocked(specifier)) throw denied(`the module ${specifier}`);
+      const r = next(specifier, context);
+      if (r && blocked(r.url)) throw denied(`the module ${r.url}`);
+      return r;
+    },
+  });
+  const lock = (obj, key, value) => {
+    try { Object.defineProperty(obj, key, { value, writable: false, configurable: false, enumerable: false }); }
+    catch (e) { fail(`sandbox: cannot lock ${String(key)}: ${e.message}`); }
+  };
+  // globals first: replacing a lazily loaded global runs Node's own setup code, which may still touch process
+  for (const k of ['fetch', 'WebSocket', 'EventSource', 'XMLHttpRequest', 'navigator']) lock(globalThis, k, undefined);
+  lock(globalThis, Symbol.for('undici.globalDispatcher.1'), undefined);
+  const getBuiltin = process.getBuiltinModule;
+  lock(process, 'getBuiltinModule', Object.freeze(function getBuiltinModule(id) {
+    if (blocked(id)) throw denied(`the module ${id}`);
+    return typeof getBuiltin === 'function' ? getBuiltin.call(process, id) : undefined;
+  }));
+  for (const k of ['kill', '_kill', '_debugProcess', '_debugEnd', '_startProfilerIdleNotifier', '_stopProfilerIdleNotifier', 'setuid',
+    'setgid', 'seteuid', 'setegid', 'setgroups', 'initgroups', 'dlopen', 'binding', '_linkedBinding', 'abort', 'chdir', 'execve']) {
+    lock(process, k, Object.freeze(function () { throw denied(`process.${k}`); }));
+  }
+  // process.report (host name, network interfaces, user limits) and the CommonJS entry (a require)
+  try { Object.defineProperty(process, 'report', { get() { throw denied('process.report'); }, set() {}, configurable: false, enumerable: false }); }
+  catch { fail('sandbox: cannot lock process.report'); }
+  lock(process, 'mainModule', undefined);
 }

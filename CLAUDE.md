@@ -268,11 +268,18 @@ Design: `ARCHITECTURE.md` → AI runners; HTTP: `docs/API.md` → AI jobs.
   sandboxed build, meta whitelist, size within 2 cm; the server installs source + GLB + manifest entry only after that),
   `fix-notes` (Claude Code only; edits a copy of plan.json, applied only if it adds no plan error and the project's plan
   did not change meanwhile; old plan in `jobs/<id>/plan-before.json`; code changes are out of scope for the one-click job).
+  Its check-and-write and its undo hold the per-project lock that serve.py's plan PUT takes (`ai/files.py` `lock_for` /
+  `write_atomic`, shared; `tests/plan-lock.test.mjs`). Any new writer of `projects/<id>/` takes it too.
   What a job is installing is recorded as `pending` in `job.json`: a cancel or a restart removes it again.
 - **Model sources are code.** They only ever run in Node's permission sandbox (`models/export.mjs --sandbox`, flags in
   `sandboxArgs()` / `sandbox.sandbox_args()`, keep both lists equal): read three.js, catalog.js, usermodels.js and the
   source, write one temp folder, no child processes/workers/addons/WASI. Node without `--permission` = no export at all.
-  The `MODEL_DENY` regex is only a first filter. Node 20/22 have no network permission (see ARCHITECTURE.md).
+  The permission model does not cover signals, host info or the network, so `lockdown()` in export.mjs (trusted, before the
+  source is imported) blocks every builtin but `BUILTINS_OK` (resolve hook via `module.registerHooks`, Node 22.15+, else no
+  build; wrapped `process.getBuiltinModule`), replaces `process.kill` and the other process-wide calls with throwing ones,
+  removes `fetch`/`WebSocket`, and refuses pipe stdio (parents pass files). The parent kills a build whose folder passes
+  64 MB (+ `RLIMIT_FSIZE` on POSIX) or 180 s. Not covered: CPU/memory within those limits. A new escape route gets a line in
+  `tests/fixtures/models/escape-probe.mjs`. The `MODEL_DENY` regex is only a first filter (see ARCHITECTURE.md).
 - Every AI plan passes `valid_plan()` and `node tools/check-plan.mjs` (`checkPlan()`; floors list must match app.js `FLOORS`,
   a test checks). Prompts: `ai/prompts/<kind>.md`, placeholders listed in each file's first comment; `{{SAMPLE_PLAN}}` = the fixed `ai/prompts/sample-plan.json` (never the user's own `projects/ev`).
 - UI: `ai-ui.js` (settings pane, "Yapay zekâ işleri" dock, start screen "Kat planı fotoğrafından", request "Yapay zekâ ile çiz",
@@ -302,7 +309,7 @@ New furniture is drawn as a GLB, not as a new builder in `catalog.js`.
 1. Source `models/src/<id>.mjs` exports `meta` (`name, cat, w, d, h` in metres, `color, wall, req`, `light` for lamps: see Render) and
    `build(g, { w, d, h, color })` using the primitive kit from `catalog.js` (`B`, `SOFT`, `Cy`, …) or any THREE mesh.
    Origin = floor centre, front faces +z, y up; the model fills exactly w × d × h. Materials only, no textures.
-2. `node models/export.mjs <id>` builds the source in the node permission sandbox (Node 22+), checks `meta` against the
+2. `node models/export.mjs <id>` builds the source in the node permission sandbox (Node 22.15+), checks `meta` against the
    whitelist in `models/meta.mjs` (keys `name` ≤ 60 chars without `<>`, `cat` one of Salon/Hol/Yatak odası/Mutfak/Banyo,
    `w/d/h` 0.01-6 m, `color` `#rrggbb`, `wall`, `req`, `light`, `link`, `price`, `brand`) and writes `models/<id>.glb` and its entry in `models/models.json`
    (warns if the built size is more than 2 cm off `meta`).
