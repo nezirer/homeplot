@@ -1,0 +1,11 @@
+.DS_Store
+Thumbs.db
+.claude/*
+!.claude/workflows/
+node_modules/
+# your notes, requests and photos, mirrored by the app (personal data)
+notlar/
+projects/*/renders/
+# throwaway test projects of agents (ids start with zz-)
+projects/zz-*/
+__pycache__/

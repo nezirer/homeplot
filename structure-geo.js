@@ -1,0 +1,373 @@
+// Pure geometry for the Yapı tool: move a face wall with its joined walls, room corners and openings; move or drop
+// an opening. Plans are { faceWalls, openings, rooms } as in plan.json; every function returns a new plan.
+// Plan coords: metres, +y up. A face wall [x1,y1,x2,y2,t,h?] has its body on the LEFT of x1,y1 -> x2,y2.
+const TOL = 0.02; // points within 2 cm of a line count as on it
+const DEG = Math.PI / 180;
+export const clone = (plan) => JSON.parse(JSON.stringify(plan));
+
+export function frame([x1, y1, x2, y2, t]) {
+  const L = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1) / L, uy = (y2 - y1) / L;
+  return { x1, y1, L, t, ux, uy, nx: -uy, ny: ux };
+}
+// along = distance from the face line's start, off = distance to the left of the face line (body = 0..t)
+export function local(f, x, y) { return { along: (x - f.x1) * f.ux + (y - f.y1) * f.uy, off: (x - f.x1) * f.nx + (y - f.y1) * f.ny }; }
+
+// The wall an opening sits in: nearest centre line among walls with the same orientation (same test as the 3D build).
+export function hostWall(plan, op) {
+  const [, ox, oy, , , , rot] = op, alongX = Math.abs(Math.cos(rot * DEG)) > 0.5;
+  let best = -1, bd = Infinity;
+  plan.faceWalls.forEach((w, i) => {
+    const f = frame(w), { along, off } = local(f, ox, oy), d = Math.abs(off - f.t / 2);
+    if ((Math.abs(f.ux) > 0.5) !== alongX || d > f.t / 2 + 0.12 || along < -0.05 || along > f.L + 0.05) return;
+    if (d < bd) { bd = d; best = i; }
+  });
+  return best;
+}
+
+// Move face wall wi by d metres to its left (negative = right). Carried along: endpoints of other walls that touch its
+// body (corners and T joints), room corners inside its body, openings hosted by it.
+// coffer/drop ceiling rectangles [x1,y1,x2,y2] move the edge that lies in its body. Items: see itemsOnWall.
+// Walls parallel to it stay put; the Yapı tool moves collinear continuations together via moveWalls + collinearChain.
+export const moveWall = (plan, wi, d) => moveWalls(plan, [wi], d);
+
+// Move the walls wis (wis[0] gives the direction: d metres to its left) by the same offset, with everything moveWall
+// carries for any of them. A point in two bodies (the joint between two collinear walls) moves once.
+export function moveWalls(plan, wis, d) {
+  const p = clone(plan), f = frame(p.faceWalls[wis[0]]), fs = wis.map((i) => frame(p.faceWalls[i])), hosts = plan.openings.map((o) => hostWall(plan, o));
+  const dx = f.nx * d, dy = f.ny * d;
+  const inBody = (x, y) => fs.some((g) => { const { along, off } = local(g, x, y); return along > -TOL && along < g.L + TOL && off > -TOL && off < g.t + TOL; });
+  const shift = (a, i) => { a[i] += dx; a[i + 1] += dy; };
+  p.faceWalls.forEach((w, i) => {
+    if (wis.includes(i)) { shift(w, 0); shift(w, 2); return; }
+    const g = frame(w);
+    if (Math.abs(g.ux * f.uy - g.uy * f.ux) < 0.05) return; // parallel
+    const s0 = inBody(w[0], w[1]), s1 = inBody(w[2], w[3]);
+    if (s0) shift(w, 0);
+    if (s1) shift(w, 2);
+  });
+  for (const [, , pts] of p.rooms) for (let i = 0; i < pts.length; i += 2) if (inBody(pts[i], pts[i + 1])) shift(pts, i);
+  p.openings.forEach((o, i) => { if (wis.includes(hosts[i])) { o[1] += dx; o[2] += dy; } });
+  for (const r of p.rooms) for (const k of ['coffer', 'drop']) {
+    const a = r[3]?.[k]; if (!a) continue;
+    const [x1, y1, x2, y2] = a;
+    if (inBody(x1, y1) || inBody(x1, y2)) a[0] += dx;
+    if (inBody(x2, y1) || inBody(x2, y2)) a[2] += dx;
+    if (inBody(x1, y1) || inBody(x2, y1)) a[1] += dy;
+    if (inBody(x1, y2) || inBody(x2, y2)) a[3] += dy;
+  }
+  return p;
+}
+
+// Walls that continue wall wi on the same line (parallel, a face flush with one of its faces, bodies overlapping) and
+// touch it end to end, also through each other: one long wall drawn as segments. Returns [wi, ...others].
+export function collinearChain(plan, wi, tol = 0.03) {
+  const W = plan.faceWalls, f = frame(W[wi]), span = (w) => { const a = local(f, w[0], w[1]).along, b = local(f, w[2], w[3]).along; return [Math.min(a, b), Math.max(a, b)]; };
+  const cand = [];
+  W.forEach((w, j) => {
+    if (j === wi) return;
+    const g = frame(w);
+    if (Math.abs(g.ux * f.uy - g.uy * f.ux) > 0.01) return;
+    const o0 = local(f, w[0], w[1]).off, o1 = local(f, w[2], w[3]).off;
+    if (Math.abs(o0 - o1) > tol) return;
+    const far = g.ux * f.ux + g.uy * f.uy > 0 ? o0 + g.t : o0 - g.t, lo = Math.min(o0, far), hi = Math.max(o0, far);
+    const flush = [o0, far].some((o) => Math.abs(o) < tol || Math.abs(o - f.t) < tol);
+    if (flush && Math.min(hi, f.t) - Math.max(lo, 0) > 0.01) cand.push([j, span(w)]);
+  });
+  const out = [wi], spans = [span(W[wi])];
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const c of cand) {
+      if (out.includes(c[0])) continue;
+      const [a, b] = c[1];
+      if (spans.some(([s, e]) => a <= e + tol && b >= s - tol)) { out.push(c[0]); spans.push(c[1]); grew = true; }
+    }
+  }
+  return out;
+}
+
+// Items standing against either face of wall wi (footprint within 5 cm of the face, centre beside the wall): they follow
+// a moved wall. items: [{ uid, poly }] with poly = plan-coord footprint corners [[x,y],…] (measure-geo footprint).
+export function itemsOnWall(plan, wi, items, tol = 0.05) {
+  const f = frame(plan.faceWalls[wi]);
+  return items.filter(({ poly }) => {
+    const q = poly.map(([x, y]) => local(f, x, y)), offs = q.map((v) => v.off), mid = q.reduce((s, v) => s + v.along, 0) / q.length;
+    if (mid < 0 || mid > f.L) return false;
+    const lo = Math.min(...offs), hi = Math.max(...offs);
+    return (hi <= tol && hi >= -tol) || (lo >= f.t - tol && lo <= f.t + tol);
+  }).map((x) => x.uid);
+}
+
+// Copy of a defaultItems list with items idx moved by (dx, dz) in three coords (x, z = -planY); base positions stay untouched.
+export function shiftDefaults(list, idx, dx, dz) {
+  const r = (v) => Math.round(v * 1000) / 1000;
+  return list.map((d, i) => (idx.includes(i) ? { ...d, x: r(d.x + dx), z: r(d.z + dz) } : d));
+}
+
+// Drop wall wi and the openings it hosts.
+export function deleteWall(plan, wi) {
+  const p = clone(plan), hosts = plan.openings.map((o) => hostWall(plan, o));
+  p.openings = p.openings.filter((_, i) => hosts[i] !== wi);
+  p.faceWalls.splice(wi, 1);
+  return p;
+}
+
+// Wall paint is keyed "<wallIndex>:<face>": after wall `deleted` is spliced out, its keys go and later walls move down one.
+// (addWall appends, so it needs no renumbering.)
+export function renumberPaint(paint, deleted) {
+  const out = {};
+  for (const [k, v] of Object.entries(paint || {})) {
+    const [i, face] = k.split(':'), n = +i;
+    if (n === deleted) continue;
+    out[`${n > deleted ? n - 1 : n}:${face}`] = v;
+  }
+  return out;
+}
+
+// New wall drawn as its centre line a -> b (plan points), thickness t: stored as a face line (body on its left).
+export function addWall(plan, [ax, ay], [bx, by], t) {
+  const L = Math.hypot(bx - ax, by - ay);
+  if (L < 0.1) return null;
+  const rx = (by - ay) / L * t / 2, ry = -(bx - ax) / L * t / 2; // right of travel = half a thickness
+  const p = clone(plan);
+  p.faceWalls.push([ax + rx, ay + ry, bx + rx, by + ry, t].map((v) => Math.round(v * 1000) / 1000));
+  return p;
+}
+
+// Endpoint snap while drawing: onto the nearest existing wall's centre line (ends inside its body = a clean joint) when
+// within reach, else the raw point. centres = WALLS.
+export function snapToWall(centres, x, y, reach = 0.15) {
+  let best = null;
+  for (const w of centres) {
+    const f = frame(w), { along, off } = local(f, x, y);
+    if (along < -f.t / 2 || along > f.L + f.t / 2 || Math.abs(off) > f.t / 2 + reach) continue;
+    const a = Math.min(Math.max(along, 0), f.L);
+    if (!best || Math.abs(off) < best.n) best = { n: Math.abs(off), p: [f.x1 + f.ux * a, f.y1 + f.uy * a] };
+  }
+  return best ? best.p : [x, y];
+}
+
+// Change wall wi's thickness (the far face moves; the face line stays). Openings stay centred, far-face room corners follow.
+export function setThickness(plan, wi, t) {
+  const p = clone(plan), f = frame(p.faceWalls[wi]), dt = t - f.t, hosts = plan.openings.map((o) => hostWall(plan, o));
+  p.faceWalls[wi][4] = t;
+  for (const [, , pts] of p.rooms) for (let i = 0; i < pts.length; i += 2) {
+    const { along, off } = local(f, pts[i], pts[i + 1]);
+    if (along > -TOL && along < f.L + TOL && Math.abs(off - f.t) < TOL) { pts[i] += f.nx * dt; pts[i + 1] += f.ny * dt; }
+  }
+  p.openings.forEach((o, i) => { if (hosts[i] === wi) { o[1] += f.nx * dt / 2; o[2] += f.ny * dt / 2; } });
+  return p;
+}
+
+// Slide opening oi along its wall so its centre is under the plan point (x, y); it stays fully inside the wall.
+export function moveOpening(plan, oi, x, y) {
+  const p = clone(plan), o = p.openings[oi], wi = hostWall(plan, plan.openings[oi]);
+  if (wi < 0) return p;
+  const f = frame(p.faceWalls[wi]), half = o[4] / 2, cur = local(f, o[1], o[2]).along;
+  const to = Math.min(Math.max(local(f, x, y).along, half), f.L - half);
+  o[1] += f.ux * (to - cur); o[2] += f.uy * (to - cur);
+  return p;
+}
+
+// What is under the plan point: an opening (preferred) or a wall body. centres = WALLS (centre lines).
+export function pick(plan, centres, x, y) {
+  for (let i = plan.openings.length - 1; i >= 0; i--) {
+    const [, ox, oy, , w] = plan.openings[i];
+    const wi = hostWall(plan, plan.openings[i]);
+    if (wi < 0) continue;
+    const f = frame(plan.faceWalls[wi]), a = local(f, ox, oy).along, q = local(f, x, y);
+    if (Math.abs(q.along - a) < w / 2 && Math.abs(q.off - f.t / 2) < f.t / 2 + 0.1) return { opening: i };
+  }
+  let best = null;
+  centres.forEach(([x1, y1, x2, y2, t], i) => {
+    const f = frame([x1, y1, x2, y2, t]), { along, off } = local(f, x, y), n = Math.abs(off);
+    if (along > -0.02 && along < f.L + 0.02 && n < t / 2 + 0.05 && (!best || n < best.n)) best = { wall: i, n };
+  });
+  return best && { wall: best.wall };
+}
+
+// Keys of an index-keyed design map ("<i>:<face>" wall paint, "<i>" room floors) split at n: keys of index >= n name
+// walls/rooms that an undo just removed. Returns { keep, gone }.
+export function cutIndexed(map, n) {
+  const keep = {}, gone = {};
+  for (const [k, v] of Object.entries(map || {})) (parseInt(k, 10) >= n ? gone : keep)[k] = v;
+  return { keep, gone };
+}
+
+// ---------- rooms: split by a drawn wall, pick, names ----------
+const signedArea = (pts) => { let a = 0; for (let i = 0; i < pts.length; i += 2) { const j = (i + 2) % pts.length; a += pts[i] * pts[j + 1] - pts[j] * pts[i + 1]; } return a / 2; };
+export const polyArea = (pts) => Math.abs(signedArea(pts));
+export function inPoly(x, y, pts) {
+  let c = false;
+  for (let i = 0, j = pts.length - 2; i < pts.length; j = i, i += 2) {
+    const xi = pts[i], yi = pts[i + 1], xj = pts[j], yj = pts[j + 1];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+const segDist = (x, y, ax, ay, bx, by) => {
+  const vx = bx - ax, vy = by - ay, L2 = vx * vx + vy * vy, k = L2 ? Math.max(0, Math.min(1, ((x - ax) * vx + (y - ay) * vy) / L2)) : 0;
+  return Math.hypot(x - ax - vx * k, y - ay - vy * k);
+};
+
+// Split room polygon pts (flat [x,y,…]) along the drawn centre line a -> b when that line crosses the room from one
+// boundary to another: both ends within `reach` of the boundary (an end snapped onto a wall's centre line, the room
+// edge on its face), the stretch between those two boundary points fully inside (works for non-convex rooms).
+// Returns [larger, smaller] polygons in the original winding, or null.
+export function splitRoom(pts, [ax, ay], [bx, by], reach = 0.2) {
+  const L = Math.hypot(bx - ax, by - ay), n = pts.length / 2;
+  if (L < 0.1 || n < 3) return null;
+  const ux = (bx - ax) / L, uy = (by - ay) / L, V = (k) => [pts[2 * (k % n)], pts[2 * (k % n) + 1]];
+  const hits = [];
+  for (let k = 0; k < n; k++) {
+    const [px, py] = V(k), [qx, qy] = V(k + 1), ex = qx - px, ey = qy - py, den = ux * ey - uy * ex;
+    if (Math.abs(den) < 1e-9) continue; // edge parallel to the line
+    const s = ((px - ax) * ey - (py - ay) * ex) / den, t = ((px - ax) * uy - (py - ay) * ux) / den;
+    if (t < -1e-9 || t > 1 + 1e-9 || s < -reach || s > L + reach) continue;
+    const [k2, t2] = t > 1 - 1e-9 ? [(k + 1) % n, 0] : [k, Math.max(0, t)]; // a vertex hit belongs to the edge it starts
+    if (!hits.some((h) => Math.abs(h.s - s) < 1e-6)) hits.push({ s, k: k2, t: t2 });
+  }
+  hits.sort((p, q) => p.s - q.s);
+  for (let h = 0; h + 1 < hits.length; h++) {
+    const A = hits[h], B = hits[h + 1];
+    if (Math.abs(A.s) > reach || Math.abs(B.s - L) > reach || A.k === B.k) continue;
+    const ms = (A.s + B.s) / 2, mx = ax + ux * ms, my = ay + uy * ms;
+    let onEdge = false;
+    for (let k = 0; k < n && !onEdge; k++) onEdge = segDist(mx, my, ...V(k), ...V(k + 1)) < 1e-4;
+    if (onEdge || !inPoly(mx, my, pts)) continue;
+    const at = ({ k, t }) => { const [px, py] = V(k), [qx, qy] = V(k + 1); return [px + (qx - px) * t, py + (qy - py) * t]; };
+    const walk = (from, to) => { // boundary point `from`, the vertices after it up to the start of `to`'s edge, point `to`
+      const out = [at(from)];
+      for (let k = (from.k + 1) % n; ; k = (k + 1) % n) { out.push(V(k)); if (k === to.k) break; }
+      out.push(at(to));
+      const r = [];
+      for (const [x, y] of out.map(([x, y]) => [Math.round(x * 1000) / 1000, Math.round(y * 1000) / 1000])) {
+        if (!r.length || Math.hypot(r.at(-1)[0] - x, r.at(-1)[1] - y) > 1e-6) r.push([x, y]);
+      }
+      if (r.length > 1 && Math.hypot(r[0][0] - r.at(-1)[0], r[0][1] - r.at(-1)[1]) < 1e-6) r.pop();
+      return r.flat();
+    };
+    const p1 = walk(A, B), p2 = walk(B, A);
+    if (p1.length < 6 || p2.length < 6 || polyArea(p1) < 0.05 || polyArea(p2) < 0.05) return null;
+    return polyArea(p1) >= polyArea(p2) ? [p1, p2] : [p2, p1];
+  }
+  return null;
+}
+
+// "<name> 2", or the next free number ("Yatak 2" split again gives "Yatak 3").
+export function uniqueRoomName(names, name) {
+  const base = name.replace(/ \d+$/, '');
+  for (let i = 2; ; i++) if (!names.includes(`${base} ${i}`)) return `${base} ${i}`;
+}
+
+// A wall drawn a -> b (centre line) splits every room it crosses boundary to boundary. The larger part keeps the room's
+// name, floor and options; the smaller one is appended (room indices, and with them per-room floors in the designs,
+// stay put) as "<name> 2" with the same floor (and wall tiles, if any). Returns { plan, split: [[name, newName]] }.
+export function splitRooms(plan, a, b) {
+  const p = clone(plan), split = [];
+  plan.rooms.forEach((r, ri) => {
+    const parts = splitRoom(r[2], a, b);
+    if (!parts) return;
+    const name = uniqueRoomName(p.rooms.map((x) => x[0]), r[0]), opt = p.rooms[ri][3];
+    p.rooms[ri][2] = parts[0];
+    p.rooms.push(opt?.tile ? [name, r[1], parts[1], { tile: opt.tile }] : [name, r[1], parts[1]]);
+    split.push([r[0], name]);
+  });
+  return { plan: p, split };
+}
+
+// Room under the plan point (the smallest one when they overlap), or -1.
+export function roomAt(plan, x, y) {
+  let best = -1, ba = Infinity;
+  plan.rooms.forEach(([, , pts], i) => { if (inPoly(x, y, pts)) { const a = polyArea(pts); if (a < ba) { ba = a; best = i; } } });
+  return best;
+}
+
+// ---------- Adding and resizing doors / windows ----------
+// New openings: [kind, x, y, sill, w, h, rot] centred on the host wall's centre line. rot only tells the 3D build the
+// wall's orientation (|cos| > 0.5 = along x): the wall direction folded into [0, 180), so 0 on x walls and 90 on y walls
+// like the existing plans. The door leaf side is chosen by the 3D build from the rooms, not from rot.
+export const OPENING_DEFAULTS = { D: { sill: 0, w: 0.9, h: 2.1 }, W: { sill: 0.9, w: 1.2, h: 1.4 } };
+export const OPENING_GAP = 0.05; // wall left between two openings on the same wall
+const mm = (v) => Math.round(v * 1000) / 1000;
+
+// Face wall whose body is under the plan point (nearest centre line; 10 cm slack either side), or -1.
+export function wallUnder(plan, x, y, slack = 0.1) {
+  let best = -1, bd = Infinity;
+  plan.faceWalls.forEach((w, i) => {
+    const f = frame(w), { along, off } = local(f, x, y), d = Math.abs(off - f.t / 2);
+    if (along < 0 || along > f.L || d > f.t / 2 + slack) return;
+    if (d < bd) { bd = d; best = i; }
+  });
+  return best;
+}
+
+// Centre position (distance along wall wi's face line) nearest to `along` where an opening of width w fits inside the
+// wall without touching the other openings it hosts (skip = index of the opening being resized), or null if none.
+export function freeAlong(plan, wi, along, w, skip = -1) {
+  const f = frame(plan.faceWalls[wi]), lo = w / 2, hi = f.L - w / 2;
+  if (hi < lo - 1e-9) return null;
+  const blocks = plan.openings.map((o, i) => (i !== skip && hostWall(plan, o) === wi ? local(f, o[1], o[2]).along : null)).flatMap((a, i) => {
+    if (a == null) return [];
+    const half = plan.openings[i][4] / 2 + OPENING_GAP + w / 2;
+    return [[a - half, a + half]];
+  }).sort((a, b) => a[0] - b[0]);
+  const free = []; let cur = lo; // feasible centre intervals within [lo, hi]
+  for (const [a, b] of blocks) { if (a > cur) free.push([cur, Math.min(a, hi)]); cur = Math.max(cur, b); }
+  if (cur <= hi) free.push([cur, hi]);
+  let best = null;
+  for (const [a, b] of free) {
+    if (b < a) continue;
+    const c = Math.min(Math.max(along, a), b);
+    if (best == null || Math.abs(c - along) < Math.abs(best - along)) best = c;
+  }
+  return best;
+}
+
+const onCentre = (f, a) => [mm(f.x1 + f.ux * a + f.nx * f.t / 2), mm(f.y1 + f.uy * a + f.ny * f.t / 2)];
+export const openingRot = (f) => (((Math.round(Math.atan2(f.uy, f.ux) * 180 / Math.PI) % 180) + 180) % 180);
+
+// Add an opening of `kind` on the wall under (x, y), centred as near the point as it fits. dims = { sill, w, h }
+// (default OPENING_DEFAULTS[kind], else the door's). Returns { plan, index, wall } or null (no wall there / no room).
+export function addOpening(plan, kind, x, y, dims = {}) {
+  const wi = wallUnder(plan, x, y);
+  if (wi < 0) return null;
+  const { sill, w, h } = { ...(OPENING_DEFAULTS[kind] || OPENING_DEFAULTS.D), ...dims }, f = frame(plan.faceWalls[wi]);
+  const a = freeAlong(plan, wi, local(f, x, y).along, w);
+  if (a == null) return null;
+  const p = clone(plan), o = [kind, ...onCentre(f, a), sill, w, h, openingRot(f)];
+  p.openings.push(o);
+  if (hostWall(p, o) !== wi) return null; // another wall would claim it (overlapping walls): refuse rather than misplace
+  return { plan: p, index: p.openings.length - 1, wall: wi };
+}
+
+// Change opening oi's kind / sill / w / h ({ kind?, sill?, w?, h? }). A wider opening shifts along its wall to the
+// nearest spot where it fits; null if it fits nowhere on that wall.
+export function setOpening(plan, oi, { kind, sill, w, h } = {}) {
+  const p = clone(plan), o = p.openings[oi], wi = hostWall(plan, plan.openings[oi]);
+  if (w != null && w !== o[4] && wi >= 0) {
+    const f = frame(p.faceWalls[wi]), a = freeAlong(plan, wi, local(f, o[1], o[2]).along, w, oi);
+    if (a == null) return null;
+    const cur = local(f, o[1], o[2]).along;
+    o[1] = mm(o[1] + f.ux * (a - cur)); o[2] = mm(o[2] + f.uy * (a - cur));
+  }
+  if (kind != null) o[0] = kind;
+  if (sill != null) o[3] = sill;
+  if (w != null) o[4] = w;
+  if (h != null) o[5] = h;
+  return p;
+}
+
+// Duvar boya in the plan view: the wall face nearest to (x, y) among centre lines whose body is within reach of the point,
+// on the side of the click. Face = the BoxGeometry material index the 3D build gives it: 4 (+z local) is the right of
+// the centre line's direction, 5 the left. Returns { wall, face } or null.
+export function pickFace(centres, x, y, reach = 0.3) {
+  let best = null;
+  centres.forEach(([x1, y1, x2, y2, t], i) => {
+    const L = Math.hypot(x2 - x1, y2 - y1);
+    if (L < 0.01) return;
+    const f = frame([x1, y1, x2, y2, t]), { along, off } = local(f, x, y), gap = Math.abs(off) - t / 2;
+    if (along < 0 || along > L || gap > reach || (best && gap >= best.gap)) return;
+    best = { wall: i, face: off > 0 ? 5 : 4, gap };
+  });
+  return best && { wall: best.wall, face: best.face };
+}

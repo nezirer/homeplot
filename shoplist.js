@@ -1,0 +1,68 @@
+// Product info and the shopping list: pure logic (no three, no DOM) so Node tests can load it.
+
+export const isHttpUrl = (s) => { try { return /^https?:$/.test(new URL(s).protocol); } catch { return false; } };
+
+function pointInPoly(x, y, pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 2; i < pts.length; j = i, i += 2) {
+    const xi = pts[i], yi = pts[i + 1], xj = pts[j], yj = pts[j + 1];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+// Item x/z are three.js coords; plan y = -z.
+export function roomAt(rooms, x, z) {
+  const r = rooms.find(([, , pts]) => pointInPoly(x, -z, pts));
+  return r ? r[0] : 'Oda dışı';
+}
+
+// The item's own value wins, else its catalog entry's.
+export const productInfo = (it, def = {}) => ({ link: it.link ?? def.link, price: it.price ?? def.price, brand: it.brand ?? def.brand });
+
+// One row per group of identical items in the same room (type, size, link, price, brand), sorted by room then name.
+export function listRows(items, catalog, rooms) {
+  const groups = new Map();
+  for (const it of items) {
+    const def = catalog[it.type];
+    if (!def) continue;
+    const cm = (k) => Math.round((it[k] ?? def[k]) * 100);
+    const { link = '', price, brand = '' } = productInfo(it, def);
+    const row = { room: roomAt(rooms, it.x, it.z), name: def.name, w: cm('w'), d: cm('d'), h: cm('h'), brand, price: Number.isFinite(price) ? price : null, link };
+    const key = JSON.stringify([row.room, it.type, row.w, row.d, row.h, row.link, row.price, row.brand]);
+    const g = groups.get(key);
+    if (g) { g.qty++; g.uids.push(it.uid); } else groups.set(key, { ...row, qty: 1, uids: [it.uid] });
+  }
+  return [...groups.values()].sort((a, b) => a.room.localeCompare(b.room, 'tr') || a.name.localeCompare(b.name, 'tr'));
+}
+
+export function totals(rows) {
+  let sum = 0, unpriced = 0;
+  for (const r of rows) r.price == null ? (unpriced += r.qty) : (sum += r.price * r.qty);
+  return { sum: Math.round(sum * 100) / 100, unpriced };
+}
+
+// Rows are already sorted by room: split into one group per room with its count, subtotal and unpriced count.
+export function groupByRoom(rows) {
+  const groups = [];
+  for (const r of rows) {
+    let g = groups[groups.length - 1];
+    if (!g || g.room !== r.room) groups.push(g = { room: r.room, rows: [] });
+    g.rows.push(r);
+  }
+  return groups.map((g) => ({ ...g, qty: g.rows.reduce((n, r) => n + r.qty, 0), ...totals(g.rows), anyPrice: g.rows.some((r) => r.price != null) }));
+}
+
+// Which optional columns have a value in any row (the printout drops the empty ones).
+export const usedColumns = (rows) => ({ brand: rows.some((r) => r.brand), price: rows.some((r) => r.price != null), link: rows.some((r) => isHttpUrl(r.link)) });
+
+// Short link text: the host without "www.".
+export const linkLabel = (url) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; } };
+
+const cell = (v) => { const s = v == null ? '' : String(v); return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+// UTF-8 BOM + ';' so Turkish Excel opens it as columns; prices as plain numbers.
+// shortcut: decimals are written with '.', which Turkish Excel may read as text; switch to ',' if users enter kuruş.
+export function toCsv(rows) {
+  const head = ['Oda', 'Ürün', 'Ölçü (cm)', 'Adet', 'Marka / not', 'Birim fiyat (₺)', 'Tutar (₺)', 'Link'];
+  const lines = rows.map((r) => [r.room, r.name, `${r.w} × ${r.d} × ${r.h}`, r.qty, r.brand, r.price, r.price == null ? null : Math.round(r.price * r.qty * 100) / 100, r.link]);
+  return '﻿' + [head, ...lines].map((l) => l.map(cell).join(';')).join('\r\n') + '\r\n';
+}

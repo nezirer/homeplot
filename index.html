@@ -1,0 +1,580 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ev Tasarım</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23b0551a' d='M8 1 1 8h2v7h4v-4h2v4h4V8h2z'/%3E%3C/svg%3E">
+<style>
+  :root { --bg: #f6f5f2; --panel: #ffffff; --ink: #22262a; --mute: #62686f; --line: #e3e1dc; --soft: #f1efea; --acc: #b0551a; --acc-ink: #fff; --sel: #ffb020; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { display: grid; grid-template-rows: auto 1fr; }
+  button, .btn { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+  button:hover, .btn:hover { border-color: #c9c5bd; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+  button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  button:disabled { opacity: .4; cursor: default; }
+  header { display: flex; align-items: center; gap: 12px; padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .brand { margin: 0; font-weight: 700; font-size: 18px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #brand { flex: 0 1 auto; }
+  #brand .pid { margin-left: 6px; padding: 1px 7px; border: 1px solid var(--acc); border-radius: 999px; color: var(--acc); font-size: 12px; font-weight: 600; vertical-align: 2px; }
+  /* header: one row from 761 px up; icon + label buttons drop the label below 1180 px */
+  @media (min-width: 761px) { body > header { flex-wrap: nowrap; } body > header > * { flex-shrink: 0; } body > header > #brand { flex-shrink: 1; } }
+  .ib { display: inline-flex; align-items: center; gap: 6px; } .ib svg { display: block; flex: none; }
+  @media (max-width: 1180px) { .ib .lbl { display: none; } .ib { padding: 6px 8px; } #varBtn { max-width: 130px; } }
+  #fileWrap { position: relative; }
+  #fileBtn { padding: 6px 8px; } #fileBtn svg { display: block; }
+  #fileMenu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 25; min-width: 200px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 4px; box-shadow: 0 6px 24px rgba(0,0,0,.14); display: flex; flex-direction: column; }
+  #fileMenu[hidden] { display: none; }
+  #fileMenu button { border: 0; text-align: left; padding: 7px 10px; display: flex; justify-content: space-between; gap: 12px; }
+  #fileMenu button:hover, #fileMenu button:focus-visible { background: var(--soft); outline-offset: -2px; }
+  #fileMenu small { color: var(--mute); } #fileMenu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; width: 100%; }
+  .tabs, .pill { display: flex; gap: 3px; background: #efede8; padding: 3px; border-radius: 10px; }
+  .tabs button, .pill button { border: 0; background: transparent; padding: 6px 12px; }
+  .tabs button.on { background: var(--acc); color: var(--acc-ink); }
+  .pill button.on { background: var(--panel); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+  .actions { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+  main { display: grid; grid-template-columns: 300px 1fr; min-height: 0; }
+  body.noside main { grid-template-columns: 1fr; }
+  body.noside aside { display: none; }
+  #fov { width: 120px; }
+  aside { background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 16px; }
+  section { padding-bottom: 14px; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
+  h2 { margin: 0 0 8px; font-size: 14px; display: flex; align-items: center; gap: 6px; }
+  h2 small { color: var(--mute); font-weight: 400; font-size: 12px; }
+  ::placeholder { color: var(--mute); opacity: 1; }
+  h3 { margin: 12px 0 6px; font-size: 12px; font-weight: 600; color: var(--mute); }
+  .seg { display: flex; gap: 4px; }
+  .seg button { flex: 1; }
+  .sub { display: none; }
+  body[data-tool="paint"] #paintOpts, body[data-tool="floor"] #floorOpts { display: block; }
+  #swatches { display: grid; grid-template-columns: repeat(8, 22px); gap: 4px; margin-bottom: 6px; }
+  #swatches button, .sw button { aspect-ratio: 1; padding: 0; border-radius: 6px; border: 1px solid rgba(0,0,0,.12); }
+  .row { display: flex; gap: 6px; align-items: center; }
+  input[type=color] { width: 36px; height: 28px; border: 1px solid var(--line); border-radius: 6px; padding: 2px; background: #fff; }
+  body[data-tool="floor"] #floorOpts { display: grid; grid-template-columns: repeat(3, 116px); gap: 3px; }
+  #floorOpts button { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 3px 6px; font-size: 12px; text-align: left; border-radius: 6px; }
+  #floorOpts button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #floorOpts button::before { content: ""; flex: none; width: 14px; height: 14px; border-radius: 4px; background: var(--sw); border: 1px solid rgba(0,0,0,.15); }
+  #floorOpts button.on { background: var(--soft); color: var(--ink); border-color: var(--ink); }
+  .chk { display: flex; gap: 6px; align-items: center; margin-top: 10px; color: var(--mute); }
+  /* catalog */
+  #catSearch { width: 100%; font: inherit; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
+  #catChips { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; }
+  #catChips button { padding: 3px 9px; border-radius: 999px; font-size: 13px; }
+  .cat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .card { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 6px; cursor: grab; user-select: none; }
+  .card img { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; border-radius: 6px; background: var(--soft); margin-bottom: 3px; }
+  .ucard { position: relative; display: flex; } .ucard .card { flex: 1; min-width: 0; }
+  .ucard .udel { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; padding: 0; border-radius: 6px; }
+  .card:active { cursor: grabbing; }
+  .card b { font-weight: 500; font-size: 13px; }
+  .card span { color: var(--mute); font-size: 12px; }
+  .empty { color: var(--mute); padding: 6px 0; }
+  /* catalog requests */
+  .req { display: grid; grid-template-columns: 1fr auto; gap: 4px 6px; padding: 7px 8px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 6px; }
+  .req b { display: block; font-weight: 500; font-size: 13px; }
+  .req small { color: var(--mute); font-size: 12px; }
+  .req.done b::after { content: " ✓"; color: #2f8a4a; }
+  .req > button { align-self: start; padding: 0 6px; font-size: 12px; }
+  .req-ph { grid-column: 1 / -1; display: flex; gap: 4px; flex-wrap: wrap; }
+  .req-ph:empty { display: none; }
+  .req-ph img { width: 44px; height: 44px; object-fit: cover; border-radius: 6px; cursor: zoom-in; }
+  #reqOpen, #umOpen { box-sizing: border-box; width: 100%; list-style: none; cursor: pointer; text-align: center; padding: 7px; border: 1px dashed var(--line); border-radius: 8px; color: var(--mute); }
+  .reqf { display: grid; gap: 6px; margin-top: 8px; }
+  .reqf textarea { width: 100%; min-width: 0; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
+  #reqThumbs { display: flex; flex-wrap: wrap; gap: 6px; } #reqThumbs figure { position: relative; margin: 0; } #reqThumbs img { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; display: block; }
+  #reqThumbs button { position: absolute; top: -4px; right: -4px; padding: 0 5px; border-radius: 50%; }
+  #reqErr { color: #e5484d; }
+  /* selection panel */
+  /* Overlays in #view: one layout. Top row (12 px): #clearBadge left, #tools centred, #mapCtl right. Panels start below the
+     toolbar (--ot) in the right column left of #mapCtl; --rr = width the render panel takes on the right (body.rp). */
+  #view { --ot: 60px; --rr: 0px; }
+  body.rp #view { --rr: 312px; }
+  #selPanel { position: absolute; top: var(--ot); right: calc(60px + var(--rr)); z-index: 2; width: 300px; max-width: calc(100% - 72px - var(--rr)); max-height: calc(100% - var(--ot) - 56px); overflow-y: auto; background: #fff; padding: 12px; border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.15); }
+  #selPanel[hidden] { display: none; }
+  #selPanel.left { right: auto; left: 12px; } /* item under the right column: the panel moves to the other side */
+  #selPanel h2 { justify-content: space-between; margin-bottom: 2px; }
+  #selRoom { color: var(--mute); font-size: 13px; margin-bottom: 8px; }
+  .sw { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; flex: 1; }
+  .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 8px 0; }
+  .grid4 label { font-size: 12px; color: var(--mute); }
+  .grid4 input { width: 100%; font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; }
+  #sel-rot { min-width: 36px; text-align: center; color: var(--mute); }
+  #lockBtn { padding: 2px 8px; font-size: 13px; }
+  #lockNote { margin: 6px 0 0; color: var(--mute); font-size: 13px; }
+  .danger { color: #b3261e; }
+  /* notes */
+  #catBox summary { cursor: pointer; list-style: none; }
+  #catBox summary::before { content: "▸ "; color: var(--mute); }
+  #catBox[open] summary::before { content: "▾ "; }
+  #noteList { display: flex; flex-direction: column; gap: 3px; }
+  .note-row { display: grid; grid-template-columns: 22px 1fr; gap: 0 8px; text-align: left; padding: 5px 8px; border-radius: 8px; }
+  .note-row i { grid-row: span 2; font-style: normal; font-weight: 600; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: #2d7ff9; font-size: 11px; }
+  .note-row.bug i, .pin.bug { background: #d93b30; }
+  .note-row span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .note-row small { color: var(--mute); font-size: 12px; }
+  .note-row.cur { background: #fff3dc; }
+  .note-row.done, .pin.done { opacity: .5; }
+  .note-row.done span { text-decoration: line-through; }
+  .pin { pointer-events: auto; width: 24px; height: 24px; padding: 0; border-radius: 50%; transform: translateY(-50%); border: 2px solid #fff; background: #2d7ff9; color: #fff; font-weight: 700; font-size: 11px; box-shadow: 0 2px 6px rgba(0,0,0,.35); cursor: pointer; }
+  .pin.cur { outline: 3px solid var(--sel); }
+  #noteBox { position: absolute; bottom: 48px; right: calc(12px + var(--rr)); z-index: 3; width: 300px; max-width: calc(100% - 24px); background: #fff; padding: 12px; border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.15); }
+  #notesBtn { position: absolute; bottom: 12px; right: calc(12px + var(--rr)); z-index: 4; box-shadow: 0 2px 10px rgba(0,0,0,.15); }
+  #notesPanel { position: absolute; bottom: 48px; right: calc(12px + var(--rr)); z-index: 3; width: 300px; max-width: calc(100% - 24px); max-height: calc(100% - var(--ot) - 56px); overflow-y: auto; background: #fff; padding: 12px; border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.15); }
+  #notesPanel[hidden] { display: none; }
+  #notesPanel h2 { justify-content: space-between; align-items: center; }
+  #noteBox[hidden] { display: none; }
+  #noteBox h2 { justify-content: space-between; }
+  #noteBox .pill button.on { background: var(--panel); box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+  #noteText { width: 100%; font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; resize: vertical; }
+  body[data-tool="note"] #view canvas { cursor: copy; }
+  #notePhotos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
+  #notePhotos:empty { display: none; }
+  .thumb { position: relative; aspect-ratio: 1; border-radius: 8px; overflow: hidden; background: var(--soft); display: grid; place-items: center; color: var(--mute); }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; cursor: zoom-in; }
+  .thumb button { position: absolute; top: 2px; right: 2px; padding: 0 5px; font-size: 11px; border-radius: 6px; background: rgba(255,255,255,.9); }
+  .photo-add { display: block; margin-top: 8px; text-align: center; }
+  .photo-add small { color: var(--mute); }
+  #lightbox { position: fixed; inset: 0; z-index: 40; background: rgba(15,17,20,.85); display: grid; place-items: center; cursor: zoom-out; }
+  #lightbox[hidden] { display: none; }
+  #lightbox img { max-width: 94%; max-height: 94%; border-radius: 8px; }
+  #setModal, #newModal { position: fixed; inset: 0; z-index: 20; background: rgba(15,17,20,.6); display: grid; place-items: center; }
+  #setModal[hidden], #newModal[hidden] { display: none; }
+  #setBox, #newBox { background: var(--panel); border-radius: 12px; padding: 16px; width: min(420px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; }
+  #setBox { width: min(720px, 92vw); max-height: 80vh; display: flex; flex-direction: column; overflow: hidden; }
+  #setBox header, #newBox header { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; } #setBox h2, #newBox h2 { margin: 0; flex: 1; }
+  #newBox h3 { margin: 12px 0 2px; }
+  /* settings window: category list on the left, one pane at a time */
+  .setbody { display: flex; gap: 16px; flex: 1; min-height: 0; margin-top: 8px; }
+  .settabs { display: flex; flex-direction: column; gap: 2px; width: 160px; flex: none; }
+  .settabs button { text-align: left; border: 0; background: transparent; padding: 8px 12px; border-radius: 8px; color: var(--ink); }
+  .settabs button:hover { background: var(--soft); }
+  .settabs button[aria-selected=true] { background: var(--acc); color: var(--acc-ink); }
+  .setpanes { flex: 1; min-width: 0; overflow-y: auto; min-height: 320px; }
+  .setpane[hidden] { display: none; }
+  .setpane:focus-visible, .settabs button:focus-visible, #setBox input:focus-visible, #setBox select:focus-visible, .setreset:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+  .setpane h3 { margin: 0 0 6px; }
+  #setBox .set small { display: block; color: var(--mute); font-size: 12px; font-weight: 400; margin-top: 2px; }
+  #setBox .set label, #setBox .set .lbl { flex: 1; min-width: 0; }
+  #setBox .set b { font-weight: 500; }
+  #setBox div.set { padding: 10px 0; }
+  .setreset { display: block; margin-top: 14px; border: 0; background: none; color: var(--acc); padding: 4px 0; text-decoration: underline; cursor: pointer; }
+  #setBox input[type=checkbox][role=switch] { appearance: none; -webkit-appearance: none; flex: none; width: 38px; height: 22px; border-radius: 11px; background: #c9c6bf; position: relative; cursor: pointer; transition: background .15s; margin: 0; }
+  #setBox input[type=checkbox][role=switch]::before { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: transform .15s; }
+  #setBox input[type=checkbox][role=switch]:checked { background: var(--acc); }
+  #setBox input[type=checkbox][role=switch]:checked::before { transform: translateX(16px); }
+  @media (max-width: 760px) {
+    .setbody { flex-direction: column; gap: 8px; }
+    .settabs { flex-direction: row; width: auto; overflow-x: auto; flex: none; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+    .settabs button { white-space: nowrap; }
+    .setpanes { min-height: 0; }
+  }
+  /* start screen (start.js): project cards */
+  body.start > :not(#start, #newModal, script) { display: none !important; }
+  body.start { display: block; overflow: auto; }
+  #start[hidden] { display: none; }
+  #start > header .brand { flex: 1; }
+  #startMsg { margin: 14px 18px 0; color: #b3261e; } #startMsg:empty { display: none; }
+  #projGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; padding: 18px; }
+  .proj { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+  .proj svg { width: 100%; aspect-ratio: 4 / 3; background: var(--soft); border-radius: 8px; cursor: pointer; }
+  .proj svg .wall { stroke: var(--ink); stroke-linecap: square; fill: none; } .proj svg .room { fill: #e9e2d6; }
+  .proj b { font-size: 14px; } .proj small { color: var(--mute); }
+  .proj .row { flex-wrap: wrap; } .proj .row button { padding: 4px 8px; font-size: 13px; }
+  #newBox .set input[type=text], #newBox .set input[type=number] { font: inherit; width: 140px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
+  #newBox .set small { display: block; color: var(--mute); }
+  #newBox .foot { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; }
+  #setBox .set, #newBox .set { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line); }
+  #setBox .set select { font: inherit; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
+  #modelModal, #reqModal, #umModal { position: fixed; inset: 0; z-index: 20; background: rgba(15,17,20,.6); display: grid; place-items: center; }
+  #modelModal[hidden], #reqModal[hidden], #umModal[hidden], #viewer[hidden] { display: none; }
+  #viewer { position: fixed; inset: 0; z-index: 30; background: #1b1d21; }
+  #viewer canvas { display: block; cursor: grab; touch-action: none; }
+  #viewer header { position: absolute; top: 0; left: 0; right: 0; padding: 12px 16px; height: auto; background: none; border: 0; box-shadow: none; display: flex; gap: 12px; align-items: center; color: #fff; pointer-events: none; }
+  #viewer header b { flex: 1; } #viewer header small { opacity: .7; } #viewer .x { pointer-events: auto; }
+  #umBox { width: min(460px, calc(100vw - 32px)); }
+  #reqBox { width: min(460px, calc(100vw - 32px)); }
+  #modelBox, #reqBox, #umBox { background: var(--panel); border-radius: 12px; padding: 16px; width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; }
+  #modelBox header, #reqBox header, #umBox header { display: flex; gap: 8px; align-items: center; } #modelBox h2, #reqBox h2, #umBox h2 { margin: 0; flex: 1; }
+  /* design variants (variants-ui.js) */
+  #variants { position: relative; }
+  #varBtn { font-weight: 600; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #varMenu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 25; min-width: 240px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 4px; box-shadow: 0 6px 24px rgba(0,0,0,.14); display: flex; flex-direction: column; }
+  #varMenu[hidden] { display: none; }
+  #varMenu button { border: 0; text-align: left; padding: 6px 10px; } #varMenu button:hover:not(:disabled) { background: var(--soft); }
+  #varMenu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; width: 100%; }
+  #cmp { position: fixed; inset: 0; z-index: 30; background: #1b1d21; color: #fff; display: flex; flex-direction: column; }
+  #cmp[hidden] { display: none; }
+  #cmp > header { background: none; border: 0; color: #fff; }
+  #cmp > header b { flex: 1; } #cmp select { font: inherit; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--line); }
+  .cmp-stage { flex: 1; min-height: 0; margin: 0 14px 14px; display: flex; gap: 12px; align-items: center; justify-content: center; }
+  .cmp-slide { position: relative; cursor: ew-resize; touch-action: none; user-select: none; }
+  .cmp-slide img { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; border-radius: 6px; }
+  .cmp-bar { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 6px rgba(0,0,0,.5); }
+  .cmp-bar::after { content: '⇆'; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: #fff; color: var(--ink); border-radius: 999px; padding: 2px 8px; }
+  .cmp-lab { position: absolute; top: 10px; background: rgba(0,0,0,.6); padding: 3px 9px; border-radius: 6px; font-weight: 600; } .cmp-lab.l { left: 10px; } .cmp-lab.r { right: 10px; }
+  .cmp-stage figure { margin: 0; text-align: center; } .cmp-stage figure img { display: block; border-radius: 6px; } .cmp-stage figcaption { margin-top: 6px; font-weight: 600; }
+  #modelBox p { margin: 4px 0 12px; color: var(--mute); }
+  #modelBox .mv { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; }
+  #modelBox figure { margin: 0; background: var(--soft); border-radius: 8px; overflow: hidden; }
+  #modelBox figure img { width: 100%; aspect-ratio: 4/3; object-fit: contain; display: block; cursor: zoom-in; }
+  #modelBox figcaption { font-size: 13px; text-align: center; padding: 4px; color: var(--mute); }
+  /* product info (selection panel) and shopping list (📋 Liste) */
+  .prod { display: grid; gap: 6px; margin: 0 0 8px; }
+  .prod .row { align-items: stretch; }
+  .prod label { display: grid; gap: 2px; flex: 1; min-width: 0; font-size: 12px; color: var(--mute); }
+  .prod input { width: 100%; font: inherit; color: var(--ink); padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; }
+  .prod input.bad { border-color: #b3261e; background: #fdecea; }
+  #sel-go { font-size: 13px; color: var(--acc); width: fit-content; }
+  #listModal { position: fixed; inset: 0; z-index: 20; background: rgba(15,17,20,.6); display: grid; place-items: center; }
+  #listModal[hidden] { display: none; }
+  #listBox { background: var(--panel); border-radius: 12px; padding: 16px; width: min(960px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; }
+  #listBox header { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; } #listBox h2 { margin: 0; flex: 1; }
+  #listTable { width: 100%; border-collapse: collapse; font-size: 13px; }
+  #listTable th, #listTable td { text-align: left; vertical-align: top; padding: 6px; border-bottom: 1px solid var(--line); }
+  #listTable th { color: var(--mute); font-weight: 500; }
+  #listTable .num { text-align: right; white-space: nowrap; }
+  #listTable small { color: var(--mute); }
+  #listTable tfoot td { font-weight: 600; border-bottom: 0; }
+  #listTable a { color: var(--acc); white-space: nowrap; }
+  #listTable .lnk-add { padding: 1px 7px; font-size: 12px; }
+  .print-title, .print-sub { display: none; }
+  #listTable tr.room th { color: var(--ink); font-size: 13px; padding-top: 14px; border-bottom: 1px solid var(--mute); }
+  #listTable tr.room .cnt { float: right; font-weight: 400; color: var(--mute); }
+  #listTable tr.sub td { font-weight: 600; }
+  .print-hint { color: var(--mute); font-size: 12px; margin: 8px 0 0; }
+  @media print {
+    html, body { height: auto; display: block; background: #fff; }
+    body > :not(#listModal) { display: none !important; }
+    #listModal { position: static; display: block; background: none; }
+    #listBox { width: auto; max-height: none; overflow: visible; padding: 0; border-radius: 0; }
+    #listBox header, #listTable .lnk-add { display: none; }
+    @page { size: A4; margin: 14mm; }
+    #listBox { color: #000; font-size: 10pt; }
+    .print-hint { display: none; }
+    .print-title { display: block; font-size: 18pt; margin: 0; }
+    .print-sub { display: block; margin: 2mm 0 5mm; font-size: 10pt; color: #444; }
+    #listTable { font-size: 10pt; }
+    #listTable thead { display: table-header-group; }
+    #listTable tfoot { display: table-row-group; }
+    #listTable tbody, #listTable tr { break-inside: avoid; }
+    #listTable tr.room { break-after: avoid; }
+    #listTable th, #listTable td { padding: 1.5mm 2mm; border-bottom: 0.2mm solid #ccc; }
+    #listTable thead th { border-bottom: 0.4mm solid #000; color: #000; }
+    #listTable tr.room th { font-size: 11pt; color: #000; border-bottom: 0.4mm solid #000; padding-top: 5mm; }
+    #listTable tr.sub td { border-top: 0.2mm solid #888; }
+    #listTable.no-brand .c-brand, #listTable.no-price .c-price, #listTable.no-link .c-link { display: none; }
+    #listTable a { white-space: normal; word-break: break-all; color: #000; text-decoration: none; font-size: 9pt; }
+  }
+  #view { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+  #view canvas { display: block; touch-action: none; }
+  #view.drop { box-shadow: inset 0 0 0 3px var(--acc); }
+  body[data-tool="paint"] #view canvas { cursor: crosshair; }
+  body[data-tool="floor"] #view canvas { cursor: cell; }
+  .labels { position: absolute; inset: 0; pointer-events: none; z-index: 1; } /* own stacking context: CSS2D sets per-label z-index */
+  .room-label { text-align: center; color: #333; font-size: 11px; text-shadow: 0 0 3px #fff, 0 0 3px #fff; }
+  .room-label b { display: block; font-size: 12px; }
+  .room-label.tight span { display: none; } .room-label.tight b { font-size: 11px; } /* labels would overlap: name only */
+  body.eve .room-label { color: #f4f1ea; text-shadow: 0 0 3px #000, 0 0 3px #000; } /* evening: lamps on, dark scene */
+  #tools { position: absolute; top: 12px; left: calc((100% - var(--rr)) / 2); transform: translateX(-50%); z-index: 3; gap: 2px; padding: 3px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,.12); }
+  #tools button, #mapCtl button { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; flex: none; }
+  #tools button { border: 0; background: transparent; } #tools button.on { background: var(--ink); }
+  #mapCtl { position: absolute; top: 12px; right: calc(12px + var(--rr)); z-index: 3; display: flex; flex-direction: column; gap: 2px; padding: 3px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,.12); }
+  #mapCtl button { border: 0; background: transparent; } #mapCtl button[aria-pressed="true"] { background: var(--soft); color: var(--mute); }
+  body[data-mode="3"] #mapCtl :is(#vReset, #vZoomIn, #vZoomOut), body[data-mode="3"] #tools { display: none; }
+  #toolOpts { position: absolute; top: var(--ot); left: calc((100% - var(--rr)) / 2); transform: translateX(-50%); z-index: 3; display: none; max-width: calc(100% - 24px); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,.12); padding: 8px; }
+  body:is([data-tool="paint"], [data-tool="floor"], [data-tool="measure"]) #toolOpts { display: block; }
+  body[data-mode="3"] #toolOpts { display: none; }
+  #toolOpts .row button { flex: 1; }
+  body.nolabels .room-label { display: none; }
+  body.noarea .room-label span, body.nopins .pin { display: none; }
+  body.nohint #hint:not(.flash) { display: none; }
+  #hint { position: absolute; left: 16px; bottom: 16px; z-index: 2; pointer-events: none; color: #fff; background: rgba(20,22,25,.72); padding: 3px 8px; font-size: 13px; line-height: 1.3; border-radius: 6px; width: fit-content; max-width: min(720px, calc(100% - 112px - var(--rr))); transition: opacity .3s; } /* 112: clear of the Notlar button */
+  #hint.dim { opacity: .35; }
+  body[data-tool="struct"] #view canvas { cursor: pointer; }
+  #structPanel { position: absolute; right: calc(60px + var(--rr)); top: var(--ot); z-index: 3; width: max-content; max-width: min(540px, calc(100% - 72px - var(--rr))); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,.12); padding: 8px 10px; font-size: 13px; display: flex; gap: 6px 8px; align-items: center; flex-wrap: wrap; }
+  #structPanel[hidden] { display: none; } #structPanel input[type=number] { width: 52px; } #structPanel select { max-width: 96px; }
+  #structPanel button { padding: 5px 9px; } #structPanel .br { flex-basis: 100%; height: 0; } #structPanel .br:last-child { display: none; }
+  #structPanel .info { flex-basis: 100%; color: var(--mute); font-size: 12px; } #structPanel label { white-space: nowrap; }
+  body[data-tool="measure"] #measureOpts { display: block; } body[data-tool="measure"] #view canvas { cursor: crosshair; }
+  .dim-label { background: var(--acc); color: #fff; font-size: 11px; font-weight: 600; padding: 1px 5px; border-radius: 5px; white-space: nowrap; }
+  .dim-label.sel { background: #2d7ff9; } .dim-label.live { opacity: .8; }
+  #clearBadge { position: absolute; top: 12px; left: 12px; z-index: 2; background: #fff; color: #b3261e; border: 1px solid #f0c4bf; padding: 5px 10px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.12); cursor: help; }
+  #clearBadge[hidden] { display: none; }
+  #crosshair { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: rgba(255,255,255,.9); box-shadow: 0 0 0 1px rgba(0,0,0,.4); pointer-events: none; }
+  /* render studio (render.js) */
+  #rpanel { position: absolute; top: 12px; right: 12px; bottom: 12px; z-index: 3; width: 300px; max-width: calc(100% - 24px); overflow-y: auto; background: #fff; padding: 12px; border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.15); }
+  #rpanel[hidden], #rpanel [hidden][hidden] { display: none; } /* doubled: beats #rpanel .set and .photo-add */
+  /* narrow desktop: the render panel takes the sidebar's room instead of covering the plan */
+  @media (min-width: 761px) and (max-width: 1100px) { body.rp main { grid-template-columns: 1fr; } body.rp aside { display: none; } }
+  #rpanel h2 { justify-content: space-between; }
+  #rpanel h3 small { text-transform: none; letter-spacing: 0; font-weight: 400; }
+  #rpanel .set { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line); }
+  #rpanel .set select, #rpanel .set input[type=date] { font: inherit; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
+  #rpanel .set input[type=range] { width: 110px; } #rpanel output { min-width: 40px; text-align: right; color: var(--mute); }
+  #rpanel small { color: var(--mute); font-size: 13px; }
+  .rp-bar { height: 6px; margin: 10px 0 4px; border-radius: 3px; background: var(--soft); overflow: hidden; }
+  .rp-bar i { display: block; height: 100%; width: 0; background: var(--acc); transition: width .2s; }
+  #rpGallery { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  #rpGallery .empty { grid-column: 1 / -1; color: var(--mute); font-size: 13px; }
+  #rpGallery button { display: block; padding: 0; border: 0; background: none; text-align: left; font-size: 12px; color: var(--mute); }
+  #rpGallery img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; background: var(--soft); display: block; }
+  #rpMore { margin-top: 12px; } #rpMore summary { cursor: pointer; font-weight: 600; }
+  #rpModal { position: fixed; inset: 0; z-index: 45; background: rgba(15,17,20,.94); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; color: #fff; }
+  #rpModal[hidden] { display: none; }
+  #rpCanvas { min-height: 0; flex: 1; display: flex; align-items: center; justify-content: center; max-width: 100%; }
+  #rpCanvas canvas { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
+  #rpModal .rp-bar { width: min(480px, 100%); flex: none; } #rpModal small { color: #cfd4da; }
+  #rpAsk { flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; } #rpAsk[hidden] { display: none; } #rpAsk span { width: 100%; text-align: center; }
+  #rpView { position: fixed; inset: 0; z-index: 41; background: rgba(15,17,20,.9); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; }
+  #rpView[hidden] { display: none; }
+  #rpView img { max-width: 100%; max-height: calc(100% - 60px); border-radius: 8px; object-fit: contain; }
+  #rpView .row { color: #fff; align-items: center; flex-wrap: wrap; justify-content: center; }
+  #vwList { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+  .vw { display: grid; grid-template-columns: 64px 1fr auto auto; gap: 6px; align-items: center; }
+  .vw img { width: 64px; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; background: var(--soft); cursor: pointer; }
+  .vw input { width: 100%; min-width: 0; font: inherit; padding: 3px 6px; border: 1px solid transparent; border-radius: 6px; background: none; }
+  .vw input:hover, .vw input:focus { border-color: var(--line); background: var(--soft); }
+  .vw small { display: block; padding: 0 6px; font-size: 12px; }
+  .vw button { padding: 3px 7px; font-size: 13px; }
+  /* small/touch screens: the mouse hint would cover the plan; only short flash messages show */
+  @media (max-width: 760px) { #hint:not(.flash) { display: none; } }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; grid-template-rows: 55% 45%; } aside { order: 2; border-right: 0; border-top: 1px solid var(--line); } }
+  /* phone: panels dock as a bottom sheet over the sidebar half, so the plan stays visible */
+  @media (max-width: 760px) {
+    body.rp #view { --rr: 0px; }
+    #selPanel, #noteBox, #notesPanel, #structPanel, #rpanel, #toolOpts { position: fixed; left: 0; right: 0; bottom: 0; top: auto; transform: none; width: auto; max-width: none; overflow-y: auto; z-index: 6; border-radius: 12px 12px 0 0; }
+    #selPanel, #noteBox, #notesPanel, #structPanel, #rpanel, #toolOpts { max-height: 40%; }
+    #selPanel.left { left: 0; right: 0; }
+    body > header { padding: 8px 10px; gap: 8px; } .actions { gap: 4px; } #varBtn { max-width: 104px; }
+    .tabs button { padding: 6px 9px; }
+  }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.165.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.165.0/examples/jsm/",
+  "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.165.0/examples/jsm/",
+  "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.8/build/index.module.js",
+  "three-gpu-pathtracer": "https://cdn.jsdelivr.net/npm/three-gpu-pathtracer@0.0.23/build/index.module.js"
+} }
+</script>
+</head>
+<body data-mode="1" data-tool="move">
+<header>
+  <button id="projBtn" title="Tüm projeler (evler): aç, kopyala, yeni proje">Projeler</button>
+  <button id="sideToggle" title="Sol menüyü aç/kapa" aria-label="Sol menüyü aç/kapa"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" style="display:block"><path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+  <h1 class="brand" id="brand">Ev Tasarım</h1>
+  <nav class="tabs" aria-label="Görünüm">
+    <button data-mode="1">1 · Plan</button>
+    <button data-mode="2">2 · 3D Dekor</button>
+    <button data-mode="3">3 · Gez</button>
+  </nav>
+  <div class="actions">
+    <div id="variants"></div>
+    <button id="undo" class="ib" title="Geri al (Cmd/Ctrl+Z)" aria-label="Geri al"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg><span class="lbl">Geri al</span></button>
+    <button id="redo" class="ib" title="İleri al (Cmd/Ctrl+Shift+Z)" aria-label="İleri al"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg><span class="lbl">İleri al</span></button>
+    <button id="ptBtn" title="Render paneli: gerçekçi ışık (path tracing), kayıtlı bakış açıları, gün ışığı. Planda 3D'ye geçer.">Render</button>
+    <button id="listBtn" class="ib" title="Yerleştirilen ürünlerin listesi: ölçü, fiyat, link; CSV ya da PDF" aria-label="Liste"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg><span class="lbl">Liste</span></button>
+    <button id="setBtn" class="ib" title="Uygulama ayarları" aria-label="Ayarlar"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="lbl">Ayarlar</span></button>
+    <div id="fileWrap">
+      <button id="fileBtn" title="Dosya: görüntü al, dışa / içe aktar, sıfırla" aria-label="Dosya menüsü" aria-haspopup="menu" aria-expanded="false" aria-controls="fileMenu"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></svg></button>
+      <div id="fileMenu" role="menu" aria-label="Dosya" hidden>
+        <button id="shot" role="menuitem" tabindex="-1" title="Ekrandaki görüntüyü PNG olarak indir">Görüntü al <small>PNG</small></button>
+        <button id="export" role="menuitem" tabindex="-1" title="Bu tasarımı JSON dosyası olarak indir">Dışa aktar <small>JSON</small></button>
+        <button id="importBtn" role="menuitem" tabindex="-1" title="Dışa aktarılmış bir JSON tasarımını yükle">İçe aktar…</button>
+        <hr>
+        <button id="reset" role="menuitem" tabindex="-1" class="danger" title="Başlangıç planına dön (notlar ve istekler kalır)">Sıfırla…</button>
+      </div>
+      <input type="file" id="import" accept=".json,application/json" hidden>
+    </div>
+  </div>
+</header>
+<div id="cmp" hidden role="dialog" aria-label="Varyantları karşılaştır">
+  <header><b>Karşılaştır</b>
+    <label>Öncesi <select aria-label="Öncesi (sol)"></select></label>
+    <label>Sonrası <select aria-label="Sonrası (sağ)"></select></label>
+    <div class="pill"><button data-m="slide">Öncesi / sonrası</button><button data-m="side">Yan yana</button></div>
+    <div class="pill" id="cmpView" role="group" aria-label="Görünüm"><button data-v="1">Plan</button><button data-v="2">3D</button><button data-v="3">Gez</button></div>
+    <button class="cmp-refresh" title="Seçili görünümün kamerasından yeniden çek">Yenile</button>
+    <button class="x" aria-label="Kapat">✕</button></header>
+  <div class="cmp-stage"></div>
+</div>
+<main>
+  <aside>
+    <section>
+      <h2>Katalog istekleri <small id="reqCount"></small></h2>
+      <div id="reqList"></div>
+      <button id="reqOpen" class="btnlike">+ Yeni çizim isteği</button>
+      <div id="reqModal" hidden><div id="reqBox" role="dialog" aria-label="Yeni çizim isteği"><header><h2>Yeni çizim isteği</h2><button class="x" aria-label="Kapat">✕</button></header>
+        <div class="reqf">
+          <textarea id="reqText" rows="5" placeholder="Ne çizilsin? Örn: 3 kapaklı beyaz TV ünitesi, 180 × 40 × 50 cm, ürün linki…" aria-label="İstek"></textarea>
+          <label class="btn photo-add">Fotoğraf ekle <small>ya da yapıştır / sürükle</small><input type="file" id="reqFiles" accept="image/*" multiple hidden></label>
+          <div id="reqThumbs"></div>
+          <small id="reqErr" role="alert" hidden></small>
+          <button id="reqAdd">Gönder <small>⌘↵</small></button>
+        </div>
+      </div></div>
+    </section>
+    <section>
+      <details id="catBox" open>
+        <summary><h2 style="display:inline-flex;margin:0">Katalog <small>tıkla ya da sürükle</small></h2></summary>
+        <input id="catSearch" type="search" placeholder="Ara: kanepe, dolap, lavabo…" aria-label="Katalogda ara" style="margin-top:8px">
+        <div id="catChips"></div>
+        <div id="catalog"></div>
+        <label id="umOpen" class="btnlike" style="display:block;margin-top:8px;cursor:pointer">+ Model ekle (.glb)<input id="umFile" type="file" accept=".glb,model/gltf-binary" hidden></label>
+        <div class="row" style="margin-top:6px"><button id="umExport" title="Bu tarayıcıdaki kendi modellerini tek dosyaya yedekle">Modelleri dışa aktar</button><label class="btnlike" style="cursor:pointer" title="Model yedeğini bu tarayıcıya yükle">Modelleri içe aktar<input id="umImport" type="file" accept=".json,application/json" hidden></label></div>
+        <div id="umModal" hidden><div id="umBox" role="dialog" aria-label="Model ekle"><header><h2>Model ekle</h2><button class="x" aria-label="Kapat">✕</button></header>
+          <div class="reqf">
+            <input id="umName" placeholder="Ad" aria-label="Ad">
+            <select id="umCat" aria-label="Oda"></select>
+            <div class="row"><input id="umW" type="number" min="1" aria-label="En (cm)"><input id="umD" type="number" min="1" aria-label="Derinlik (cm)"><input id="umH" type="number" min="1" aria-label="Yükseklik (cm)"><small>cm · en × derinlik × yükseklik</small></div>
+            <small id="umMsg" role="alert" style="color:#b3261e"></small>
+            <small style="color:var(--mute)">Model yalnızca bu tarayıcıda saklanır; başka tarayıcıya "Modelleri dışa aktar" ile taşı.</small>
+            <button id="umSave">Kaydet</button>
+          </div></div></div>
+      </details>
+    </section>
+  </aside>
+  <div id="view">
+    <button id="notesBtn" aria-expanded="false" aria-controls="notesPanel">Notlar</button>
+    <div id="notesPanel" hidden>
+      <h2>Notlar <small id="noteCount"></small><button class="x" id="notesClose" aria-label="Kapat">✕</button></h2>
+      <div id="noteList"></div>
+      <div class="row" style="margin-top:8px">
+        <button id="noteCopy" style="flex:1" title="Tüm notları metin olarak kopyala, sohbete yapıştır">Notları kopyala</button>
+        <label class="chk" style="margin:0"><input type="checkbox" id="noteShowDone"> Yapılanlar</label>
+      </div>
+    </div>
+    <div class="seg" id="tools" role="toolbar" aria-label="Araç">
+      <button data-tool="move" class="on" aria-pressed="true" title="Taşı" aria-label="Taşı"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg></button>
+      <button data-tool="paint" title="Duvar boya" aria-label="Duvar boya"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h12v6H4zM16 7h3v5h-9v3M10 15v6"/></svg></button>
+      <button data-tool="floor" title="Zemin" aria-label="Zemin"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8l9-4 9 4-9 4zM3 12l9 4 9-4M3 16l9 4 9-4"/></svg></button>
+      <button data-tool="note" title="Not" aria-label="Not"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14v11l-5 5H5zM14 20v-5h5"/></svg></button>
+      <button data-tool="measure" title="Ölç" aria-label="Ölç"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 16l13-13 5 5L8 21zM8 11l2 2M11 8l2 2M14 5l2 2"/></svg></button>
+      <button data-tool="struct" title="Yapı (duvar ve kapı/pencere düzenle)" aria-label="Yapı"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21V4h18v17M3 12h6M15 12h6M12 4v5M12 15v6"/></svg></button>
+    </div>
+    <div id="toolOpts" role="group" aria-label="Araç seçenekleri">
+      <div id="paintOpts" class="sub">
+        <div id="swatches"></div>
+        <div class="row"><input type="color" id="paintColor" value="#b5c4b1" title="Özel renk" aria-label="Özel renk"><button id="allWalls" title="Tüm duvarları bu renge boya">Tüm duvarlar</button></div>
+      </div>
+      <div id="floorOpts" class="sub"></div>
+      <div id="measureOpts" class="sub"><button id="measureClear">Ölçüleri temizle</button></div>
+    </div>
+    <div id="mapCtl" role="group" aria-label="Görünüm">
+      <button id="vReset" title="Görünümü sıfırla" aria-label="Görünümü sıfırla"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5"/></svg></button>
+      <button id="vZoomIn" title="Yakınlaştır" aria-label="Yakınlaştır"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+      <button id="vZoomOut" title="Uzaklaştır" aria-label="Uzaklaştır"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+      <button id="vLabels" title="Etiketleri gizle/göster" aria-label="Etiketleri gizle/göster" aria-pressed="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12l9-9h9v9l-9 9zM16 8h.01"/></svg></button>
+    </div>
+    <div id="structPanel" hidden></div>
+    <div id="selPanel" hidden>
+      <h2><span id="selName"></span><button id="lockBtn" hidden></button></h2>
+      <div id="selRoom"></div>
+      <div class="row"><div class="sw" id="selSwatches"></div><input type="color" id="sel-color" title="Özel renk"></div>
+      <div class="grid4">
+        <div><label for="sel-w">Gen. cm</label><input id="sel-w" type="number" min="1" step="5"></div>
+        <div><label for="sel-d">Der. cm</label><input id="sel-d" type="number" min="1" step="5"></div>
+        <div><label for="sel-h">Yük. cm</label><input id="sel-h" type="number" min="1" step="5"></div>
+        <div><label for="sel-y">Yerden</label><input id="sel-y" type="number" min="0" step="5"></div>
+      </div>
+      <div class="prod">
+        <label>Ürün linki<input id="sel-link" type="url" inputmode="url" autocomplete="off"></label>
+        <div class="row"><label>Fiyat (₺)<input id="sel-price" type="number" min="0" step="any"></label><label>Marka / not<input id="sel-brand"></label></div>
+        <a id="sel-go" target="_blank" rel="noopener noreferrer" hidden>Ürüne git ↗</a>
+      </div>
+      <div class="row">
+        <button id="rotL" title="-15° (Shift+R)">↺</button><span id="sel-rot"></span><button id="rotR" title="+15°">↻</button>
+        <button id="rot90" title="R">90°</button><button id="dup" title="Cmd/Ctrl+D">Kopyala</button><button id="del" class="danger" title="Delete">Sil</button>
+      </div>
+      <p id="lockNote" hidden>Sabit eleman (mutfak, dolap). Taşımak için kilidi aç.</p>
+    </div>
+    <div id="noteBox" hidden>
+      <h2><span id="noteNum"></span><button id="noteClose" title="Kapat (Esc)" aria-label="Kapat">✕</button></h2>
+      <div class="pill" style="margin-bottom:8px"><button data-kind="todo">Yapılacak</button><button data-kind="bug">Hata</button></div>
+      <textarea id="noteText" rows="4" placeholder="Ne yapılsın / ne yanlış? Örn: buraya 240 cm kanepe, duvar burada taşıyor…"></textarea>
+      <div id="notePhotos"></div>
+      <label class="btn photo-add">Fotoğraf ekle <small>ya da yapıştır / sürükle</small><input type="file" id="notePhotoIn" accept="image/*" multiple hidden></label>
+      <div class="row" style="margin-top:8px"><label class="chk" style="margin:0;flex:1"><input type="checkbox" id="noteDone"> Yapıldı</label><button id="noteDel" class="danger">Sil</button></div>
+    </div>
+    <div id="rpanel" hidden role="complementary" aria-label="Render">
+      <h2>Render<button class="x" title="Kapat: render durur" aria-label="Kapat">✕</button></h2>
+      <button id="rpStart" class="pri" style="width:100%" title="Şimdiki kamera açısından render al; bitince galeriye kaydedilir">Yeni render</button>
+      <h3>Önceki renderlar</h3>
+      <div id="rpGallery"></div>
+      <details id="rpMore"><summary>Kamera ve ışık</summary>
+      <h3>Bakış açıları</h3>
+      <button id="vwAdd" style="width:100%">＋ Bu açıyı kaydet</button>
+      <div id="vwList"></div>
+      <h3>Gün ışığı <small>İstanbul · 41.01 K, 28.98 D</small></h3>
+      <label class="chk"><input type="checkbox" id="dlOn"> Güneşi tarih ve saate göre ayarla</label>
+      <label class="set" for="dlNorth" title="Planda kuzeyin yönü: 0° = yukarı, 90° = sağ">Kuzey yönü<span class="row"><input type="range" id="dlNorth" min="0" max="359" step="1"><output id="dlNorthVal"></output></span></label>
+      <label class="set" for="dlDate">Tarih<input type="date" id="dlDate"></label>
+      <label class="set" for="dlTime">Saat<span class="row"><input type="range" id="dlTime" min="5" max="21" step="0.25"><output id="dlTimeVal"></output></span></label>
+      <small id="dlInfo"></small>
+      <h3>Pencere manzarası <small>yalnızca renderda</small></h3>
+      <label class="set" for="skyBg">Manzara<select id="skyBg"></select></label>
+      <label class="btn photo-add" id="skyPhotoBtn" hidden>Fotoğraf seç <small>panorama (2:1) ya da normal fotoğraf</small><input type="file" id="skyPhotoIn" accept="image/*" hidden></label>
+      <label class="set" for="skyTurn" id="skyTurnRow" hidden title="Fotoğrafı pencerelerin önünde döndür">Yön<span class="row"><input type="range" id="skyTurn" min="0" max="359" step="1"><output id="skyTurnVal"></output></span></label>
+      <small id="skyInfo"></small>
+      <h3>Akşam ışıkları</h3>
+      <label class="set" for="skyEve" title="Lambalar ışık verir; lambası olmayan odaya tavan lambası konur">Lambalar<select id="skyEve"><option value="auto">Güneş batınca yanar</option><option value="on">Akşam: hep yanar, güneş yok</option><option value="off">Kapalı</option></select></label>
+      <small id="eveInfo"></small>
+      </details>
+    </div>
+    <div id="setModal" hidden><div id="setBox" role="dialog" aria-label="Ayarlar"><header><h2>Ayarlar</h2><button class="x" aria-label="Kapat">✕</button></header>
+      <div class="setbody"><div class="settabs" role="tablist" aria-orientation="vertical" aria-label="Ayar kategorileri"><button type="button" role="tab" id="sett-gorunum" data-tab="gorunum" aria-controls="setp-gorunum" aria-selected="false" tabindex="-1">Görünüm</button><button type="button" role="tab" id="sett-duzenleme" data-tab="duzenleme" aria-controls="setp-duzenleme" aria-selected="false" tabindex="-1">Düzenleme</button><button type="button" role="tab" id="sett-gez" data-tab="gez" aria-controls="setp-gez" aria-selected="false" tabindex="-1">Gez</button><button type="button" role="tab" id="sett-render" data-tab="render" aria-controls="setp-render" aria-selected="false" tabindex="-1">Render</button><button type="button" role="tab" id="sett-genel" data-tab="genel" aria-controls="setp-genel" aria-selected="false" tabindex="-1">Genel</button></div>
+      <div class="setpanes"><section id="setp-gorunum" class="setpane" role="tabpanel" aria-labelledby="sett-gorunum" tabindex="0" hidden><h3>Görünüm</h3><div class="set" role="group" aria-labelledby="qLbl"><span class="lbl"><b id="qLbl">Detay</b><small>Basit: hızlı, düz boyama. Gerçekçi: gölge ve doku.</small></span><span class="pill" data-def="hq"><button data-q="low">Basit</button><button data-q="hq">Gerçekçi</button></span></div><div class="set"><label for="setShadows"><b>Gölgeler</b><small>Yalnızca Gerçekçi detayda ve plan dışı görünümlerde etkili.</small></label><input type="checkbox" role="switch" id="setShadows" data-def="1" checked></div><div class="set"><label for="lowWalls"><b>3D'de duvarları alçalt</b><small>3D görünümde duvarlar alçak çizilir, içerisi görünür.</small></label><input type="checkbox" role="switch" id="lowWalls" data-def="1" checked></div><div class="set"><label for="setLabels"><b>Oda etiketleri</b><small>Odaların adını planda ve 3D'de yazar.</small></label><input type="checkbox" role="switch" id="setLabels" data-def="1" checked></div><div class="set"><label for="setArea"><b>Oda alanı (m²)</b><small>Oda etiketinin yanında metrekareyi gösterir.</small></label><input type="checkbox" role="switch" id="setArea" data-def="1" checked></div><div class="set"><label for="setPins"><b>Not iğneleri</b><small>Bıraktığın notların iğnelerini gösterir.</small></label><input type="checkbox" role="switch" id="setPins" data-def="1" checked></div><div class="set"><label for="setHint"><b>İpucu çubuğu</b><small>Altta, seçili araca göre kısa kullanım ipucu çıkar.</small></label><input type="checkbox" role="switch" id="setHint" data-def="1" checked></div><button type="button" class="setreset">Varsayılanlara dön</button></section><section id="setp-duzenleme" class="setpane" role="tabpanel" aria-labelledby="sett-duzenleme" tabindex="0" hidden><h3>Düzenleme</h3><div class="set"><label for="snapStep"><b>Yakalama adımı</b><small>Eşyayı sürüklerken bu adımın katlarına oturur.</small></label><select id="snapStep" data-def="0.02"><option value="0.01">1 cm</option><option value="0.02">2 cm</option><option value="0.05">5 cm</option><option value="0.1">10 cm</option></select></div><div class="set"><label for="clearance"><b>Geçiş kontrolü</b><small>Kapı açılımına ve kapı önündeki 80 cm geçişe taşan eşyaları kırmızı gösterir.</small></label><input type="checkbox" role="switch" id="clearance" data-def="1" checked></div><button type="button" class="setreset">Varsayılanlara dön</button></section><section id="setp-gez" class="setpane" role="tabpanel" aria-labelledby="sett-gez" tabindex="0" hidden><h3>Gez</h3><div class="set"><label for="fov"><b>Görüş açısı</b><small>Gez kamerasının açısı (geniş açı için artır).</small></label><input type="range" id="fov" data-def="72" min="50" max="110" step="1"> <output id="fovVal"></output>°</div><div class="set"><label for="setCollide"><b>Duvar ve eşyalara çarp</b><small>Açıkken Gez modunda duvarların ve eşyaların içinden geçemezsin.</small></label><input type="checkbox" role="switch" id="setCollide" data-def="1" checked></div><div class="set"><label for="setMouse"><b>Fare hassasiyeti</b><small>Gez modunda bakış dönüşünün hızı.</small></label><select id="setMouse" data-def="normal"><option value="low">Düşük</option><option value="normal" selected>Normal</option><option value="high">Yüksek</option></select></div><button type="button" class="setreset">Varsayılanlara dön</button></section><section id="setp-render" class="setpane" role="tabpanel" aria-labelledby="sett-render" tabindex="0" hidden><h3>Render</h3><div class="set"><label for="ptMax"><b>Örnek sayısı</b><small>Fazlası daha temiz, daha yavaş. Yeni renderlar için.</small></label><select id="ptMax" data-def="400"><option>100</option><option>200</option><option>400</option><option>800</option><option>1500</option></select></div><div class="set"><label for="ptScale"><b>Çözünürlük</b><small>Düşük çözünürlük çok daha hızlı.</small></label><select id="ptScale" data-def="1"><option value="0.5">%50</option><option value="0.75">%75</option><option value="1">%100</option></select></div><div class="set"><label for="ptBounces"><b>Işık sekmesi</b><small>Işığın kaç kez seksin; az = hızlı, köşeler daha karanlık.</small></label><select id="ptBounces" data-def="10"><option>3</option><option>5</option><option>10</option></select></div><button type="button" class="setreset">Varsayılanlara dön</button></section><section id="setp-genel" class="setpane" role="tabpanel" aria-labelledby="sett-genel" tabindex="0" hidden><h3>Genel</h3><div class="set"><label for="liveReload"><b>Güncellemede otomatik yenile</b><small>Kod değişince sayfa kendini yeniler. Yenileme Geri al geçmişini sıfırlar.</small></label><input type="checkbox" role="switch" id="liveReload" data-def="1" checked></div><div class="set"><label for="lang"><b>Arayüz dili</b><small>Henüz etkisi yok: arayüz çevirisi açık kaynak sürümü için hazırlanıyor.</small></label><select id="lang" data-def="tr"><option value="tr">Türkçe</option><option value="en">English</option></select></div><button type="button" class="setreset">Varsayılanlara dön</button></section></div></div>
+    </div></div>
+    <div id="modelModal" hidden><div id="modelBox" role="dialog" aria-label="Model detayı"><header><h2></h2><button class="add">Ekle</button><button class="x" aria-label="Kapat">✕</button></header><p></p><div class="mv"></div></div></div>
+    <div id="viewer" hidden><header><b></b><small>sürükle = döndür · tekerlek = yakınlaş · sağ tık = kaydır</small><button class="x" aria-label="Kapat">✕</button></header></div>
+    <div id="rpModal" hidden role="dialog" aria-label="Render"><div id="rpCanvas"></div><div class="rp-bar"><i id="rpBar"></i></div><small id="rpStat"></small><div class="row"><button id="rpFinish" title="Şimdiki görüntüyü galeriye kaydet">Bitir ve kaydet</button><button id="rpStop" class="danger">Vazgeç</button></div><div id="rpAsk" class="row" hidden role="alertdialog" aria-labelledby="rpAskQ"><span id="rpAskQ"></span><button id="rpAskSave" class="on">Kaydet ve kapat</button><button id="rpAskDrop" class="danger">Kaydetmeden kapat</button><button id="rpAskGo">Devam et</button></div></div>
+    <div id="rpView" hidden role="dialog" aria-label="Render"><img alt="Render"><div class="row"><b id="rpViewInfo"></b><button id="rpAgain">Bu açıdan yeniden render</button><a id="rpDl" class="btn" download>İndir</a><button id="rpDel" class="danger">Sil</button><button id="rpViewX">Kapat</button></div></div>
+    <div id="lightbox" hidden title="Kapatmak için tıkla"><img alt="Not fotoğrafı"></div>
+<div id="crosshair" hidden></div><div id="hint"></div></div>
+</main>
+<div id="listModal" hidden><div id="listBox" role="dialog" aria-label="Ürün listesi"><header><h2>Ürün listesi</h2><button id="listCsv">CSV indir</button><button id="listPrint">Yazdır / PDF</button><button class="x" aria-label="Kapat">✕</button></header>
+  <h2 class="print-title" id="listTitle"></h2><p class="print-sub"><span id="listSub"></span><br><span id="listSummary"></span></p>
+  <table id="listTable"><thead></thead><tfoot></tfoot></table>
+  <p class="print-hint">Yazdırırken "Üstbilgi ve altbilgi" seçeneğini kapatırsan sayfa daha temiz çıkar.</p>
+</div></div>
+<div id="start" hidden>
+  <header><h1 class="brand">Ev Tasarım · Projeler</h1><button id="newProj" class="on">Yeni proje</button></header>
+  <p id="startMsg" role="alert"></p>
+  <div id="projGrid" aria-label="Projeler"></div>
+</div>
+<div id="newModal" hidden><form id="newBox" role="dialog" aria-label="Yeni proje"><header><h2>Yeni proje</h2><button type="button" class="x" aria-label="Kapat">✕</button></header>
+  <label class="set">Ad<input type="text" name="name" required maxlength="80" placeholder="Örn. Yazlık ev"></label>
+  <h3>Nasıl başlasın?</h3>
+  <label class="set"><span><input type="radio" name="kind" value="rect" checked> Boş dikdörtgen<small>Tek oda, 20 cm duvarlar, ön duvarda bir kapı</small></span></label>
+  <label class="set">En (cm)<input type="number" name="w" value="400" min="100" max="3000" step="10" required></label>
+  <label class="set">Derinlik (cm)<input type="number" name="d" value="300" min="100" max="3000" step="10" required></label>
+  <!-- hooks for later (ROADMAP.md): kind="draw" (draw walls yourself), kind="photo" (floor plan photo via a Claude workflow) -->
+  <label class="set" title="Yakında"><span><input type="radio" name="kind" value="draw" disabled> Duvarları kendin çiz<small>Yakında</small></span></label>
+  <label class="set" title="Yakında: kat planı fotoğrafını Claude'a verip duvarları ondan çıkarma"><span><input type="radio" name="kind" value="photo" disabled> Kat planı fotoğrafından<small>Yakında (Claude ile)</small></span></label>
+  <div class="foot"><button type="button" class="x">İptal</button><button type="submit" class="on">Oluştur ve aç</button></div>
+</form></div>
+<script type="module" src="./start.js"></script>
+<script>
+// Live reload with serve.py: reload when a code file changes; wait while the user is typing so a note draft is not lost.
+(() => {
+  let v = null;
+  // ask for this tab's own project only, so another project's plan.json write does not reload it (start screen: all)
+  const p = new URLSearchParams(location.search).get('p'), url = '/__version' + (p && /^[a-z0-9-]{2,40}$/.test(p) ? '?p=' + p : '');
+  // the Yapı tool writes plan.json itself: hold reloads while it saves, then adopt the new version
+  window.evSyncVersion = async () => { try { v = await (await fetch(url)).text(); } catch {} };
+  setInterval(async () => {
+    try {
+      const n = await (await fetch(url)).text();
+      if (v === null) v = n;
+      else if (localStorage.getItem('ev-livereload') === '0') v = n; // turned off in ⚙ Ayarlar
+      else if (n !== v && !window.evHold && !document.activeElement?.matches('input, textarea, select, [contenteditable]')) location.reload();
+    } catch {}
+  }, 1000);
+})();
+</script>
+</body>
+</html>

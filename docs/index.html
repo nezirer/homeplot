@@ -1,0 +1,511 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Homeplot: design your own home with Claude</title>
+<meta name="description" content="Homeplot is an open-source, browser-based tool to design your own home at its real measurements, with Claude Code: plan, 3D dollhouse and walk views, your own furniture as exact-size 3D models.">
+<meta name="color-scheme" content="light dark">
+<meta property="og:title" content="Homeplot">
+<meta property="og:description" content="Design your own home at its real measurements, with Claude. Open source, runs locally.">
+<meta property="og:image" content="img/hero-room.svg">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='3' width='26' height='26' rx='3' fill='%23b4552d'/%3E%3Cpath d='M9 23V9h9' stroke='%23fbf8f2' stroke-width='3' fill='none'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --paper: #f6f1e8; --paper-2: #efe7da; --card: #fbf8f2; --line: #ddd2c1; --line-2: #c9bba6;
+  --ink: #2b241e; --ink-2: #5a4e42; --mute: #6f6253;
+  --accent: #a84b26; --accent-ink: #fff8f1; --accent-soft: #f1ddd0; --sage: #536147; --sage-soft: #e3e7d9;
+  --code: #2b241e; --code-ink: #f3ece0;
+  --serif: 'Fraunces', Georgia, 'Times New Roman', serif;
+  --sans: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
+  --r: 6px; --wrap: 1120px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #1c1814; --paper-2: #231e19; --card: #2a241f; --line: #3d352d; --line-2: #54493e;
+    --ink: #f1e8db; --ink-2: #d2c4b2; --mute: #ad9f8e;
+    --accent: #e48a5f; --accent-ink: #1c1814; --accent-soft: #3d2a20; --sage: #a9b893; --sage-soft: #2c3127;
+    --code: #110e0b; --code-ink: #efe6d8;
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 17px/1.6 var(--sans); }
+/* Two-language copy: every visible string exists as <span lang="en"> and <span lang="tr">; the page shows one. */
+html[lang="en"] body [lang="tr"], html[lang="tr"] body [lang="en"] { display: none !important; }
+img { max-width: 100%; height: auto; display: block; }
+a { color: var(--accent); text-underline-offset: 3px; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 3px; }
+.wrap { max-width: var(--wrap); margin: 0 auto; padding: 0 24px; }
+@media (max-width: 480px) { .wrap { padding: 0 16px; } body { font-size: 16px; } }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.skip { position: absolute; left: -999px; top: 8px; background: var(--ink); color: var(--paper); padding: 8px 12px; z-index: 10; }
+.skip:focus { left: 8px; }
+h1, h2, h3 { font-family: var(--serif); font-weight: 600; line-height: 1.15; letter-spacing: -0.01em; margin: 0 0 .5em; }
+h1 { font-size: clamp(2.2rem, 5.4vw, 3.9rem); font-weight: 400; }
+h1 em { font-style: italic; color: var(--accent); }
+h2 { font-size: clamp(1.7rem, 3.4vw, 2.5rem); font-weight: 400; }
+h3 { font-size: 1.2rem; }
+p { margin: 0 0 1em; }
+code, kbd { font-family: var(--mono); font-size: .88em; }
+:not(pre) > code { background: var(--paper-2); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; }
+
+/* header */
+.top { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--paper) 92%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+.top .wrap { display: flex; align-items: center; gap: 20px; height: 60px; }
+.logo { display: flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; font: 600 1.15rem var(--serif); }
+.logo svg { flex: none; }
+.top nav { display: flex; gap: 18px; margin-left: auto; font-size: .93rem; }
+.top nav a { color: var(--ink-2); text-decoration: none; }
+.top nav a:hover { color: var(--accent); }
+.langbtn { font: 500 .85rem var(--mono); background: none; color: var(--ink); border: 1px solid var(--line-2); border-radius: 99px; padding: 5px 12px; cursor: pointer; min-height: 32px; }
+.langbtn:hover { border-color: var(--accent); }
+.gh { color: var(--ink); display: inline-flex; padding: 4px; }
+@media (max-width: 860px) { .top nav { display: none; } .langbtn { margin-left: auto; } }
+
+/* buttons */
+.btns { display: flex; flex-wrap: wrap; gap: 12px; margin: 28px 0 18px; }
+.btn { display: inline-flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 22px; border-radius: var(--r); font: 500 1rem var(--sans); text-decoration: none; border: 1px solid var(--ink); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn.primary:hover { filter: brightness(1.07); }
+.btn.ghost { color: var(--ink); }
+.btn.ghost:hover { background: var(--paper-2); }
+
+/* hero */
+.hero { padding: 64px 0 40px; border-bottom: 1px solid var(--line); background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px); background-size: 48px 48px; background-position: -1px -1px; }
+.hero .wrap { display: grid; grid-template-columns: 1.05fr 1fr; gap: 40px; align-items: center; }
+.hero-copy { background: var(--paper); padding: 8px 0; box-shadow: 0 0 0 24px var(--paper); }
+.eyebrow { font: 500 .8rem var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--sage); margin-bottom: 18px; }
+.lede { font-size: 1.15rem; color: var(--ink-2); max-width: 34em; }
+.status { font-size: .9rem; color: var(--mute); border-left: 3px solid var(--accent); padding-left: 12px; max-width: 36em; }
+.hero figure { margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px 18px 10px; }
+.hero figcaption, .cap { font: 400 .8rem var(--mono); color: var(--mute); margin-top: 6px; }
+@media (max-width: 860px) { .hero { padding-top: 40px; } .hero .wrap { grid-template-columns: 1fr; } }
+
+/* sections */
+section.s { padding: 88px 0; border-bottom: 1px solid var(--line); }
+section.alt { background: var(--paper-2); }
+.sh { display: grid; grid-template-columns: 180px 1fr; gap: 24px; margin-bottom: 40px; }
+.sh .num { font: 500 .8rem var(--mono); color: var(--mute); letter-spacing: .06em; padding-top: 14px; border-top: 2px solid var(--ink); align-self: start; }
+.sh p { color: var(--ink-2); max-width: 40em; margin: 0; }
+@media (max-width: 720px) { section.s { padding: 60px 0; } .sh { grid-template-columns: 1fr; gap: 12px; } .sh .num { width: 80px; } }
+
+/* steps */
+.steps { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; border: 1px solid var(--line-2); border-radius: 10px; background: var(--card); }
+.steps li { padding: 26px 22px; border-left: 1px solid var(--line); position: relative; }
+.steps li:first-child { border-left: 0; }
+.steps .n { font: 400 2.4rem/1 var(--serif); color: var(--accent); display: block; margin-bottom: 14px; }
+.steps p { color: var(--ink-2); font-size: .96rem; margin: 0; }
+@media (max-width: 900px) { .steps { grid-template-columns: 1fr 1fr; } .steps li:nth-child(3) { border-left: 0; } .steps li:nth-child(n+3) { border-top: 1px solid var(--line); } }
+@media (max-width: 540px) { .steps { grid-template-columns: 1fr; } .steps li { border-left: 0; } .steps li + li { border-top: 1px solid var(--line); } }
+
+/* features */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 16px; }
+.feat { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 22px; }
+.feat svg { color: var(--accent); margin-bottom: 12px; }
+.feat h3 { font-size: 1.08rem; margin-bottom: .35em; }
+.feat p { font-size: .94rem; color: var(--ink-2); margin: 0; }
+.soon-h { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin: 56px 0 8px; }
+.soon-h h3 { font-size: 1.45rem; font-weight: 400; margin: 0; }
+.soon-h p { color: var(--mute); margin: 0; font-size: .95rem; }
+.feat.soon { background: transparent; border-style: dashed; border-color: var(--line-2); }
+.feat.soon svg { color: var(--sage); }
+.badge { display: inline-block; font: 500 .7rem var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--sage); background: var(--sage-soft); border-radius: 99px; padding: 2px 9px; margin-bottom: 10px; }
+
+/* workflow */
+.wf { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+.panel { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 28px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.panel h3 { font-size: 1.45rem; font-weight: 400; margin: 0; }
+.panel > p { color: var(--ink-2); margin: 0; }
+.notecard { border: 1px solid var(--line-2); border-radius: 8px; padding: 14px 16px; background: var(--paper); font-size: .93rem; }
+.notecard b { font-family: var(--mono); color: var(--accent); font-weight: 500; margin-right: 6px; }
+.notecard .ph { display: inline-flex; gap: 6px; margin-top: 8px; }
+.notecard .ph span { width: 44px; height: 34px; border-radius: 4px; background: linear-gradient(135deg, var(--line-2), var(--line)); display: inline-block; }
+.term { white-space: pre; background: var(--code); color: var(--code-ink); border-radius: 8px; padding: 14px 16px; font: 400 .84rem/1.6 var(--mono); overflow-x: auto; }
+.term .p { color: #e48a5f; } .term .c { color: #a9b893; } .term .m { color: #9d917f; }
+.phases { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; counter-reset: ph; }
+.phases li { display: grid; grid-template-columns: 44px 1fr; gap: 14px; align-items: start; padding: 12px 0; border-top: 1px solid var(--line); }
+.phases li:first-child { border-top: 0; }
+.phases .ic { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
+.phases b { display: block; font-weight: 600; }
+.phases span.d { color: var(--ink-2); font-size: .93rem; }
+.models { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 4px; }
+.models figure { margin: 0; background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 6px; }
+.models figcaption { white-space: nowrap; letter-spacing: -.03em; font: 400 .68rem var(--mono); color: var(--mute); text-align: center; padding-top: 2px; }
+@media (max-width: 900px) { .wf { grid-template-columns: 1fr; } }
+@media (max-width: 480px) { .panel { padding: 20px 16px; } .models { grid-template-columns: 1fr 1fr; } }
+
+/* start */
+.start { display: grid; grid-template-columns: 1fr 1.35fr; gap: 40px; }
+.req { list-style: none; padding: 0; margin: 0 0 20px; }
+.req li { padding: 12px 0 12px 30px; border-top: 1px solid var(--line); position: relative; }
+.req li::before { content: ''; position: absolute; left: 4px; top: 21px; width: 12px; height: 2px; background: var(--accent); }
+.req small { display: block; color: var(--mute); font-size: .88rem; }
+.note { background: var(--accent-soft); border-radius: 8px; padding: 14px 16px; font-size: .94rem; }
+.cmd { position: relative; margin: 0 0 14px; }
+.cmd .lbl { font: 500 .78rem var(--mono); color: var(--mute); margin-bottom: 6px; display: block; }
+.cmd pre { margin: 0; background: var(--code); color: var(--code-ink); border-radius: 8px; padding: 16px 92px 16px 16px; font: 400 .9rem/1.65 var(--mono); overflow-x: auto; }
+.cmd pre .m { color: #9d917f; }
+.copy { position: absolute; right: 10px; bottom: 10px; font: 500 .78rem var(--sans); background: #3d352d; color: #f1e8db; border: 1px solid #54493e; border-radius: 5px; padding: 6px 10px; cursor: pointer; min-height: 32px; }
+.copy:hover { background: #54493e; }
+.start > div, .hero .wrap > * { min-width: 0; }
+@media (max-width: 860px) { .start { grid-template-columns: 1fr; } }
+
+/* faq */
+.faq { max-width: 820px; }
+.faq details { border-top: 1px solid var(--line-2); }
+.faq details:last-child { border-bottom: 1px solid var(--line-2); }
+.faq summary { cursor: pointer; padding: 20px 36px 20px 0; font: 400 1.2rem var(--serif); list-style: none; position: relative; }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::after { content: '+'; position: absolute; right: 6px; top: 16px; font: 400 1.5rem var(--mono); color: var(--accent); }
+.faq details[open] summary::after { content: '–'; }
+.faq .a { padding: 0 0 20px; color: var(--ink-2); max-width: 46em; }
+
+/* footer */
+footer { padding: 48px 0 56px; font-size: .9rem; color: var(--mute); }
+footer .wrap { display: flex; flex-wrap: wrap; gap: 24px 48px; justify-content: space-between; }
+footer p { margin: 0 0 6px; max-width: 42em; }
+footer a { color: var(--ink-2); }
+</style>
+</head>
+<body>
+<a class="skip" href="#main"><span lang="en">Skip to content</span><span lang="tr">İçeriğe geç</span></a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="logo" href="#top" aria-label="Homeplot">
+      <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="3" width="26" height="26" rx="3" fill="var(--accent)"/><path d="M9 23V9h9" stroke="var(--accent-ink)" stroke-width="3" fill="none"/></svg>
+      Homeplot
+    </a>
+    <nav aria-label="Sections">
+      <a href="#how"><span lang="en">How it works</span><span lang="tr">Nasıl çalışır</span></a>
+      <a href="#features"><span lang="en">Features</span><span lang="tr">Özellikler</span></a>
+      <a href="#ai"><span lang="en">Working with Claude</span><span lang="tr">Claude'la çalışmak</span></a>
+      <a href="#start"><span lang="en">Get started</span><span lang="tr">Başla</span></a>
+      <a href="#faq"><span lang="en">FAQ</span><span lang="tr">SSS</span></a>
+    </nav>
+    <button class="langbtn" id="langbtn" type="button"><span lang="en">TR<span class="sr"> (Türkçe)</span></span><span lang="tr">EN<span class="sr"> (English)</span></span></button>
+    <a class="gh" href="https://github.com/nezirer/homeplot" aria-label="GitHub">
+      <svg width="22" height="22" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+    </a>
+  </div>
+</header>
+
+<main id="main">
+<section class="hero" id="top">
+  <div class="wrap">
+    <div class="hero-copy">
+      <div class="eyebrow"><span lang="en">Open source · Runs on your machine · MIT</span><span lang="tr">Açık kaynak · Kendi bilgisayarında · MIT</span></div>
+      <h1><span lang="en">Your own home, to the centimetre. <em>Redesigned with Claude.</em></span><span lang="tr">Kendi evin, santimi santimine. <em>Claude'la yeniden tasarla.</em></span></h1>
+      <p class="lede"><span lang="en">Homeplot is a browser-based tool for designing the flat you actually live in: your real walls, doors and windows at their real measurements. You point at things and say what you want; Claude changes the design, and draws your own furniture as exact-size 3D models.</span><span lang="tr">Homeplot, gerçekten yaşadığın evi tasarlamak için tarayıcıda çalışan bir araç: duvarların, kapıların ve pencerelerin gerçek ölçüleriyle. Sen planın üstünde bir yeri işaretleyip ne istediğini söylersin; Claude tasarımı değiştirir, kendi mobilyalarını da birebir ölçüde 3D model olarak çizer.</span></p>
+      <div class="btns">
+        <a class="btn primary" href="https://github.com/nezirer/homeplot"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38v-1.49c-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 014 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span lang="en">View on GitHub</span><span lang="tr">GitHub'da gör</span></a>
+        <a class="btn ghost" href="#start"><span lang="en">Get started</span><span lang="tr">Başla</span> →</a>
+      </div>
+      <p class="status"><span lang="en">Early preview. It works today for its author's own flat; the public release is being prepared. Some features below are marked “coming at launch”.</span><span lang="tr">Erken sürüm. Bugün yazarının kendi evinde kullanılıyor; herkese açık sürüm hazırlanıyor. Aşağıda bazı özellikler “ilk sürümle geliyor” diye işaretli.</span></p>
+    </div>
+    <figure>
+      <img src="img/hero-room.svg" width="640" height="460" data-alt-en="Illustration: a sample living room in the 3D dollhouse view, walls cut low, with a sofa, coffee table, rug, door swing, a 5 by 4 metre measurement and two numbered note pins." data-alt-tr="Çizim: 3D maket görünümünde örnek bir salon; duvarlar alçaltılmış, kanepe, sehpa, halı, kapı açılımı, 5 × 4 metrelik ölçü ve iki numaralı not iğnesi." alt="Illustration: a sample living room in the 3D dollhouse view, walls cut low, with a sofa, coffee table, rug, door swing, a 5 by 4 metre measurement and two numbered note pins.">
+      <figcaption><span lang="en">Sample room, dollhouse view. Yours will be your flat, at its measurements.</span><span lang="tr">Örnek oda, maket görünümü. Seninki kendi evin olacak, kendi ölçüleriyle.</span></figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="s" id="how" aria-labelledby="how-h">
+  <div class="wrap">
+    <div class="sh">
+      <div class="num">01</div>
+      <div>
+        <h2 id="how-h"><span lang="en">How it works</span><span lang="tr">Nasıl çalışır</span></h2>
+        <p><span lang="en">There is no wall-drawing editor to learn. Claude builds and changes the plan; you look at it, move furniture around and say what is wrong.</span><span lang="tr">Öğrenmen gereken bir duvar çizim editörü yok. Planı Claude kurar ve değiştirir; sen bakarsın, mobilyaları yerleştirirsin, neyin yanlış olduğunu söylersin.</span></p>
+      </div>
+    </div>
+    <ol class="steps">
+      <li><span class="n" aria-hidden="true">1</span><h3><span lang="en">Bring your plan</span><span lang="tr">Planını getir</span></h3><p><span lang="en">Give Claude your floor plan and measurements: a drawing, a PDF, an export from a planning tool, or a tape-measure sketch. It writes the walls, doors, windows and rooms.</span><span lang="tr">Claude'a kat planını ve ölçüleri ver: bir çizim, PDF, bir planlama aracından alınmış dosya ya da metreyle aldığın ölçüler. Duvarları, kapıları, pencereleri ve odaları o yazar.</span></p></li>
+      <li><span class="n" aria-hidden="true">2</span><h3><span lang="en">Furnish it</span><span lang="tr">Döşe</span></h3><p><span lang="en">Drag pieces from the catalog, resize them to the centimetre, rotate, paint walls, pick floors.</span><span lang="tr">Katalogdan eşyaları sürükle, santimine kadar boyutlandır, döndür; duvarları boya, zemini seç.</span></p></li>
+      <li><span class="n" aria-hidden="true">3</span><h3><span lang="en">Leave notes</span><span lang="tr">Not bırak</span></h3><p><span lang="en">Pin a note anywhere, with photos if it helps: “this wall is solid, no window here”. Claude reads the notes and fixes the design.</span><span lang="tr">İstediğin yere not iğnesi koy, gerekirse fotoğrafla: “bu duvar dolu, burada pencere yok”. Claude notları okur, tasarımı düzeltir.</span></p></li>
+      <li><span class="n" aria-hidden="true">4</span><h3><span lang="en">See it</span><span lang="tr">Gör</span></h3><p><span lang="en">The page reloads on its own when Claude is done. Check the plan, the dollhouse, walk through it, measure, compare variants, or render a photoreal image in real daylight.</span><span lang="tr">Claude işini bitirince sayfa kendiliğinden yenilenir. Plana, maket görünümüne bak, içinde dolaş, ölç, alternatifleri karşılaştır ya da gerçek gün ışığında gerçekçi bir görüntü al.</span></p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="s alt" id="features" aria-labelledby="feat-h">
+  <div class="wrap">
+    <div class="sh">
+      <div class="num">02</div>
+      <div>
+        <h2 id="feat-h"><span lang="en">What it does</span><span lang="tr">Neler yapıyor</span></h2>
+        <p><span lang="en">Everything in this first group works today.</span><span lang="tr">Bu ilk gruptaki her şey bugün çalışıyor.</span></p>
+      </div>
+    </div>
+    <div class="grid">
+      <article class="feat">
+        <svg width="30" height="30" viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 26V4h22v22z"/><path d="M4 16h9v10M17 4v8h9"/><path d="M2 29h26M2 27v4M28 27v4" stroke-width="1.2"/></svg>
+        <h3><span lang="en">Your flat, real measurements</span><span lang="tr">Kendi evin, gerçek ölçüler</span></h3>
+        <p><span lang="en">Walls with their real thickness, doors with their swing, windows and balcony parapets. Everything snaps to a 1–10 cm grid.</span><span lang="tr">Gerçek kalınlığıyla duvarlar, açılım yönüyle kapılar, pencereler ve balkon korkulukları. Her şey 1–10 cm'lik ızgaraya oturur.</span></p>
+      </article>
+      <article class="feat">
+        <svg width="30" height="30" viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M15 3l12 6v12l-12 6-12-6V9z"/><path d="M3 9l12 6 12-6M15 15v12"/></svg>
+        <h3><span lang="en">Plan, dollhouse, walk</span><span lang="tr">Plan, maket, gezinti</span></h3>
+        <p><span lang="en">Switch with 1, 2, 3: a 2D plan, a 3D dollhouse with lowered walls so you can see in, and a first-person walk mode with adjustable field of view.</span><span lang="tr">1, 2, 3 tuşlarıyla geç: 2D plan, içini görebilmen için duvarları alçaltılmış 3D maket ve görüş açısı ayarlanabilen birinci şahıs gezinti modu.</span></p>
+      </article>
+      <article class="feat">
+        <svg width="30" height="30" viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="12" width="24" height="9" rx="2"/><path d="M6 12V8h18v4M5 21v4M25 21v4"/></svg>
+        <h3><span lang="en">Furniture catalog</span><span lang="tr">Mobilya kataloğu</span></h3>
+        <p><span lang="en">Search, filter by room, drag in. Resize with corner handles or type exact centimetres; rotate, duplicate, lock fixed units like the kitchen.</span><span lang="tr">Ara, odaya göre süz, sürükleyip bırak. Köşe tutamaklarıyla ya da santimi yazarak boyutlandır; döndür, kopyala, mutfak gibi sabit elemanları kilitle.</span></p>
+      </article>
+      <article class="feat">
+        <svg width="30" height="30" viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 5h16v6H5z"/><path d="M21 8h3v6H13v4"/><rect x="11" y="18" width="4" height="9" rx="1"/></svg>
+        <h3><span lang="en">Walls and floors</span><span lang="tr">Duvar ve zemin</span></h3>
+        <p><span lang="en">Paint each wall face its own colour, try parquet, tiles or stone per room (CC0 textures from Poly Haven).</span><span lang="tr">Her duvar yüzünü ayrı renge boya; her oda için parke, fayans ya da taş dene (Poly Haven'dan CC0 dokular).</span></p>
+      </article>
+      <article class="feat">
+        <svg width="30" height="30" viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M15 28s-8-8.5-8-15a8 8 0 0116 0c0 6.5-8 15-8 15z"/><circle cx="15" cy="13" r="3"/></svg>
+        <h3><span lang="en">Notes with photos</span><span lang="tr">Fotoğraflı notlar</span></h3>
+        <p><span lang="en">Numbered pins on the plan or in 3D. Paste or drop photos into a note. Notes are mirrored to a folder Claude reads.</span><span lang="tr">Planda ya da 3D'de numaralı iğneler. Nota fotoğraf yapıştır ya da sürükle. Notlar, Claude'un okuduğu bir klasöre de yazılır.</span></p>
+      </article>
+      <article class="feat">
+        <svg width="30" height="30" viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="7" width="13" height="11" rx="1.5"/><circle cx="9.5" cy="12.5" r="2.5"/><path d="M18 12h4M20 10l2 2-2 2"/><path d="M24 7l4 2v8l-4 2-4-2V9z"/></svg>
+        <h3><span lang="en">Your own furniture as 3D</span><span lang="tr">Kendi mobilyan 3D olarak</span></h3>
+        <p><span lang="en">Send photos and sizes as a catalog request; Claude draws a GLB at exact size and it shows up in the catalog with a thumbnail. Any third-party .glb works too.</span><span lang="tr">Fotoğrafları ve ölçüleri katalog isteği olarak gönder; Claude birebir ölçüde bir GLB çizer, küçük resmiyle kataloğa eklenir. Başka bir yerden aldığın .glb de olur.</span></p>
+      </article>
+      <article class="feat">
+        <svg width="30" height="30" viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="15" cy="15" r="5"/><path d="M15 2v4M15 24v4M2 15h4M24 15h4M5.8 5.8l2.8 2.8M21.4 21.4l2.8 2.8M5.8 24.2l2.8-2.8M21.4 8.6l2.8-2.8"/></svg>
+        <h3><span lang="en">Render studio</span><span lang="tr">Render stüdyosu</span></h3>
+        <p><span lang="en">A docked panel for path-traced, photoreal images: start, stop, replay, progress, save as PNG, and quality settings (samples, resolution, light bounces). The view stays usable while you frame the shot.</span><span lang="tr">Yol izlemeli (path tracing) gerçekçi görüntüler için yana yerleşen bir panel: başlat, durdur, tekrar oynat, ilerleme, PNG olarak kaydet; kalite ayarları (örnek sayısı, çözünürlük, ışık sekmesi). Kadrajı kurarken görünüm kullanılabilir kalır.</span></p>
+      </article>
+      <article class="feat">
+        <svg width="30" height="30" viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 22l8-12 6 8 4-5 6 9z"/><circle cx="22" cy="7" r="3"/></svg>
+        <h3><span lang="en">Viewpoints and real daylight</span><span lang="tr">Bakış açıları ve gerçek gün ışığı</span></h3>
+        <p><span lang="en">Save camera viewpoints with thumbnails and jump back to them. Set where north is, a date and a time, and the sun comes through your windows where it really would (İstanbul by default).</span><span lang="tr">Kamera açılarını küçük resimleriyle kaydet, istediğinde geri dön. Kuzeyin yönünü, tarihi ve saati gir; güneş pencerelerinden gerçekte nasıl giriyorsa öyle girsin (varsayılan konum İstanbul).</span></p>
+      </article>
+      <article class="feat">
+        <svg width="30" height="30" viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 12h24v7H3z"/><path d="M8 12v3M13 12v4M18 12v3M23 12v4"/><path d="M5 25h20M5 23v4M25 23v4" stroke-width="1.2"/></svg>
+        <h3><span lang="en">Measuring and clearances</span><span lang="tr">Ölçüm ve geçiş payları</span></h3>
+        <p><span lang="en">A measuring tool, live distances from the selected piece to the walls, and warnings when furniture blocks a door's swing or narrows a passage below 80 cm.</span><span lang="tr">Ölçüm aracı; seçili eşyanın duvarlara uzaklığı canlı olarak; bir eşya kapının açılmasını engellediğinde ya da geçişi 80 cm'nin altına daralttığında uyarı.</span></p>
+      </article>
+      <article class="feat">
+        <svg width="30" height="30" viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="6" y="4" width="18" height="23" rx="2"/><path d="M11 4v3h8V4M10 13h10M10 17h10M10 21h6"/></svg>
+        <h3><span lang="en">Products and shopping list</span><span lang="tr">Ürünler ve alışveriş listesi</span></h3>
+        <p><span lang="en">Add a link, price and brand to any piece. The shopping list groups everything by room with totals, and exports to CSV or prints to PDF.</span><span lang="tr">Her eşyaya link, fiyat ve marka ekle. Alışveriş listesi her şeyi odaya göre toplamlarıyla gösterir; CSV olarak indirilir ya da PDF olarak yazdırılır.</span></p>
+      </article>
+      <article class="feat">
+        <svg width="30" height="30" viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="6" width="24" height="18" rx="2"/><path d="M15 3v24"/><path d="M11 15H7M19 15h4"/></svg>
+        <h3><span lang="en">Variants, before and after</span><span lang="tr">Alternatifler, önce ve sonra</span></h3>
+        <p><span lang="en">Keep several designs of the same home and compare them with a before/after slider or side by side. Notes and requests are shared by all of them.</span><span lang="tr">Aynı evin birkaç farklı tasarımını sakla; önce/sonra kaydırıcısıyla ya da yan yana karşılaştır. Notlar ve istekler hepsinde ortak.</span></p>
+      </article>
+      <article class="feat">
+        <svg width="30" height="30" viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M8 11H18a6 6 0 010 12h-6"/><path d="M12 7L8 11l4 4"/></svg>
+        <h3><span lang="en">Undo, export, import</span><span lang="tr">Geri al, dışa ve içe aktar</span></h3>
+        <p><span lang="en">Undo and redo for the last 60 steps. Export the design as one JSON file and import it on another machine (note photos stay in the browser).</span><span lang="tr">Son 60 adımı geri al, ileri al. Tasarımı tek bir JSON dosyası olarak dışa aktar, başka bir bilgisayarda içe aktar (not fotoğrafları tarayıcıda kalır).</span></p>
+      </article>
+    </div>
+
+    <div class="soon-h">
+      <h3><span lang="en">Coming at launch</span><span lang="tr">İlk sürümle geliyor</span></h3>
+      <p><span lang="en">Not finished yet.</span><span lang="tr">Henüz bitmedi.</span></p>
+    </div>
+    <div class="grid">
+      <article class="feat soon">
+        <span class="badge"><span lang="en">In progress</span><span lang="tr">Yapılıyor</span></span>
+        <h3><span lang="en">Projects and a start screen</span><span lang="tr">Projeler ve başlangıç ekranı</span></h3>
+        <p><span lang="en">More than one home in the same install, picked from a start screen.</span><span lang="tr">Aynı kurulumda birden fazla ev; bir başlangıç ekranından seçilir.</span></p>
+      </article>
+      <article class="feat soon">
+        <span class="badge"><span lang="en">Coming</span><span lang="tr">Geliyor</span></span>
+        <h3><span lang="en">Plan from a photo</span><span lang="tr">Fotoğraftan plan</span></h3>
+        <p><span lang="en">Photograph a floor plan and a Claude workflow turns it into walls, doors and windows for you to check.</span><span lang="tr">Kat planının fotoğrafını çek; bir Claude iş akışı onu duvarlara, kapılara ve pencerelere çevirsin, sen de kontrol et.</span></p>
+      </article>
+      <article class="feat soon">
+        <span class="badge"><span lang="en">Coming</span><span lang="tr">Geliyor</span></span>
+        <h3><span lang="en">English interface</span><span lang="tr">İngilizce arayüz</span></h3>
+        <p><span lang="en">The app's interface is in Turkish today. An English translation, switchable in Settings, comes with the release.</span><span lang="tr">Uygulamanın arayüzü bugün Türkçe. Ayarlar'dan seçilebilen İngilizce çeviri ilk sürümle geliyor.</span></p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="s" id="ai" aria-labelledby="ai-h">
+  <div class="wrap">
+    <div class="sh">
+      <div class="num">03</div>
+      <div>
+        <h2 id="ai-h"><span lang="en">Working with Claude</span><span lang="tr">Claude'la çalışmak</span></h2>
+        <p><span lang="en">The app has no AI inside it. You run Claude Code in the project folder next to it, with your own Claude subscription. The app writes your notes and requests to files; Claude reads them, edits the code and models, and the open page reloads.</span><span lang="tr">Uygulamanın içinde yapay zekâ yok. Claude Code'u kendi Claude aboneliğinle, proje klasöründe yanında çalıştırırsın. Uygulama notlarını ve isteklerini dosyalara yazar; Claude onları okur, kodu ve modelleri düzenler, açık sayfa da yenilenir.</span></p>
+      </div>
+    </div>
+    <div class="wf">
+      <div class="panel">
+        <h3><span lang="en">Notes become fixes</span><span lang="tr">Notlar düzeltmeye dönüşür</span></h3>
+        <img src="img/sample-plan.svg" width="460" height="360" loading="lazy" data-alt-en="Illustration: plan view of a sample room with three numbered note pins: one on the back wall, one at the door, one in the open floor." data-alt-tr="Çizim: örnek bir odanın plan görünümü ve üç numaralı not iğnesi: biri arka duvarda, biri kapıda, biri boş zeminde." alt="Illustration: plan view of a sample room with three numbered note pins: one on the back wall, one at the door, one in the open floor.">
+        <div class="notecard">
+          <div><b>#1</b><span lang="en">This wall is solid, there's no window here. The window is 40 cm further right.</span><span lang="tr">Bu duvar dolu, burada pencere yok. Pencere 40 cm daha sağda.</span></div>
+          <div class="ph" aria-hidden="true"><span></span><span></span></div>
+        </div>
+<div class="term"><span class="p">&gt;</span> <span lang="en">read my open notes and fix them</span><span lang="tr">açık notlarımı oku ve düzelt</span>
+<span class="m">  Reading notlar/notlar.md (3 open) …</span>
+<span class="c">  ✓ #1 window moved 40 cm right, wall closed</span>
+<span class="c">  ✓ #2 door swing flipped to open inwards</span>
+<span class="m">  page reloaded</span></div>
+        <p class="cap"><span lang="en">Only you mark a note as done, after you've checked it.</span><span lang="tr">Notu “yapıldı” diye yalnızca sen işaretlersin, kontrol ettikten sonra.</span></p>
+      </div>
+
+      <div class="panel">
+        <h3><span lang="en">Photos become 3D models</span><span lang="tr">Fotoğraflar 3D modele dönüşür</span></h3>
+        <p><span lang="en">Open a catalog request with the piece's name, room, width × depth × height in cm and a few photos. Then ask Claude to draw it. A three-phase workflow runs:</span><span lang="tr">Eşyanın adı, odası, en × derinlik × yükseklik (cm) ve birkaç fotoğrafla bir katalog isteği aç. Sonra Claude'dan çizmesini iste. Üç aşamalı bir iş akışı çalışır:</span></p>
+        <ol class="phases">
+          <li><span class="ic" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M21 16l-5-5-8 8"/></svg></span><div><b><span lang="en">Analyse</span><span lang="tr">Analiz</span></b><span class="d"><span lang="en">Looks at every photo and writes a part-by-part spec: each panel, leg and handle with its size, position and colour.</span><span lang="tr">Her fotoğrafa bakar, parça parça bir tarif yazar: her panel, ayak ve kulp; ölçüsü, yeri ve rengiyle.</span></span></div></li>
+          <li><span class="ic" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M3 7l9 5 9-5M12 12v10"/></svg></span><div><b><span lang="en">Model</span><span lang="tr">Model</span></b><span class="d"><span lang="en">Builds the piece from simple shapes and exports a GLB. The export warns if the size is more than 2 cm off.</span><span lang="tr">Eşyayı basit şekillerden kurar ve GLB olarak dışa aktarır. Ölçü 2 cm'den fazla saparsa dışa aktarma uyarır.</span></span></div></li>
+          <li><span class="ic" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="6" width="9" height="12" rx="1.5"/><rect x="13" y="6" width="9" height="12" rx="1.5"/><path d="M5 12l2 2 3-4"/></svg></span><div><b><span lang="en">Check</span><span lang="tr">Kontrol</span></b><span class="d"><span lang="en">Renders front, 3/4 and side views, compares them with your photos and fixes what differs, up to two rounds.</span><span lang="tr">Önden, 3/4'ten ve yandan görüntü alır, fotoğraflarınla karşılaştırır, farkları düzeltir; en fazla iki tur.</span></span></div></li>
+        </ol>
+        <div class="models">
+          <figure><img src="img/model-sofa.webp" width="1000" height="800" loading="lazy" data-alt-en="3D model of a three-seat sofa in dark brown upholstery with two back cushions" data-alt-tr="Koyu kahve döşemeli, üç kişilik kanepenin 3D modeli" alt="3D model of a three-seat sofa in dark brown upholstery with two back cushions"><figcaption>260 × 100 × 72</figcaption></figure>
+          <figure><img src="img/model-vanity.webp" width="1000" height="800" loading="lazy" data-alt-en="3D model of a wooden bathroom vanity with a white countertop basin" data-alt-tr="Üstünde beyaz tezgah üstü lavabo olan ahşap banyo dolabının 3D modeli" alt="3D model of a wooden bathroom vanity with a white countertop basin"><figcaption>80 × 46 × 85</figcaption></figure>
+          <figure><img src="img/model-wardrobe.webp" width="1000" height="800" loading="lazy" data-alt-en="3D model of a white four-door wardrobe" data-alt-tr="Dört kapaklı beyaz gardırobun 3D modeli" alt="3D model of a white four-door wardrobe"><figcaption>180 × 60 × 220</figcaption></figure>
+          <figure><img src="img/model-fridge.webp" width="1000" height="800" loading="lazy" data-alt-en="3D model of a dark grey fridge-freezer" data-alt-tr="Koyu gri buzdolabının 3D modeli" alt="3D model of a dark grey fridge-freezer"><figcaption>75 × 68 × 190</figcaption></figure>
+        </div>
+        <p class="cap"><span lang="en">Catalog models from the app, sizes in cm. Simple shapes, exact sizes.</span><span lang="tr">Uygulamanın kataloğundan modeller, ölçüler cm. Basit şekiller, birebir ölçü.</span></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="s alt" id="start" aria-labelledby="start-h">
+  <div class="wrap">
+    <div class="sh">
+      <div class="num">04</div>
+      <div>
+        <h2 id="start-h"><span lang="en">Get started</span><span lang="tr">Başla</span></h2>
+        <p><span lang="en">Setup is aimed at people who are comfortable in a terminal. If <code>git clone</code> and <code>cd</code> look familiar, you'll be fine.</span><span lang="tr">Kurulum, terminalde rahat edenlere göre. <code>git clone</code> ve <code>cd</code> sana tanıdık geliyorsa sorun yok.</span></p>
+      </div>
+    </div>
+    <div class="start">
+      <div>
+        <h3><span lang="en">You'll need</span><span lang="tr">Gerekenler</span></h3>
+        <ul class="req">
+          <li><a href="https://claude.com/claude-code">Claude Code</a> <span lang="en">and a Claude subscription</span><span lang="tr">ve bir Claude aboneliği</span><small><span lang="en">For notes, plan changes and new models. The app itself runs without it.</span><span lang="tr">Notlar, plan değişiklikleri ve yeni modeller için. Uygulamanın kendisi onsuz da çalışır.</span></small></li>
+          <li>Python 3<small><span lang="en">Runs the small local server.</span><span lang="tr">Küçük yerel sunucuyu çalıştırır.</span></small></li>
+          <li>Node.js<small><span lang="en">Exports furniture models to GLB, and runs the tests.</span><span lang="tr">Mobilya modellerini GLB'ye aktarır, testleri çalıştırır.</span></small></li>
+          <li><span lang="en">A modern desktop browser</span><span lang="tr">Güncel bir masaüstü tarayıcı</span><small><span lang="en">Chrome, Edge, Firefox or Safari with WebGL 2.</span><span lang="tr">WebGL 2 destekli Chrome, Edge, Firefox ya da Safari.</span></small></li>
+        </ul>
+        <p class="note"><span lang="en">No account, no cloud database. Your design lives in your browser; notes and photos are also written to a folder in the project on your own disk.</span><span lang="tr">Hesap yok, bulut veritabanı yok. Tasarımın tarayıcında durur; notlar ve fotoğraflar ayrıca kendi diskindeki proje klasörüne yazılır.</span></p>
+      </div>
+      <div>
+        <div class="cmd">
+          <span class="lbl"><span lang="en">1 · Get the code</span><span lang="tr">1 · Kodu indir</span></span>
+<pre><code>git clone https://github.com/nezirer/homeplot.git
+cd homeplot
+npm install</code></pre>
+          <button class="copy" type="button"><span lang="en">Copy</span><span lang="tr">Kopyala</span></button>
+        </div>
+        <div class="cmd">
+          <span class="lbl"><span lang="en">2 · Start the app, then open http://localhost:8780</span><span lang="tr">2 · Uygulamayı başlat, sonra http://localhost:8780'i aç</span></span>
+<pre><code>python3 serve.py</code></pre>
+          <button class="copy" type="button"><span lang="en">Copy</span><span lang="tr">Kopyala</span></button>
+        </div>
+        <div class="cmd">
+          <span class="lbl"><span lang="en">3 · In a second terminal, in the same folder</span><span lang="tr">3 · İkinci bir terminalde, aynı klasörde</span></span>
+<pre><code>claude</code></pre>
+          <button class="copy" type="button"><span lang="en">Copy</span><span lang="tr">Kopyala</span></button>
+        </div>
+        <div class="cmd">
+          <span class="lbl"><span lang="en">4 · Things to say to Claude</span><span lang="tr">4 · Claude'a söyleyebileceklerin</span></span>
+<pre><code><span lang="en">Here is my floor plan (plan.pdf). Build my flat from it.
+Read my open notes and fix them.
+Draw catalog request 3.</span><span lang="tr">Kat planım bu (plan.pdf). Evimi buna göre kur.
+Açık notlarımı oku ve düzelt.
+3 numaralı katalog isteğini çiz.</span></code></pre>
+          <button class="copy" type="button"><span lang="en">Copy</span><span lang="tr">Kopyala</span></button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="s" id="faq" aria-labelledby="faq-h">
+  <div class="wrap">
+    <div class="sh">
+      <div class="num">05</div>
+      <div><h2 id="faq-h"><span lang="en">Questions</span><span lang="tr">Sorular</span></h2></div>
+    </div>
+    <div class="faq">
+      <details>
+        <summary><span lang="en">What does it cost?</span><span lang="tr">Ücreti ne?</span></summary>
+        <div class="a"><p><span lang="en">Homeplot is free and MIT-licensed. The AI part runs through Claude Code on your own Claude subscription, so it uses your plan's usage like any other Claude Code work. Drawing a model runs several agents in a row and uses noticeably more than fixing a note.</span><span lang="tr">Homeplot ücretsiz ve MIT lisanslı. Yapay zekâ kısmı kendi Claude aboneliğinle Claude Code üzerinden çalışır; yani diğer Claude Code işlerin gibi planının kullanım hakkından yer. Bir model çizdirmek arka arkaya birkaç ajan çalıştırır, bir notu düzeltmekten belirgin biçimde fazla kullanım harcar.</span></p></div>
+      </details>
+      <details>
+        <summary><span lang="en">Where does my data go?</span><span lang="tr">Verilerim nereye gidiyor?</span></summary>
+        <div class="a"><p><span lang="en">The design is stored in your browser (localStorage, photos in IndexedDB). The local server also writes your notes, requests and their photos to a <code>notlar/</code> folder in the project, so Claude can read them. There is no Homeplot server and no account.</span><span lang="tr">Tasarım tarayıcında saklanır (localStorage, fotoğraflar IndexedDB'de). Yerel sunucu, Claude okuyabilsin diye notlarını, isteklerini ve fotoğraflarını projedeki <code>notlar/</code> klasörüne de yazar. Ayrı bir Homeplot sunucusu yok, hesap da yok.</span></p><p><span lang="en">Two things do leave your machine: when Claude reads a note, a plan or a photo, that content is sent to Anthropic like anything else you show Claude Code. And the page loads three.js from a public CDN (jsDelivr).</span><span lang="tr">İki şey bilgisayarından çıkar: Claude bir notu, planı ya da fotoğrafı okuduğunda, bu içerik Claude Code'a gösterdiğin her şey gibi Anthropic'e gider. Bir de sayfa three.js'i herkese açık bir CDN'den (jsDelivr) yükler.</span></p></div>
+      </details>
+      <details>
+        <summary><span lang="en">How accurate are the models?</span><span lang="tr">Modeller ne kadar doğru?</span></summary>
+        <div class="a"><p><span lang="en">Sizes are exact: a model fills the width, depth and height you gave, and the export warns when it's more than 2 cm off. Detail is simplified: pieces are built from boxes, cylinders and soft upholstery shapes with plain materials, no photo textures. Think architect's model, not product photo. Good enough to judge fit, proportion and colour; not for checking fabric or grain.</span><span lang="tr">Ölçüler birebir: model verdiğin eni, derinliği ve yüksekliği tam doldurur; 2 cm'den fazla sapma olursa dışa aktarma uyarır. Ayrıntı ise sadeleştirilmiş: eşyalar kutu, silindir ve yumuşak döşeme şekillerinden, düz malzemelerle kurulur, fotoğraf dokusu yok. Ürün fotoğrafı değil, mimari maket gibi düşün. Sığıyor mu, oranı ve rengi nasıl durur, onu görmeye yeter; kumaşın ya da ahşap deseninin ayrıntısına bakmaya yetmez.</span></p><p><span lang="en">The flat is as accurate as the measurements you give. A plan drawing with wrong dimensions gives a wrong model; notes are how you correct it.</span><span lang="tr">Ev de verdiğin ölçüler kadar doğru olur. Ölçüleri hatalı bir plan hatalı bir model verir; düzeltmenin yolu notlar.</span></p></div>
+      </details>
+      <details>
+        <summary><span lang="en">Can I use it without Claude?</span><span lang="tr">Claude olmadan kullanabilir miyim?</span></summary>
+        <div class="a"><p><span lang="en">Yes, to arrange furniture, paint, render and walk around. You can draw and move walls, doors and windows yourself with the Yapı (structure) tool. Setting up your flat from a floor plan and drawing new furniture models is where Claude (or any AI model through its API) comes in.</span><span lang="tr">Evet; mobilya yerleştirmek, boyamak, render almak ve gezinmek için. Duvarları, kapıları ve pencereleri Yapı aracıyla kendin çizip taşıyabilirsin. Evini kat planından kurmak ve yeni mobilya modeli çizmek Claude'un (ya da API'si üzerinden başka bir yapay zekâ modelinin) işi.</span></p></div>
+      </details>
+      <details>
+        <summary><span lang="en">Can I bring 3D models from elsewhere?</span><span lang="tr">Başka yerden 3D model getirebilir miyim?</span></summary>
+        <div class="a"><p><span lang="en">Any <code>.glb</code> works: from a manufacturer, a 3D site, or your own modelling tool. Put it in <code>models/</code> and add an entry with its real width, depth and height. Its origin should be the floor centre with the front facing +z.</span><span lang="tr">Her <code>.glb</code> olur: üreticiden, bir 3D sitesinden ya da kendi modelleme aracından. <code>models/</code> klasörüne koy, gerçek eni, derinliği ve yüksekliğiyle bir kayıt ekle. Orijini zeminin ortasında, önü +z yönüne bakıyor olmalı.</span></p></div>
+      </details>
+      <details>
+        <summary><span lang="en">Does it work on a phone or tablet?</span><span lang="tr">Telefonda ya da tablette çalışır mı?</span></summary>
+        <div class="a"><p><span lang="en">It's built for a desktop browser with a mouse and keyboard. The walk mode and the path tracer in particular need a desktop. Claude Code also runs on your computer.</span><span lang="tr">Fare ve klavyeyle masaüstü tarayıcı için yapıldı. Özellikle gezinti modu ve path tracing masaüstü ister. Claude Code da bilgisayarında çalışıyor zaten.</span></p></div>
+      </details>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>
+      <p><strong style="color:var(--ink)">Homeplot</strong> · <span lang="en">Released under the <a href="https://github.com/nezirer/homeplot/blob/main/LICENSE">MIT License</a>.</span><span lang="tr"><a href="https://github.com/nezirer/homeplot/blob/main/LICENSE">MIT lisansıyla</a> yayımlanır.</span></p>
+      <p><span lang="en">Built on <a href="https://threejs.org">three.js</a> and <a href="https://github.com/gkjohnson/three-gpu-pathtracer">three-gpu-pathtracer</a>. Textures and sky from <a href="https://polyhaven.com">Poly Haven</a> (CC0).</span><span lang="tr"><a href="https://threejs.org">three.js</a> ve <a href="https://github.com/gkjohnson/three-gpu-pathtracer">three-gpu-pathtracer</a> üzerine kurulu. Dokular ve gökyüzü <a href="https://polyhaven.com">Poly Haven</a>'dan (CC0).</span></p>
+      <p><span lang="en">An independent project. Claude and Claude Code are made by Anthropic.</span><span lang="tr">Bağımsız bir proje. Claude ve Claude Code, Anthropic'in ürünleridir.</span></p>
+    </div>
+    <div><a href="https://github.com/nezirer/homeplot">github.com/nezirer/homeplot</a></div>
+  </div>
+</footer>
+
+<script>
+(function () {
+  var root = document.documentElement, KEY = 'homeplot-lang';
+  var titles = { en: 'Homeplot: design your own home with Claude', tr: 'Homeplot: kendi evini Claude’la tasarla' };
+  function set(l) {
+    root.lang = l;
+    document.title = titles[l];
+    document.querySelectorAll('[data-alt-' + l + ']').forEach(function (img) { img.alt = img.getAttribute('data-alt-' + l); });
+    try { localStorage.setItem(KEY, l); } catch (e) {}
+  }
+  var saved = null;
+  try { saved = localStorage.getItem(KEY); } catch (e) {}
+  set(saved || (/^tr\b/i.test(navigator.language || '') ? 'tr' : 'en'));
+  document.getElementById('langbtn').addEventListener('click', function () { set(root.lang === 'tr' ? 'en' : 'tr'); });
+
+  document.querySelectorAll('.copy').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var code = b.parentNode.querySelector('code');
+      // Copy only the lines shown in the current language.
+      var text = Array.prototype.map.call(code.childNodes, function (n) {
+        return n.nodeType === 1 && n.lang && n.lang !== root.lang ? '' : n.textContent;
+      }).join('').trim();
+      var done = function () {
+        var old = b.innerHTML; b.textContent = root.lang === 'tr' ? 'Kopyalandı' : 'Copied';
+        setTimeout(function () { b.innerHTML = old; }, 1600);
+      };
+      if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(done, function () {});
+      else { var t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); done(); } catch (e) {} t.remove(); }
+    });
+  });
+})();
+</script>
+</body>
+</html>

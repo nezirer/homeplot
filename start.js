@@ -1,0 +1,148 @@
+// Entry point: opens the project in ?p=<id> (app.js reads its plan via plan.js), or shows the start screen
+// (project cards, new project). A visit without ?p opens the last opened project; ?projeler always shows the list.
+import { ID, HOME, keys, copyData, removeData, markOpened, readList, lastProject, slug, blankPlan } from './projects.js';
+
+const $ = (s) => document.querySelector(s);
+const q = new URLSearchParams(location.search), pid = q.get('p');
+const ls = (() => { try { return localStorage; } catch { return null; } })();
+const go = (id) => { location.href = '?p=' + encodeURIComponent(id); };
+
+$('#projBtn').onclick = () => { location.href = '?projeler'; };
+
+if (pid && ID.test(pid)) {
+  try {
+    await import('./app.js');
+    try { markOpened(ls, pid); } catch {}
+    document.title = `${(await import('./plan.js')).PLAN.name} · Ev Tasarım`;
+  } catch (err) {
+    console.error(err);
+    try { const x = readList(ls); if (x.last === pid) { delete x.last; ls.setItem('ev-projects', JSON.stringify(x)); } } catch {}
+    showStart(`"${pid}" projesi açılamadı (plan bulunamadı ya da okunamadı).`);
+  }
+} else {
+  let last = null;
+  try { last = !q.has('projeler') && lastProject(ls); } catch {}
+  if (last) location.replace('?p=' + encodeURIComponent(last)); else showStart(pid ? `Geçersiz proje adı: "${pid}"` : '');
+}
+
+function planOf(id) { return fetch(`projects/${id}/plan.json`).then((r) => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)))); }
+async function serverList() {
+  const r = await fetch('/__projects').catch(() => null);
+  if (!r?.ok) throw new Error('Proje listesi alınamadı: sunucu (python3 serve.py) çalışıyor mu?');
+  return r.json();
+}
+async function putPlan(id, plan) {
+  const r = await fetch(`projects/${id}/plan.json`, { method: 'PUT', body: JSON.stringify(plan) }).catch(() => null);
+  if (!r?.ok) throw new Error('Plan kaydedilemedi' + (r ? ` (HTTP ${r.status})` : ': sunucuya ulaşılamadı'));
+}
+
+// Small plan drawing: walls (face lines, stroke = thickness) over the room floors, plan +y up.
+function thumb(plan) {
+  const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), w = plan.faceWalls || [];
+  const xs = w.flatMap((r) => [r[0], r[2]]), ys = w.flatMap((r) => [-r[1], -r[3]]);
+  if (!xs.length) return svg;
+  const pad = 0.5, x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad;
+  svg.setAttribute('viewBox', `${x0} ${y0} ${Math.max(...xs) + pad - x0} ${Math.max(...ys) + pad - y0}`);
+  svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', `${plan.name} planı`);
+  for (const [, , p] of plan.rooms || []) {
+    const e = document.createElementNS(NS, 'polygon');
+    e.setAttribute('points', p.map((v, i) => (i % 2 ? -v : v)).join(' ')); e.setAttribute('class', 'room'); svg.append(e);
+  }
+  for (const [x1, y1, x2, y2, t] of w) {
+    const e = document.createElementNS(NS, 'line');
+    Object.entries({ x1, y1: -y1, x2, y2: -y2, 'stroke-width': t, class: 'wall' }).forEach(([k, v]) => e.setAttribute(k, v));
+    svg.append(e);
+  }
+  return svg;
+}
+
+async function showStart(msg = '') {
+  document.body.classList.add('start');
+  $('#start').hidden = false;
+  document.title = 'Projeler · Ev Tasarım';
+  $('#startMsg').textContent = msg;
+  $('#newProj').onclick = openNew;
+  let list = [];
+  try { list = await serverList(); } catch (e) { $('#startMsg').textContent = e.message; }
+  const opened = (() => { try { return readList(ls).opened; } catch { return {}; } })();
+  list.sort((a, b) => (opened[b.id] || 0) - (opened[a.id] || 0) || a.name.localeCompare(b.name, 'tr'));
+  const grid = $('#projGrid'); grid.replaceChildren();
+  for (const p of list) {
+    const card = document.createElement('div'), when = opened[p.id];
+    card.className = 'proj';
+    card.innerHTML = `<b></b><small>${when ? 'Son açılış: ' + new Date(when).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' }) : 'Henüz açılmadı'}</small>
+      <div class="row"><button class="on" data-a="open">Aç</button><button data-a="rename">Yeniden adlandır</button><button data-a="copy">Kopyala</button><button class="danger" data-a="del">Sil</button></div>`;
+    card.querySelector('b').textContent = p.name;
+    const del = card.querySelector('[data-a=del]');
+    if (p.id === HOME) { del.disabled = true; del.title = 'Ana proje (senin evin) silinemez'; }
+    planOf(p.id).then((plan) => { const s = thumb(plan); s.onclick = () => go(p.id); card.prepend(s); }, () => {});
+    card.querySelector('[data-a=open]').onclick = () => go(p.id);
+    card.querySelector('[data-a=rename]').onclick = () => act(async () => {
+      const name = prompt('Projenin yeni adı', p.name)?.trim();
+      if (!name || name === p.name) return;
+      await putPlan(p.id, { ...(await planOf(p.id)), name: name.slice(0, 80) });
+    });
+    card.querySelector('[data-a=copy]').onclick = () => act(async () => {
+      const name = `${p.name} (kopya)`.slice(0, 80), id = slug(name, list.map((x) => x.id));
+      await putPlan(id, { ...(await planOf(p.id)), name });
+      try { copyData(ls, p.id, id); } catch { return `Plan kopyalandı ama tasarım kopyalanamadı (tarayıcı depolaması dolu).`; }
+      try { await copyPhotos(keys(p.id).photos, keys(id).photos); } catch (e) { console.error(e); return 'Tasarım kopyalandı ama not fotoğrafları kopyalanamadı.'; }
+      const r = await fetch(`projects/${id}/copy-from/${p.id}`, { method: 'POST' }).catch(() => null); // renders are copied on the server
+      if (!r?.ok) return 'Proje kopyalandı ama renderlar kopyalanamadı' + (r ? ` (HTTP ${r.status}).` : '.');
+    });
+    del.onclick = () => act(async () => {
+      if (p.id === HOME || !confirm(`"${p.name}" projesi silinsin mi? Planı, renderları ve bu tarayıcıdaki tasarımı, varyantları, notları silinir. Bu geri alınamaz.`)) return;
+      const r = await fetch(`projects/${p.id}`, { method: 'DELETE' }).catch(() => null);
+      if (!r?.ok) throw new Error('Proje klasörü silinemedi' + (r ? ` (HTTP ${r.status})` : ''));
+      try { removeData(ls, p.id); } catch {}
+      indexedDB.deleteDatabase(keys(p.id).photos);
+    });
+    grid.append(card);
+  }
+}
+// Note/request photos live in one IndexedDB per project (store 'p', same schema as app.js photoDB).
+const openPhotos = (name) => new Promise((ok, fail) => {
+  const r = indexedDB.open(name, 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('p');
+  r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error);
+});
+async function copyPhotos(from, to) {
+  const src = await openPhotos(from);
+  const all = await new Promise((ok, fail) => {
+    const st = src.transaction('p').objectStore('p'), ks = st.getAllKeys(), vs = st.getAll();
+    vs.onsuccess = () => ok(ks.result.map((k, i) => [k, vs.result[i]])); vs.onerror = () => fail(vs.error);
+  });
+  src.close();
+  if (!all.length) return;
+  const dst = await openPhotos(to);
+  await new Promise((ok, fail) => {
+    const t = dst.transaction('p', 'readwrite'), st = t.objectStore('p');
+    for (const [k, v] of all) st.put(v, k);
+    t.oncomplete = ok; t.onerror = () => fail(t.error);
+  });
+  dst.close();
+}
+// Runs a card action, then redraws the list; a returned string or thrown error is shown above the cards.
+async function act(fn) {
+  let msg = '';
+  try { msg = (await fn()) || ''; } catch (e) { msg = e.message; }
+  await showStart(msg);
+}
+
+function openNew() {
+  const m = $('#newModal'), f = $('#newBox');
+  m.hidden = false; f.reset(); f.elements.name.focus();
+  m.querySelectorAll('.x').forEach((b) => { b.onclick = () => { m.hidden = true; }; });
+  m.onkeydown = (e) => { if (e.key === 'Escape') m.hidden = true; };
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const name = f.elements.name.value.trim().slice(0, 80);
+    if (!name) return;
+    try {
+      const id = slug(name, (await serverList()).map((x) => x.id));
+      // kind 'rect' only for now; 'draw' and 'photo' are the planned starts (PROJE.md)
+      await putPlan(id, blankPlan(name, +f.elements.w.value / 100, +f.elements.d.value / 100));
+      go(id);
+    } catch (err) { m.hidden = true; showStart(err.message); }
+  };
+}
