@@ -34,6 +34,7 @@ the same commit (remove done items, add new ones).
 | `plan.js` | Loads the active project's plan (top-level await; Node: always `ev`) and builds `WALLS` (face lines → centre lines), `OPENINGS`, `ROOMS`, `DEFAULT_ITEMS`, `WALL_H`; exports `PROJECT`, `PLAN` |
 | `projects.js` | Pure project helpers (tested in Node): storage keys per project, copy/delete browser data, last opened, `slug`, `blankPlan` |
 | `start.js` | Entry module: opens `?p=<id>` (imports `app.js`) or shows the start screen (project cards, new project) |
+| `dxf.js` / `dxf-plan.js` / `dxf-ui.js` | DXF import: ASCII DXF reader / wall, opening and room extraction into a plan (both pure, tested in Node) / the start screen's "CAD dosyasından (DXF)" fields (see DXF import) |
 | `usermodels.js` | User-added GLB models: validation/fit math (tested in Node) + IndexedDB `ev-models` |
 | `reqparse.js` | Pure parser for the catalog-request box (name, `180 × 40 × 50` size, details); tested in Node |
 | `catalog.js` | `CATALOG` (built-in models: primitive builders), primitive kit, GLB loading (`loadModels`) |
@@ -70,7 +71,7 @@ the same commit (remove done items, add new ones).
   (spawns serve.py on a free port).
 - Start screen: Aç, Yeniden adlandır (rewrites plan.json `name`), Kopyala (plan + this browser's design + note photos IndexedDB + renders via `copy-from`; the copy's notes mirror is written when a localhost tab opens it), Sil
   (server folder + browser data; disabled for `ev`). Yeni proje: "Boş dikdörtgen", "Kat planı fotoğrafından" (kind `photo`: an AI
-  `plan-from-image` job, see AI jobs) and the placeholder "Duvarları kendin çiz" (kind `draw`). Header: Ayarlar (`#startSet`), Yeni proje.
+  `plan-from-image` job, see AI jobs), "CAD dosyasından (DXF)" (kind `dxf`, see DXF import) and the placeholder "Duvarları kendin çiz" (kind `draw`). Header: Ayarlar (`#startSet`), Yeni proje.
 
 ## User data: never overwrite it
 
@@ -176,6 +177,29 @@ the same commit (remove done items, add new ones).
   a note "yapıldı", so check `git log` before treating a note as open.
 - Catalog requests ("Katalog istekleri"): `notlar/istekler.md` (+ `notlar/k<id>-*.jpg`): name (first line of the one-box dialog), room (selected item's room, else "Belirtilmedi"), en × derinlik ×
   yükseklik cm (parsed from the text by `reqparse.js`, else `?`), details, photos. A request shows "çizildi" when a catalog entry has `req: <id>`.
+
+## DXF import (`dxf.js`, `dxf-plan.js`, `dxf-ui.js`)
+
+- `parseDXF(bytes, { units? })` (pure): ASCII DXF only. HEADER `$INSUNITS` (unitless: guessed from the drawing's size,
+  `units.source = 'guess'`; the UI's Birim select overrides), `$DWGCODEPAGE` (UTF-8 first, else that codepage), LAYER
+  table, LINE, LWPOLYLINE / POLYLINE (bulges → 7.5° chords), ARC, CIRCLE, ELLIPSE, SPLINE (fit / control points), INSERT
+  (nested, rotated, scaled, mirrored, MINSERT; block layer `0` takes the insert's layer), TEXT / MTEXT (formatting
+  stripped, `\U+XXXX`), DIMENSION (group 42 measured value). Paper space is skipped. Out: segments in metres with layer and
+  top-level insert index. DWG (magic `AC10xx`) and binary DXF throw `DxfError` codes `dwg` / `binary`; the UI explains
+  converting (ODA File Converter, LibreDWG `dwg2dxf`). No conversion code.
+- `extractPlan(dxf, { walls, doors, windows, name })` (pure, deterministic): steps in the file's header comment.
+  Wall layers → parallel lines 5-60 cm apart → walls; collinear gaps get D / W / P openings, door / window blocks over
+  continuous walls too; ends snap to the centre line they run into; rooms by raster flood fill (named from texts
+  inside, floor by name); widest door on an outside wall = `E`; origin centred; `faceWalls` emitted from centre line +
+  thickness. `guessRoles` picks layers by name (duvar/wall/A-WALL, kapı/door, pencere/window/glaz) or, for walls,
+  by paired length; window/door layers also from block names. Every fixture plan passes `checkPlan` with no warnings
+  (`tests/dxf-plan.test.mjs`); fixtures `tests/fixtures/dxf/` are written by `make.mjs` there.
+- UI: radio `kind=dxf` + `#dxfFields` in `#newBox` (markup and styles built by `dxf-ui.js`), canvas preview (wheel zoom,
+  drag pan, Sığdır), layer rows (show, role), "Duvarları çıkar" overlays walls / openings / rooms. Oluştur = `slug()`
+  against `/__projects` (a new id, never overwrites) → PUT → open. "Yapay zekâya gönder" rasterises the visible layers
+  (1800 px, black on white) and calls `startJob('plan-from-image', { name, images, hint, scale })`: `scale` = the longest
+  horizontal and vertical wall lines, both measured from the one pixel→metre mapping (the server rejects two entries
+  on one image that disagree by > 3 %).
 
 ## AI jobs (`ai/`, `ai-ui.js`)
 
