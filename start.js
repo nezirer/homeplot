@@ -2,12 +2,14 @@
 // (project cards, new project). A visit without ?p opens the last opened project; ?projeler always shows the list.
 import { ID, HOME, keys, copyData, removeData, markOpened, readList, lastProject, slug, blankPlan } from './projects.js';
 import { initAI, initNewPhoto, openSettings } from './ai-ui.js';
+import { initNewDxf } from './dxf-ui.js';
 
 const $ = (s) => document.querySelector(s);
 const q = new URLSearchParams(location.search), pid = q.get('p');
 const ls = (() => { try { return localStorage; } catch { return null; } })();
 const go = (id) => { location.href = '?p=' + encodeURIComponent(id); };
 let photo = null; // the "Kat planı fotoğrafından" fields of #newBox (ai-ui.js), wired by the first showStart
+let dxf = null; // the "CAD dosyasından (DXF)" fields (dxf-ui.js)
 
 $('#projBtn').onclick = () => { location.href = '?projeler'; };
 
@@ -62,6 +64,7 @@ async function showStart(msg = '') {
   if (!photo) {
     initAI({ page: 'start' });
     photo = initNewPhoto($('#newBox'));
+    dxf = initNewDxf($('#newBox'), { list: serverList, put: putPlan, go });
     $('#startSet').onclick = () => openSettings();
     addEventListener('ai-job', (e) => { if (e.detail.kind === 'plan-from-image' && e.detail.state === 'done') showStart(); });
   }
@@ -139,7 +142,7 @@ async function act(fn) {
 
 function openNew() {
   const m = $('#newModal'), f = $('#newBox');
-  m.hidden = false; f.reset(); photo.reset(); f.elements.name.focus();
+  m.hidden = false; f.reset(); photo.reset(); dxf.reset(); f.elements.name.focus();
   m.querySelectorAll('.x').forEach((b) => { b.onclick = () => { m.hidden = true; }; });
   m.onkeydown = (e) => { if (e.key === 'Escape') m.hidden = true; };
   f.onsubmit = async (e) => {
@@ -150,6 +153,7 @@ function openNew() {
       try { await photo.submit(); m.hidden = true; } catch (err) { if (err) $('#planErr').textContent = err.message; }
       return;
     }
+    if (f.elements.kind.value === 'dxf') return dxf.submit(name); // shows its own errors in the dialog
     try {
       const id = slug(name, (await serverList()).map((x) => x.id));
       // kind 'rect' here; 'photo' runs as an AI job above, 'draw' is still planned (ROADMAP.md)

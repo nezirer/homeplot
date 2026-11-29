@@ -35,6 +35,9 @@ From a terminal: `python3 serve.py --open` (Windows: `py serve.py --open`).
   through a room splits it.
 - **Three views**: 2D plan (`1`), 3D dollhouse with lowered walls (`2`), first-person walk (`3`).
 - **Several homes**: a start screen with projects (open, rename, copy, delete).
+- **Import a CAD plan (DXF)**: pick a `.dxf` from AutoCAD, LibreCAD, ArchiCAD…; walls (double lines), doors, windows and
+  rooms are extracted from the layers you mark, shown over the drawing, and become a new project. DWG: convert to DXF
+  first (free ODA File Converter or LibreDWG `dwg2dxf`). Poor drawings can go to the AI with their exact scale.
 - **Furniture catalog**: search, filter by room, drag in; resize with handles or exact centimetres; rotate, duplicate,
   lock built-ins. Add any `.glb` model of your own.
 - **Walls and floors**: paint each wall face, pick a floor per room (CC0 textures from Poly Haven).

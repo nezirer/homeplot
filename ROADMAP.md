@@ -23,6 +23,9 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - **AI with Claude Code**: `CLAUDE.md`/`AGENTS.md` rules, `glb` workflow (photos → exact-size 3D model).
 - **Platform**: double-click launchers (macOS, Windows), local HTTP API, live reload, CI on Ubuntu/macOS/Windows.
 
+- **DXF import**: new project "CAD dosyasından (DXF)": ASCII DXF reader (`dxf.js`), deterministic wall / door / window /
+  room extraction (`dxf-plan.js`), preview with layer roles, AI fallback with the raster's exact scale.
+
 ## In progress
 
 - **AI runners**: jobs API, Claude Code headless runner (subscription), model API runner (Anthropic,
@@ -37,7 +40,8 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   plan, 3D, walk, Yapı drawing, a render, AI settings) and a short demo video.
 - GitHub Pages landing page (`docs/`) and a v0.1 release zip.
 - Scale step for plan import: pick a known length on the image (a door, a dimension line).
-- DXF import (CAD), then DWG via conversion.
+- DXF import gaps: curved walls (arcs on the wall layer) are not paired; walls drawn as single lines or hatches only
+  are not found; no multi-storey / layout (paper space) handling; DWG only through an external converter.
 - New project "Duvarları kendin çiz": rooms and floors from drawn walls.
 - Yapı gaps: a split-off room does not take `trim`/`coffer`/`drop`; a dragged door can overlap another opening; no
   screen for rejected close-time saves.
