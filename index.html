@@ -594,8 +594,7 @@
   <label class="set"><span><input type="radio" name="kind" value="rect" checked> Boş dikdörtgen<small>Tek oda, 20 cm duvarlar, ön duvarda bir kapı</small></span></label>
   <label class="set">En (cm)<input type="number" name="w" value="400" min="100" max="3000" step="10" required></label>
   <label class="set">Derinlik (cm)<input type="number" name="d" value="300" min="100" max="3000" step="10" required></label>
-  <!-- hook for later (ROADMAP.md): kind="draw" (draw walls yourself) -->
-  <label class="set" title="Yakında"><span><input type="radio" name="kind" value="draw" disabled> Duvarları kendin çiz<small>Yakında</small></span></label>
+  <label class="set"><span><input type="radio" name="kind" value="draw"> Duvarları kendin çiz<small>Boş planda dış duvarları tıklayarak çiz; odalar duvarlardan oluşur</small></span></label>
   <label class="set"><span><input type="radio" name="kind" value="photo" id="kindPhoto"> Kat planı fotoğrafından<small id="photoWhy">Yapay zekâ duvarları, kapıları ve odaları fotoğraftan çıkarır</small></span></label>
   <div id="photoFields" hidden>
     <label class="drop" id="planDrop" tabindex="0">Kat planı fotoğrafı ekle <small>1–4 görsel · tıkla, sürükle ya da yapıştır (⌘V)</small><input type="file" id="planFiles" accept="image/*" multiple hidden></label>
@@ -615,10 +614,13 @@
   // ask for this tab's own project only, so another project's plan.json write does not reload it (start screen: all)
   const p = new URLSearchParams(location.search).get('p'), url = '/__version' + (p && /^[a-z0-9-]{2,40}$/.test(p) ? '?p=' + p : '');
   // the Yapı tool writes plan.json itself: hold reloads while it saves, then adopt the new version
-  window.evSyncVersion = async () => { try { v = await (await fetch(url)).text(); } catch {} };
+  // gen: a poll answer that was asked for before the last sync is stale (it can still show the plan before the save)
+  let gen = 0;
+  window.evSyncVersion = async () => { gen++; try { v = await (await fetch(url)).text(); } catch {} gen++; };
   setInterval(async () => {
     try {
-      const n = await (await fetch(url)).text();
+      const g = gen, n = await (await fetch(url)).text();
+      if (g !== gen) return;
       if (v === null) v = n;
       else if (localStorage.getItem('ev-livereload') === '0') v = n; // turned off in ⚙ Ayarlar
       else if (n !== v && !window.evHold && !document.activeElement?.matches('input, textarea, select, [contenteditable]')) location.reload();

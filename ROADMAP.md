@@ -10,6 +10,9 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - **Yapı (structure) tool**: move walls (doors, windows, rooms and furniture follow), change thickness, draw walls
   (splits rooms), add/remove doors and windows, rename rooms, own undo stack, safe save to disk.
 - **Projects**: several homes, start screen (open, rename, copy, delete), per-project storage.
+- **Draw your own walls**: new project "Duvarları kendin çiz" opens in Yapı → Duvar çiz; outer 25 cm / inner 10 cm walls,
+  close a chain by clicking its start, typed segment lengths, rooms from the closed regions ("Odaları duvarlardan oluştur"
+  adds missing ones in any project).
 - **Furniture**: catalog with search and room filters, drag, resize, rotate, duplicate, lock built-ins; GLB pipeline
   (`models/`), user-added `.glb` models, model export/import.
 - **Surfaces**: per-face wall paint (plan and 3D), floor per room, CC0 photo textures.
@@ -38,9 +41,10 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - GitHub Pages landing page (`docs/`) and a v0.1 release zip.
 - Scale step for plan import: pick a known length on the image (a door, a dimension line).
 - DXF import (CAD), then DWG via conversion.
-- New project "Duvarları kendin çiz": rooms and floors from drawn walls.
 - Yapı gaps: a split-off room does not take `trim`/`coffer`/`drop`; a dragged door can overlap another opening; no
   screen for rejected close-time saves.
+- Duvar çiz gaps: rooms with an island wall inside (a shaft) get no hole; an angle can only be typed with Alt + cursor,
+  not as a number; no "Oda" for an open-plan region a wall only half closes.
 - UI polish: dialogs instead of `prompt`/`confirm`, keyboard access to file pickers, phone layout of Liste.
 
 ## Later (v0.3+)

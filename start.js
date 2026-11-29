@@ -1,6 +1,6 @@
 // Entry point: opens the project in ?p=<id> (app.js reads its plan via plan.js), or shows the start screen
 // (project cards, new project). A visit without ?p opens the last opened project; ?projeler always shows the list.
-import { ID, HOME, keys, copyData, removeData, markOpened, readList, lastProject, slug, blankPlan } from './projects.js';
+import { ID, HOME, keys, copyData, removeData, markOpened, readList, lastProject, slug, blankPlan, drawPlan } from './projects.js';
 import { initAI, initNewPhoto, openSettings } from './ai-ui.js';
 
 const $ = (s) => document.querySelector(s);
@@ -16,6 +16,11 @@ if (pid && ID.test(pid)) {
     await import('./app.js');
     try { markOpened(ls, pid); } catch {}
     document.title = `${(await import('./plan.js')).PLAN.name} · Homeplot`;
+    if (q.has('ciz')) { // new "Duvarları kendin çiz" project: straight into Yapı → Duvar çiz (outer walls)
+      history.replaceState(null, '', '?p=' + encodeURIComponent(pid));
+      document.querySelector('#tools [data-tool=struct]')?.click();
+      (await import('./structure.js')).drawOutline();
+    }
   } catch (err) {
     console.error(err);
     try { const x = readList(ls); if (x.last === pid) { delete x.last; ls.setItem('ev-projects', JSON.stringify(x)); } } catch {}
@@ -63,6 +68,8 @@ async function showStart(msg = '') {
     initAI({ page: 'start' });
     photo = initNewPhoto($('#newBox'));
     $('#startSet').onclick = () => openSettings();
+    // "Duvarları kendin çiz" needs no size (after ai-ui.js's own kind handler, which shows the size fields)
+    $('#newBox').addEventListener('change', (e) => { if (e.target.name === 'kind') syncDrawKind(); });
     addEventListener('ai-job', (e) => { if (e.detail.kind === 'plan-from-image' && e.detail.state === 'done') showStart(); });
   }
   document.body.classList.add('start');
@@ -139,7 +146,7 @@ async function act(fn) {
 
 function openNew() {
   const m = $('#newModal'), f = $('#newBox');
-  m.hidden = false; f.reset(); photo.reset(); f.elements.name.focus();
+  m.hidden = false; f.reset(); photo.reset(); syncDrawKind(); f.elements.name.focus();
   m.querySelectorAll('.x').forEach((b) => { b.onclick = () => { m.hidden = true; }; });
   m.onkeydown = (e) => { if (e.key === 'Escape') m.hidden = true; };
   f.onsubmit = async (e) => {
@@ -152,9 +159,14 @@ function openNew() {
     }
     try {
       const id = slug(name, (await serverList()).map((x) => x.id));
-      // kind 'rect' here; 'photo' runs as an AI job above, 'draw' is still planned (ROADMAP.md)
-      await putPlan(id, blankPlan(name, +f.elements.w.value / 100, +f.elements.d.value / 100));
+      if (f.elements.kind.value === 'draw') { await putPlan(id, drawPlan(name)); location.href = `?p=${encodeURIComponent(id)}&ciz`; return; }
+      await putPlan(id, blankPlan(name, +f.elements.w.value / 100, +f.elements.d.value / 100)); // kind 'rect'
       go(id);
     } catch (err) { m.hidden = true; showStart(err.message); }
   };
+}
+function syncDrawKind() {
+  const f = $('#newBox'), k = f.elements.kind.value;
+  if (k === 'photo') return; // ai-ui.js handles it
+  for (const n of ['w', 'd']) { f.elements[n].disabled = k === 'draw'; f.elements[n].closest('label').hidden = k === 'draw'; }
 }

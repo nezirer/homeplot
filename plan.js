@@ -97,6 +97,11 @@ export function trimOrphanEnds(walls, rooms) {
       return inRoom(cx + nx * o, cy + ny * o) || inRoom(cx - nx * o, cy - ny * o) || inWall(cx, cy, i);
     };
     const step = 0.01;
+    // a wall that faces no room anywhere (outer walls drawn before any room exists) is kept as drawn
+    const faces = (s) => { const cx = x1 + ux * s, cy = y1 + uy * s, o = t / 2 + 0.03; return inRoom(cx + nx * o, cy + ny * o) || inRoom(cx - nx * o, cy - ny * o); };
+    let any = false;
+    for (let s = step / 2; s < L && !any; s += 0.1) any = faces(s);
+    if (!any) return w;
     let a = 0, b = L;
     while (a < L && !needed(a + step / 2)) a += step;
     while (b > a && !needed(b - step / 2)) b -= step;
