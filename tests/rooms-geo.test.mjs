@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { roomsFromWalls, addMissingRooms, roomsAfterDraw, signedArea, coverage, centreOf } from '../rooms-geo.js';
 import { addWall } from '../structure-geo.js';
 import { buildWalls } from '../plan.js';
@@ -170,4 +171,33 @@ test('roomsAfterDraw: a part moved onto the new wall face has its coffer end on 
   const { plan } = roomsAfterDraw(before, after);
   assert.deepEqual(plan.rooms[0][3], { coffer: [2.05, 0.5, 4.5, 3.5], trim: true });
   assert.equal(plan.rooms[1].length, 3);
+});
+
+// The sample flat (frozen copy): face-joined 25 cm outer walls, 10 cm inner walls, a balcony parapet (h 1) outside
+// the south wall whose west side meets the south-west corner from outside.
+const ev = JSON.parse(readFileSync(new URL('./fixtures/ev-plan.json', import.meta.url)));
+const same = (p, q) => coverage(p, [q]) > 0.99 && coverage(q, [p]) > 0.99;
+
+test('sample flat: one region per room (balcony included), each on the room\'s faces', () => {
+  const r = roomsFromWalls(ev.faceWalls);
+  assert.equal(r.length, ev.rooms.length);
+  for (const [name, , pts] of ev.rooms) assert.equal(r.filter((q) => same(q, pts)).length, 1, name);
+  near(signedArea(r.find((q) => same(q, ev.rooms[0][2]))), 6.45 * 4.95, 1e-6); // Salon
+});
+
+test('an outer wall end is lengthened to the corner wall, not stopped at a nearer parapet meeting the corner from outside', () => {
+  const t = 0.25, fw = [[0, 0, 0, 4, t], [0, 4, 5, 4, t], [5, 4, 5, 0, t], [5, 0, 0, 0, t], [0, -1.5, 0, -0.25, 0.1, 1], [3, -1.5, 0, -1.5, 0.1, 1], [3, -0.25, 3, -1.5, 0.1, 1]];
+  const r = roomsFromWalls(fw).map(box).sort((a, b) => a[1] - b[1]);
+  assert.deepEqual(r, [[0, -1.5, 3, -0.25], [0, 0, 5, 4]]);
+});
+
+test('sample flat: a wall across Salon gives both halves; an L partition there splits Salon', () => {
+  const across = roomsFromWalls([...ev.faceWalls, [-2, -4, -2, 0.95, 0.1]]).map(box);
+  assert.ok(across.some((b) => b.join() === [-5, -4, -2.1, 0.95].join()), JSON.stringify(across));
+  assert.ok(across.some((b) => b.join() === [-2, -4, 1.45, 0.95].join()), JSON.stringify(across));
+  const before = JSON.parse(JSON.stringify(ev));
+  const after = draw([[[[-2, -4.125], [-2, -1], [1.5, -1]], 0.1]], 0.1, JSON.parse(JSON.stringify(ev)));
+  const { plan, split, added } = roomsAfterDraw(before, after);
+  assert.deepEqual([split, added], [[['Salon', 'Salon 2']], []]);
+  near(signedArea(plan.rooms[0][2]) + signedArea(plan.rooms.at(-1)[2]), 6.45 * 4.95 - (3.05 + 3.4) * 0.1, 1e-6); // minus the partition (centre line, 10 cm)
 });

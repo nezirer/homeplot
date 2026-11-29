@@ -28,13 +28,15 @@ export function inPoly(x, y, pts) {
 
 // Pull each end onto the centre line of a wall it runs into (gap or overshoot up to both half thicknesses + 5 cm),
 // moving it along its own direction: face-joined walls (imported plans) meet at one point like drawn ones.
+// An end that falls short of several lines is lengthened to the farthest; one that only runs past lines is cut back
+// to the nearest; one already on a line stays.
 function joinEnds(segs) {
   return segs.map((s, i) => {
     const out = [...s];
     const L = Math.hypot(s[2] - s[0], s[3] - s[1]), ux = (s[2] - s[0]) / L, uy = (s[3] - s[1]) / L;
     for (const end of [0, 1]) {
       const ex = end ? s[2] : s[0], ey = end ? s[3] : s[1], vx = end ? ux : -ux, vy = end ? uy : -uy;
-      let best = null;
+      let best = null, on = false;
       segs.forEach((o, j) => {
         if (j === i) return;
         const oL = Math.hypot(o[2] - o[0], o[3] - o[1]), ox = (o[2] - o[0]) / oL, oy = (o[3] - o[1]) / oL, nx = -oy, ny = ox;
@@ -45,10 +47,13 @@ function joinEnds(segs) {
         if (Math.abs(k) > reach) return;
         const hx = ex + vx * k, hy = ey + vy * k, a = (hx - o[0]) * ox + (hy - o[1]) * oy;
         if (a < -s[4] / 2 - 0.05 || a > oL + s[4] / 2 + 0.05) return;
-        if (!best || Math.abs(k) < Math.abs(best.k)) best = { k, x: hx, y: hy, a, o, oL, ox, oy };
+        if (Math.abs(k) < 1e-9) on = true; // already on a line (drawn walls): left as is
+        // lengthening: the farthest line (an end that passes a nearer line crosses it, and the stub beyond is pruned;
+        // stopping at the nearer one leaves a gap, e.g. an outer wall's end at a parapet that meets the corner from
+        // outside); trimming: the nearest line
+        if (!best || (k > 0 ? best.k <= 0 || k > best.k : best.k <= 0 && k > best.k)) best = { k, x: hx, y: hy };
       });
-      if (!best) continue;
-      if (Math.abs(best.k) < 1e-9) continue;
+      if (!best || on) continue;
       out[end ? 2 : 0] = best.x; out[end ? 3 : 1] = best.y;
     }
     return out;
