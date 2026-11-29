@@ -133,6 +133,20 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_header('Cache-Control', 'no-store')
         super().end_headers()
 
+    def send_error(self, code, message=None, explain=None):
+        """API errors as JSON { error } so the app can show the reason; everything else keeps the default HTML page."""
+        if not (self.path or '').startswith('/api/') or code < 400:
+            return super().send_error(code, message, explain)
+        self.close_connection = True
+        body = json.dumps({'error': message or self.responses.get(code, ('',))[0]}, ensure_ascii=False).encode()
+        self.send_response(code)  # reason phrase stays ASCII; the message goes in the body
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Connection', 'close')
+        self.end_headers()
+        if self.command != 'HEAD':
+            self.wfile.write(body)
+
     def send_body(self, code, body, ctype='text/plain'):
         self.send_response(code)
         self.send_header('Content-Type', ctype)
