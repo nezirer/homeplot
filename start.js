@@ -1,8 +1,9 @@
 // Entry point: opens the project in ?p=<id> (app.js reads its plan via plan.js), or shows the start screen
 // (project cards, new project). A visit without ?p opens the last opened project; ?projeler always shows the list.
 import { ID, HOME, keys, copyData, removeData, markOpened, readList, lastProject, slug, blankPlan, drawPlan, cleanName } from './projects.js';
-import { initAI, initNewPhoto, openSettings } from './ai-ui.js';
+import { initAI, initNewPhoto, openSettings, onRetry } from './ai-ui.js';
 import { initNewDxf } from './dxf-ui.js';
+import { modals } from './dialogs.js';
 
 const $ = (s) => document.querySelector(s);
 // Access token (serve.py): a tab opened without the launcher's ?t= link has no token cookie. Viewing still works; every
@@ -31,6 +32,10 @@ let dxf = null; // the "CAD dosyasından (DXF)" fields (dxf-ui.js)
 $('#projBtn').onclick = () => { location.href = '?projeler'; };
 
 if (pid && ID.test(pid)) {
+  // a new "Duvarları kendin çiz" project: clicks on the view before Duvar çiz is ready (the app still loading its
+  // models) are kept and replayed once it is, instead of being lost
+  const early = [], keep = (e) => { if (e.isTrusted && e.target.closest?.('#view') && !e.target.closest('button, input, select, a')) { e.stopPropagation(); e.preventDefault(); if (e.type === 'pointerdown') early.push([e.clientX, e.clientY]); } };
+  if (q.has('ciz')) for (const t of ['pointerdown', 'pointerup', 'click']) addEventListener(t, keep, true);
   try {
     await import('./app.js');
     try { markOpened(ls, pid); } catch {}
@@ -39,8 +44,13 @@ if (pid && ID.test(pid)) {
       history.replaceState(null, '', '?p=' + encodeURIComponent(pid));
       document.querySelector('#tools [data-tool=struct]')?.click();
       (await import('./structure.js')).drawOutline();
+      for (const t of ['pointerdown', 'pointerup', 'click']) removeEventListener(t, keep, true);
+      const cv = document.querySelector('#view canvas');
+      for (const [clientX, clientY] of early) for (const t of ['pointermove', 'pointerdown', 'pointerup'])
+        cv?.dispatchEvent(new PointerEvent(t, { clientX, clientY, bubbles: true, button: 0, buttons: t === 'pointerdown' ? 1 : 0, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
     }
   } catch (err) {
+    for (const t of ['pointerdown', 'pointerup', 'click']) removeEventListener(t, keep, true);
     console.error(err);
     try { const x = readList(ls); if (x.last === pid) { delete x.last; ls.setItem('ev-projects', JSON.stringify(x)); } } catch {}
     showStart(`"${pid}" projesi açılamadı (plan bulunamadı ya da okunamadı).`);
@@ -88,12 +98,14 @@ function thumb(plan) {
 async function showStart(msg = '') {
   if (!photo) {
     initAI({ page: 'start' });
+    modals('#setModal', '#newModal'); // focus trap + focus back to the opener (Esc, ✕)
     photo = initNewPhoto($('#newBox'));
     dxf = initNewDxf($('#newBox'), { list: serverList, put: putPlan, go });
     $('#startSet').onclick = () => openSettings();
     // "Duvarları kendin çiz" needs no size (after ai-ui.js's own kind handler, which shows the size fields)
     $('#newBox').addEventListener('change', (e) => { if (e.target.name === 'kind') syncDrawKind(); });
     addEventListener('ai-job', (e) => { if (e.detail.kind === 'plan-from-image' && e.detail.state === 'done') showStart(); });
+    onRetry((inp) => { openNew(); photo.restore(inp); }); // a failed plan job: the same images, hint and scale
   }
   document.body.classList.add('start');
   $('#start').hidden = false;
@@ -112,7 +124,7 @@ async function showStart(msg = '') {
       <div class="row"><button class="on" data-a="open">Aç</button><button data-a="rename">Yeniden adlandır</button><button data-a="copy">Kopyala</button><button class="danger" data-a="del">Sil</button></div>`;
     card.querySelector('b').textContent = p.name;
     const del = card.querySelector('[data-a=del]');
-    if (p.id === HOME) { del.disabled = true; del.title = 'Ana proje (senin evin) silinemez'; }
+    if (p.id === HOME) { del.setAttribute('aria-disabled', 'true'); del.title = 'Örnek proje silinemez'; } // not `disabled`: its tooltip must show
     planOf(p.id).then((plan) => { const s = thumb(plan); s.onclick = () => go(p.id); card.prepend(s); }, () => {});
     card.querySelector('[data-a=open]').onclick = () => go(p.id);
     card.querySelector('[data-a=rename]').onclick = () => act(async () => {
@@ -121,15 +133,17 @@ async function showStart(msg = '') {
       await putPlan(p.id, { ...(await planOf(p.id)), name });
     });
     card.querySelector('[data-a=copy]').onclick = () => act(async () => {
-      const name = cleanName(`${p.name} (kopya)`), id = slug(name, list.map((x) => x.id));
+      const name = cleanName(prompt('Kopyanın adı (proje kimliği bu addan oluşur)', cleanName(`${p.name} (kopya)`)));
+      if (!name) return; // cancelled
+      const id = slug(name, list.map((x) => x.id));
       await putPlan(id, { ...(await planOf(p.id)), name }, { create: true });
       try { copyData(ls, p.id, id); } catch { return `Plan kopyalandı ama tasarım kopyalanamadı (tarayıcı depolaması dolu).`; }
       try { await copyPhotos(keys(p.id).photos, keys(id).photos); } catch (e) { console.error(e); return 'Tasarım kopyalandı ama not fotoğrafları kopyalanamadı.'; }
       const r = await fetch(`projects/${id}/copy-from/${p.id}`, { method: 'POST' }).catch(() => null); // renders are copied on the server
       if (!r?.ok) return 'Proje kopyalandı ama renderlar kopyalanamadı' + (r ? ` (HTTP ${r.status}).` : '.');
     });
-    del.onclick = () => act(async () => {
-      if (p.id === HOME || !confirm(`"${p.name}" projesi silinsin mi? Planı, renderları ve bu tarayıcıdaki tasarımı, varyantları, notları silinir. Bu geri alınamaz.`)) return;
+    del.onclick = () => p.id !== HOME && act(async () => {
+      if (!confirm(`"${p.name}" projesi silinsin mi? Planı, renderları ve bu tarayıcıdaki tasarımı, varyantları, notları silinir. Bu geri alınamaz.`)) return;
       const r = await fetch(`projects/${p.id}`, { method: 'DELETE' }).catch(() => null);
       if (!r?.ok) throw new Error('Proje klasörü silinemedi' + (r ? ` (HTTP ${r.status})` : ''));
       try { removeData(ls, p.id); } catch {}

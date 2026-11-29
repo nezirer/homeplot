@@ -55,11 +55,12 @@ the same commit (remove done items, add new ones).
 | `app.js` | Scene, walls/rooms/items, UI, notes, catalog panel, requests |
 | `products.js`, `shoplist.js` | Item product info (`link`, `price`, `brand`; unset → the CATALOG entry's own `link/price/brand`) and the 📋 Liste shopping list (pure logic in `shoplist.js`) |
 | `variants.js` / `variants-ui.js` | Design variants: storage (pure, tested in Node) / header switcher and compare overlay |
-| `app.js` UI chrome | Header (one row from 761 px): 🏠 Projeler, ☰, `#brand` = `PLAN.name` (+ the project id chip for any project but `ev`), mode tabs, variants ▾, Geri al / İleri al, Render (same slot in every mode; from the plan it switches to 3D), Liste, Ayarlar, ⋯ `#fileMenu` (Görüntü al, Dışa aktar, İçe aktar, Sıfırla; keyboard menu). Icon+label buttons (`.ib`) drop the label below 1180 px. Overlays in `#view` share one layout: top row = `#clearBadge` left, `#tools` centred (Taşı, Duvar boya, Zemin, Not, Ölç, Yapı; hidden in Gez; Duvar boya in Plan paints the face on the clicked side of the nearest wall, `pickFace` in structure-geo.js, face 4 = right of the centre line, and draws painted faces as strips), `#mapCtl` right (reset view = fit the walls' box into the free area, zoom, labels); panels (`#selPanel`, `#structPanel`, tool popover `#toolOpts` for Duvar boya / Zemin / Ölç) start below the toolbar (`--ot`); `#selPanel` moves left (`.left`) when the item is under it; `--rr` = room taken by the render panel (`body.rp`), at ≤ 1100 px it replaces the sidebar; phone (≤ 760 px): panels are a bottom sheet. Hint bar text per mode + tool (`HINTS`, `TOOL_HINTS`); `flash()` returns to it. Room labels drop their m² line when they would overlap (`declutterLabels`), light in the evening (`body.eve`). Variant compare (Karşılaştır) has a Plan / 3D / Gez picker for each side's camera |
+| `app.js` UI chrome | Header (one row from 761 px): 🏠 Projeler, ☰, `#brand` = `PLAN.name` (+ the project id chip for any project but `ev`), mode tabs, variants ▾, Geri al / İleri al, Render (same slot in every mode; from the plan it switches to 3D), Liste, Ayarlar, ⋯ `#fileMenu` (Görüntü al, Dışa aktar, İçe aktar, Sıfırla; keyboard menu). Icon+label buttons (`.ib`) drop the label below 1180 px. Overlays in `#view` share one layout: top row = `#clearBadge` left, `#tools` centred (Taşı, Duvar boya, Zemin, Not, Ölç, Yapı; hidden in Gez; Duvar boya in Plan paints the face on the clicked side of the nearest wall, `pickFace` in structure-geo.js, face 4 = right of the centre line, and draws painted faces as strips), `#mapCtl` right (reset view = fit the walls' box into the free area, zoom, labels); panels (`#selPanel`, `#structPanel`, tool popover `#toolOpts` for Duvar boya / Zemin / Ölç) start below the toolbar (`--ot`); `#selPanel` moves left (`.left`) when the item is under it; `--rr` = room taken by the render panel (`body.rp`), at ≤ 1100 px it replaces the sidebar; phone (≤ 760 px): panels are a bottom sheet. Hint bar text per mode + tool (`HINTS`, `TOOL_HINTS`); `flash()` returns to it. Gez on a touch screen (`pointer: coarse`, or any non-mouse pointer): one finger drags the view to look (no pointer lock), `#walkPad` (▲ ◀ ▼ ▶, held = WASD keys, so speed and ⚙ collisions apply). A catalog card clicked/tapped (not dragged) lands on `freeSpot()` near the view centre. Zemin's floor list docks at the view's left edge. Phone: ☰ closed = the view takes the full height; Ürün listesi is a card list; Ayarlar tabs wrap. A skip link (`#skipTools`, first Tab) jumps to the view tools. Room labels drop their m² line when they would overlap (`declutterLabels`), light in the evening (`body.eve`). Variant compare (Karşılaştır) has a Plan / 3D / Gez picker for each side's camera |
 | `measure.js` | Ölç tool, wall distances of the selected item, door/passage clearance check (`measure.update()` each frame) |
 | `structure.js` / `structure-geo.js` | Yapı tool (plan mode): drag walls / doors / windows, wall thickness, draw / delete a wall, delete an opening; writes `plan.json` via the project API / pure geometry (moveWall, setThickness, moveOpening, addWall, deleteWall, itemsOnWall, snapToWall, pick; tested in Node) |
 | `rooms-geo.js` / `structure-draw.js` | Rooms from walls (`roomsFromWalls`, `addMissingRooms`, `roomsAfterDraw`) / Duvar çiz state (closing, outer/inner thickness, typed length); both pure, tested in `tests/rooms-geo.test.mjs` |
-| `measure-geo.js` | Pure plan geometry for it (footprints, overlap, zones, snapping; tested in Node) |
+| `measure-geo.js` | Pure plan geometry for it (footprints, overlap, zones, snapping, `freeSpot` for a clicked/tapped catalog card: inside one room, clear of walls, items and door zones; tested in Node) |
+| `dialogs.js` | Modal windows (`modals()`: focus in on open, Tab trapped, focus back to the opener on close, driven by `hidden`), shortcut labels (`MOD`, `kbd()`, `data-kbd` / `data-kbd-title`: ⌘ on Apple, Ctrl elsewhere), Turkish form validation messages (`invalid` events, `data-msg-missing`) |
 | `render.js` | Render gallery panel (📸): path tracer in its own modal, saved viewpoints (`state.views`), daylight (`state.site`) |
 | `sun.js` | Solar azimuth/elevation (NOAA formulas, pure, tested in Node) and the plan-space sun vector |
 | `skies.js` / `lamps.js` | Render window views (`SKIES` HDRIs, user photo layout, `state.sky`) / evening lamp detection and bulb points (both pure, tested in Node) |
@@ -83,10 +84,11 @@ the same commit (remove done items, add new ones).
   renders (images + camera `.json` sidecars) into new on the server (both plans must exist; 403 for target `ev`, 409 if the target
   already has renders, 507 if the disk would drop under 512 MB free; all or nothing via a temp folder). Tested by `tests/serve.test.mjs`
   (spawns serve.py on a free port).
-- Start screen: Aç, Yeniden adlandır (rewrites plan.json `name`), Kopyala (plan + this browser's design + note photos IndexedDB + renders via `copy-from`; the copy's notes mirror is written when a localhost tab opens it), Sil
+- Start screen: Aç, Yeniden adlandır (rewrites plan.json `name`), Kopyala (asks the copy's name, prefilled "<name> (kopya)", id = `slug` of it; plan + this browser's design + note photos IndexedDB + renders via `copy-from`; the copy's notes mirror is written when a localhost tab opens it), Sil
   (server folder + browser data; disabled for `ev`). Yeni proje: "Boş dikdörtgen", "Kat planı fotoğrafından" (kind `photo`: an AI
   `plan-from-image` job, see AI jobs), "CAD dosyasından (DXF)" (kind `dxf`, see DXF import) and "Duvarları kendin çiz" (kind `draw`: `drawPlan()` = no walls, openings, rooms or
-  items; opens `?p=<id>&ciz`, start.js drops `&ciz` and turns on Yapı → Duvar çiz for the outer walls, `structure.drawOutline()`).
+  items; opens `?p=<id>&ciz`, start.js drops `&ciz` and turns on Yapı → Duvar çiz for the outer walls, `structure.drawOutline()`; clicks on the
+  view before that is ready are kept and replayed).
   A plan with no walls works everywhere (app.js `wallBox()` falls back to a 12 × 10 m area; `rebuildStructure` refits it). Header: Ayarlar (`#startSet`), Yeni proje.
 
 ## User data: never overwrite it
@@ -264,12 +266,20 @@ Design: `ARCHITECTURE.md` → AI runners; HTTP: `docs/API.md` → AI jobs.
 - Every AI plan passes `valid_plan()` and `node tools/check-plan.mjs` (`checkPlan()`; floors list must match app.js `FLOORS`,
   a test checks). Prompts: `ai/prompts/<kind>.md`, placeholders listed in each file's first comment; `{{SAMPLE_PLAN}}` = the fixed `ai/prompts/sample-plan.json` (never the user's own `projects/ev`).
 - UI: `ai-ui.js` (settings pane, "Yapay zekâ işleri" dock, start screen "Kat planı fotoğrafından", request "Yapay zekâ ile çiz",
-  `#noteFix`), pure logic in `ai-ui-logic.js`; hidden finished jobs per browser in `ev-ai-hidden`.
+  `#noteFix` "Notları yapay zekâyla uygula"), pure logic in `ai-ui-logic.js`; hidden finished jobs per browser in `ev-ai-hidden`.
+  Dock = a pill bottom left ("Yapay zekâ · 1 çalışıyor / 2 yeni"); its list opens above it only on a click or a job started in this
+  tab (`ev-ai-dock` remembers the user's choice, sessionStorage keeps this tab's across a live reload) and is the only part that takes
+  clicks. In the app it lists running jobs of any project and finished ones of this project (`dockJobs`); a finished job shown in the
+  open list is seen (`ev-ai-seen`, `{ id: ms }`) and not listed on a page loaded 30 s later. Cards: kind · `title`, Turkish error
+  (`errorText`, raw text under "Ayrıntı"), "Projeyi aç", fix-notes "Önceki plana dön" (`POST /api/jobs/<id>/undo`), failed/cancelled
+  plan jobs "Yeniden dene" (the dialog again with the same images, hint and scale; inputs kept in memory by the page that sent them).
+  The request button and `#noteFix` send their text/photos in the job input, so they work without the `notlar/` mirror (127.0.0.1).
 - Scale step (optional) of "Kat planı fotoğrafından": each thumbnail's Ölç (or "Görselde ölç") opens `#calib` (built by `ai-ui.js` inside
   `#newModal`, own injected CSS): the uploaded image large (wheel / pinch zoom, drag pans, + − ⤢ and keys), two clicks (points draggable),
   the real length in cm (`parseLength`). Points are stored in pixels of the UPLOADED image (the window shows that data URL, so
   `naturalWidth` = uploaded size) and sent as input `scale` (docs/API.md). Per image m/px; measurements on one image that differ by more than
-  3 % (`scaleReport`, `SCALE_TOL`) show "Ölçüler tutarsız: %7 fark. Hangisi doğru?", the most deviating one outlined, and block Oluştur.
+  3 % (`scaleReport`, `SCALE_TOL`) show "Ölçüler tutarsız: %7 fark. Hangisi doğru?" (two: "Ölçü 1 ile Ölçü 2 tutmuyor…"), the most deviating
+  one outlined, and disable Oluştur. Row % = `rel` (against the image's smallest m/px), so the largest row % is the warning's %.
   Server: `check_scale` (same rules, 400), `{{SCALE}}` in the prompt, `plan_scale_warnings` after the plan (log only). Footer of `#calib` has a
   fixed height so a tap never resizes the stage under the finger.
 - Claude Code workflows: `glb` (below) and `plan` (`.claude/workflows/plan.js`: floor-plan images → new project).

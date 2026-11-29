@@ -114,6 +114,7 @@ function roomsFromWallsCmd() { // only adds rooms for closed regions without one
 // End the current segment at pt: the wall, the rooms it splits or closes (one undo step); the chain goes on from pt,
 // or ends when pt is the chain's start (closed outline).
 function drawTo(pt) {
+  if (Math.hypot(pt[0] - drawing.a[0], pt[1] - drawing.a[1]) < 0.1) { A.flash('Duvar 10 cm’den kısa olurdu: çizilmedi. Sonunu biraz daha uzağa tıkla.'); return false; }
   const before = clone(plan()), next = addWall(before, drawing.a, pt, drawing.t);
   if (!next) return false;
   // a wall across a room splits it; deleting the wall later does not merge them back

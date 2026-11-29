@@ -127,7 +127,13 @@ test('bad job bodies are 400; Claude Code missing is 409', async () => {
   assert.equal((await job({ kind: 'plan-from-image', project: '../x', input: { name: 'x', images: [PNG] } })).status, 400);
   assert.equal((await job({ kind: 'model-from-request', input: {} })).status, 400);
   assert.equal((await job({ kind: 'model-from-request', input: { text: 'a', w: -1 } })).status, 400);
+  assert.equal((await job({ kind: 'model-from-request', input: { request: 999 } })).status, 400); // not in istekler.md, no text
+  assert.equal((await job({ kind: 'model-from-request', runner: 'claude-code', input: { request: 999, text: 'Sehpa 90 × 50 × 45' } })).status, 409); // the text is enough (then: no claude)
   assert.equal((await job({ kind: 'fix-notes', input: {} })).status, 400); // needs a project
+  assert.equal((await job({ kind: 'fix-notes', project: 'ev', input: { notes: 1 } })).status, 400);
+  assert.equal((await job({ kind: 'fix-notes', project: 'ev', input: { notes: 'x'.repeat(50001) } })).status, 400);
+  assert.equal((await job({ kind: 'fix-notes', project: 'ev', input: { photos: [{ name: '../x.jpg', data: 'data:image/jpeg;base64,/9j/2Q==' }] } })).status, 400);
+  assert.equal((await job({ kind: 'fix-notes', project: 'ev', input: { photos: [{ name: 'n1-a.jpg', data: PNG }] } })).status, 400);
   assert.equal((await job({ kind: 'fix-notes', project: 'ev', runner: 'api', input: {} })).status, 400);
   assert.equal((await job({ kind: 'fix-notes', project: 'ev', input: {} })).status, 409);
   assert.equal((await job({ kind: 'plan-from-image', runner: 'claude-code', input: { name: 'x', images: [PNG] } })).status, 409);
@@ -424,6 +430,23 @@ test('fix-notes (claude-code): edits a copy, the server validates and applies it
       assert.equal(j2.state, 'failed');
       assert.match(j2.error, /changed while the job ran/);
       assert.equal(JSON.parse(fs.readFileSync(planPath, 'utf8')).wallH, 2.9);
+      // the first job's plan was replaced since: its undo is refused
+      assert.equal((await fetch(`${s.base}/api/jobs/${j.id}/undo`, { method: 'POST' })).status, 409);
+      // no notes mirror (project never opened on localhost): the notes and photos the browser sent are used
+      fs.rmSync(notes, { recursive: true, force: true });
+      const r3 = await fetch(s.base + '/api/jobs', { method: 'POST', body: JSON.stringify({ kind: 'fix-notes', project: pid,
+        input: { notes: '1. [Yapılacak] Oda — tavan 2.6 m olsun', photos: [{ name: 'n1-b.jpg', data: 'data:image/jpeg;base64,/9j/2Q==' }] } }) });
+      const j3 = await until((await r3.json()).id, undefined, s.base);
+      assert.equal(j3.state, 'done', JSON.stringify(j3));
+      assert.equal(j3.title, 'zz fix');
+      assert.deepEqual(JSON.parse(JSON.parse(fs.readFileSync(planPath, 'utf8')).notes[0]).files, ['n1-b.jpg', 'notlar.md', 'plan.json']);
+      assert.equal(JSON.parse(fs.readFileSync(planPath, 'utf8')).wallH, 2.6);
+      // Önceki plana dön: the plan before the job comes back, once
+      assert.equal((await fetch(`${s.base}/api/jobs/${j3.id}/undo`, { method: 'POST' })).status, 204);
+      assert.equal(JSON.parse(fs.readFileSync(planPath, 'utf8')).wallH, 2.9);
+      assert.equal((await fetch(`${s.base}/api/jobs/${j3.id}/undo`, { method: 'POST' })).status, 409);
+      assert.equal((await fetch(`${s.base}/api/jobs/${j2.id}/undo`, { method: 'POST' })).status, 404); // failed: nothing to undo
+      assert.ok((await (await fetch(`${s.base}/api/jobs/${j3.id}`)).json()).undone);
       snap.files['projects/ev/plan.json'] = hashFile(path.join(ROOT, 'projects/ev/plan.json'));
       assert.deepEqual(repoSnapshot(), snap);
     } finally {

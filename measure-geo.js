@@ -130,3 +130,36 @@ export function conflicts(items, zones, eps = 0.01) {
   for (const item of items) for (const zone of zones) if (overlapDepth(item.poly, zone.poly) > eps) out.push({ item, zone });
   return out;
 }
+
+// A free spot for a new item near (x, z) (three coords; plan y = -z): inside the room under that point (else the room
+// nearest to it), the whole footprint inside the room, clear of every wall body and of the other items' footprints
+// (`walls`: centre lines [x1, y1, x2, y2, t]; `items`: footprints, see footprint()). Candidates on a `step` grid, nearest
+// first; null when the room has no such spot. Used when a catalog card is tapped/clicked (no drag to aim with).
+export function freeSpot({ x, z, w, d, rot = 0 }, { rooms, walls = [], items = [] }, step = 0.1) {
+  const px = x, py = -z, eps = 0.005;
+  if (!rooms?.length) return null;
+  const dist = (pts) => { // 0 inside, else the distance to the nearest edge
+    if (pointInPoly(px, py, pts)) return 0;
+    let best = Infinity;
+    for (let i = 0; i < pts.length; i += 2) {
+      const ax = pts[i], ay = pts[i + 1], bx = pts[(i + 2) % pts.length], by = pts[(i + 3) % pts.length];
+      const t = Math.max(0, Math.min(1, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2 || 1)));
+      best = Math.min(best, Math.hypot(px - ax - t * (bx - ax), py - ay - t * (by - ay)));
+    }
+    return best;
+  };
+  const pts = rooms.map(([, , p]) => p).reduce((a, b) => (dist(b) < dist(a) ? b : a));
+  const wr = wallRects(walls), xs = pts.filter((_, i) => i % 2 === 0), ys = pts.filter((_, i) => i % 2);
+  const fits = (cx, cy) => {
+    const f = footprint({ x: cx, z: -cy, w, d, rot });
+    return f.every(([a, b]) => pointInPoly(a, b, pts)) && !wr.some((r) => overlapDepth(f, r) > eps) && !items.some((o) => overlapDepth(f, o) > eps);
+  };
+  const cand = [];
+  const x0 = Math.min(...xs), y0 = Math.min(...ys);
+  for (let cx = x0 + step / 2; cx <= Math.max(...xs); cx += step) for (let cy = y0 + step / 2; cy <= Math.max(...ys); cy += step)
+    if (pointInPoly(cx, cy, pts)) cand.push([cx, cy, Math.hypot(cx - px, cy - py)]);
+  if (pointInPoly(px, py, pts)) cand.push([px, py, 0]);
+  cand.sort((a, b) => a[2] - b[2]);
+  const hit = cand.find(([cx, cy]) => fits(cx, cy));
+  return hit ? { x: hit[0], z: -hit[1] } : null;
+}

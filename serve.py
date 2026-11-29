@@ -43,6 +43,7 @@ SIGS = {'jpg': b'\xff\xd8\xff', 'png': b'\x89PNG'}
 HOME = 'ev'  # the user's own home: never deleted
 JOB_PATH = re.compile(r'^/api/jobs/([a-z0-9-]{6,40})$')
 JOB_CANCEL = re.compile(r'^/api/jobs/([a-z0-9-]{6,40})/cancel$')
+JOB_UNDO = re.compile(r'^/api/jobs/([a-z0-9-]{6,40})/undo$')
 JOBS_MAX = 40 * 1024 * 1024  # a job body carries up to 4 images of 8 MB as base64
 CONFIG_MAX = 64 * 1024
 JOBS = None  # ai.jobs.Manager, made in main() (one worker thread per server)
@@ -515,6 +516,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if m:
             if not JOBS.cancel(m[1]):
                 return self.send_error(404, 'no such job')
+            self.send_response(204)
+            self.end_headers()
+            return
+        m = JOB_UNDO.match(path)
+        if m:  # fix-notes: put the plan before the job back (only while the plan is still the job's result)
+            code, why = JOBS.undo(m[1])
+            if code != 204:
+                return self.send_error(code, why)
             self.send_response(204)
             self.end_headers()
             return

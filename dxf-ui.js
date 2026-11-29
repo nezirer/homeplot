@@ -26,6 +26,7 @@ const CSS = `
 #newBox.wide { width: min(980px, calc(100vw - 32px)); }
 #newBox.dxf .set:has(> input[name=w]), #newBox.dxf .set:has(> input[name=d]) { display: none; }
 #dxfFields[hidden] { display: none; }
+#dxfDrop.bad { border-color: #b3261e; background: #fdecea; } #dxfErr { margin: -2px 0 6px; }
 #dxfFields .dxfhead { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; color: var(--mute); margin: 2px 0 6px; }
 #dxfFields .dxfhead b { color: var(--ink); font-weight: 600; }
 #dxfFields select { font: inherit; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--soft); }
@@ -51,13 +52,14 @@ const CSS = `
 
 const HTML = `
 <label class="drop" id="dxfDrop" tabindex="0">DXF dosyası seç <small>AutoCAD, LibreCAD, ArchiCAD… çizimi · tıkla ya da sürükle · DWG ise önce DXF'e çevir</small><input type="file" id="dxfFile" accept=".dxf,.dwg,application/dxf,image/vnd.dxf" hidden></label>
+<small id="dxfErr" class="err" role="alert"></small>
 <div class="dxfhead" id="dxfHead" hidden><span id="dxfName"></span><label>Birim <select id="dxfUnits"></select></label><small id="dxfUnitSrc"></small><span id="dxfSize"></span></div>
 <div class="dxfwrap" id="dxfWrap" hidden><canvas id="dxfCanvas" aria-label="DXF çizimi önizleme (tekerlek: yakınlaştır, sürükle: kaydır)"></canvas><div id="dxfLayers" aria-label="Katmanlar"></div></div>
 <div class="dxfbar" id="dxfBar" hidden><button type="button" class="on" id="dxfExtract">Duvarları çıkar</button><label class="chk" style="margin:0"><input type="checkbox" id="dxfShowPlan" checked disabled> Çıkarılan planı göster</label><button type="button" id="dxfFit">Sığdır</button><span id="dxfStats" role="status"></span></div>
 <p id="dxfPoor"></p>
 <div id="dxfCheck" role="status" hidden></div>
 <div class="dxfbar" id="dxfAiBar" hidden><button type="button" id="dxfAI" title="Görünen katmanları görsel olarak yapay zekâya gönderir; ölçek çizimden bilinir">Yapay zekâya gönder</button><small style="color:var(--mute)">Çıkarma zayıfsa: görünen katmanlar ölçekli bir görsel olarak gider.</small></div>
-<small id="dxfErr" class="err" role="alert"></small>`;
+`;
 
 // Readable stroke for a layer colour on the light canvas (white / yellow / cyan layers are darkened).
 const ink = (hex) => {
@@ -74,14 +76,17 @@ export function initNewDxf(form, { list, put, go }) {
   let bytes = null, fname = '', dxf = null, roles = new Map(), hidden = new Set(), res = null, view = null, unitsOver = null;
 
   const on = () => form.elements.kind.value === 'dxf';
-  const sync = () => { const d = on(); box.hidden = !d; form.classList.toggle('dxf', d); form.classList.toggle('wide', d && !!dxf); if (d && dxf) requestAnimationFrame(draw); };
+  const sync = () => {
+    const d = on(); box.hidden = !d; form.classList.toggle('dxf', d); form.classList.toggle('wide', d && !!dxf); if (d && dxf) requestAnimationFrame(draw);
+    if (d) { const go_ = $('#newGo'); go_.disabled = !dxf; go_.title = dxf ? '' : 'Önce bir DXF dosyası seç'; } // nothing to create before a file
+  };
   form.addEventListener('change', (e) => { if (e.target.name === 'kind') sync(); });
   $('#dxfUnits').innerHTML = UNIT_OPTS.map((c) => `<option value="${c}">${UNITS[c][0]}</option>`).join('');
 
   // ---- file ----
   async function load(f) {
     if (!f) return;
-    err(''); res = null; $('#dxfPoor').textContent = '';
+    err(''); drop.classList.remove('bad'); res = null; $('#dxfPoor').textContent = '';
     if (f.size > MAX_BYTES) return err(`Dosya çok büyük (${fmt(f.size / 1048576)} MB; en çok 40 MB).`);
     fname = f.name || 'çizim.dxf';
     try { bytes = new Uint8Array(await f.arrayBuffer()); } catch { return err('Dosya okunamadı.'); }
@@ -92,8 +97,8 @@ export function initNewDxf(form, { list, put, go }) {
   function parse(fresh) {
     try { dxf = parseDXF(bytes, unitsOver ? { units: unitsOver } : {}); }
     catch (e) {
-      dxf = null; ['#dxfHead', '#dxfWrap', '#dxfBar', '#dxfAiBar'].forEach((s) => { $(s).hidden = true; }); form.classList.remove('wide');
-      err(ERRORS[e.code] || 'DXF okunamadı: ' + e.message); return false;
+      dxf = null; ['#dxfHead', '#dxfWrap', '#dxfBar', '#dxfAiBar'].forEach((s) => { $(s).hidden = true; }); form.classList.remove('wide'); sync();
+      err(ERRORS[e.code] || 'DXF okunamadı: ' + e.message); drop.classList.add('bad'); return false; // DWG / binary: said at the drop zone
     }
     if (!dxf.segments.length) { err('Çizimde okunabilen çizgi yok (yalnız model alanı okunur).'); }
     if (fresh) {
@@ -297,7 +302,7 @@ export function initNewDxf(form, { list, put, go }) {
   };
 
   return {
-    reset() { bytes = dxf = res = null; fname = ''; roles = new Map(); hidden = new Set(); err(''); $('#dxfPoor').textContent = ''; $('#dxfStats').textContent = ''; showCheck(null);
+    reset() { bytes = dxf = res = null; fname = ''; roles = new Map(); hidden = new Set(); err(''); drop.classList.remove('bad'); $('#dxfPoor').textContent = ''; $('#dxfStats').textContent = ''; showCheck(null);
       ['#dxfHead', '#dxfWrap', '#dxfBar', '#dxfAiBar'].forEach((s) => { $(s).hidden = true; }); sync(); },
     // Oluştur: writes the extracted plan as a new project and opens it. Errors stay in the dialog.
     async submit(name) {
@@ -317,7 +322,7 @@ export function initNewDxf(form, { list, put, go }) {
         const id = slug(name, (await list()).map((x) => x.id)); // a fresh id: never an existing project
         await put(id, plan, { create: true });
         go(id);
-      } catch (e) { err(e.message); } finally { go_.disabled = false; }
+      } catch (e) { err(e.message); } finally { sync(); }
     },
   };
 }

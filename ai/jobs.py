@@ -11,6 +11,8 @@ KEEP = 50
 JOB_ID = re.compile(r'^[a-z0-9-]{6,40}$')
 PID = re.compile(r'^[a-z0-9-]{2,40}$')
 KINDS = ('plan-from-image', 'model-from-request', 'fix-notes')
+NOTES_MAX, NOTE_PHOTOS = 50000, 12  # fix-notes input: the notes text and photos the browser sends
+NOTE_PHOTO = re.compile(r'^n\d+-[A-Za-z0-9_-]{0,80}\.jpg$')
 IMAGE_MAX = 7 * 1024 * 1024  # 4 images as base64 (4 x 9.4 MB) stay under serve.py JOBS_MAX (40 MB)
 DATA_URL = re.compile(r'^data:image/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=\s]+)$')
 SIGS = {'jpeg': (b'\xff\xd8\xff',), 'png': (b'\x89PNG',), 'webp': (b'RIFF',)}
@@ -407,6 +409,9 @@ class Manager:
             raise Unavailable('Claude Code (the `claude` command) is not installed or does not start')
         jid = time.strftime('%Y%m%d-%H%M%S-') + ''.join(secrets.choice(string.ascii_lowercase + string.digits) for _ in range(6))
         j = {'id': jid, 'kind': kind, 'project': project, 'runner': runner, 'state': 'queued', 'created': now_ms(), 'log': []}
+        title = self.title(kind, project, clean)
+        if title:
+            j['title'] = title  # what the user calls it (the new project's name, the request's first line, the project's name)
         d = os.path.join(self.dir, jid)
         os.makedirs(d, mode=0o700)
         for name, b in files:
@@ -421,6 +426,42 @@ class Manager:
             self.prune()
         self.q.put(jid)
         return jid
+
+    def title(self, kind, project, clean):
+        if kind == 'plan-from-image':
+            return clean['name']
+        if kind == 'model-from-request':
+            return re.sub(r'\s+', ' ', (clean.get('text') or clean.get('requestText') or '').split('\n')[0]).strip()[:80] or None
+        try:
+            with open(os.path.join(self.root, 'projects', project, 'plan.json'), encoding='utf-8-sig') as f:
+                n = json.load(f).get('name')
+            return n[:80] if isinstance(n, str) and n.strip() else project
+        except (OSError, ValueError, AttributeError):
+            return project
+
+    def undo(self, jid):
+        """Puts back the plan a done fix-notes job replaced (jobs/<id>/plan-before.json), only while the project's plan is
+        still the one the job wrote. Returns an HTTP status: 204, 404 (no such job / nothing to undo), 409 (changed since)."""
+        with self.lock:
+            j = self.jobs.get(jid)
+            if not j or j['kind'] != 'fix-notes' or j['state'] != 'done' or not (j.get('result') or {}).get('plan'):
+                return 404, 'this job changed no plan'
+            if j.get('undone'):
+                return 409, 'already undone'
+            d = os.path.join(self.dir, jid)
+            plan_path = os.path.join(self.root, 'projects', j['project'], 'plan.json')
+            try:
+                with open(os.path.join(d, 'plan-before.json'), encoding='utf-8') as f:
+                    before = f.read()
+            except OSError:
+                return 404, 'the old plan is gone'
+            if not j['result'].get('afterHash') or file_hash(plan_path) != j['result']['afterHash']:
+                return 409, 'the plan changed after the job (an edit in the app?); not undone'
+            write_atomic(plan_path, before)
+            j['undone'] = now_ms()
+            j['log'].append(time.strftime('%H:%M:%S ') + 'undone: the old plan is back')
+            self.save_record(j)
+            return 204, None
 
     def cancel(self, jid):
         with self.lock:
@@ -473,10 +514,14 @@ class Manager:
                 size[k] = v
         clean = {'text': text.strip(), **size}
         files = self.images(inp.get('photos', []), 0, 4, 'photo')
-        if req is not None:
-            block = self.request_block(project, req)
-            if block is None:
+        block = self.request_block(project, req) if req is not None else None
+        if req is not None and block is None:
+            # the notes mirror (notlar/…/istekler.md) is only written by a localhost tab: when the browser sent the
+            # request's own text, that is enough (its photos come in `photos`)
+            if not text.strip():
                 raise BadInput(f'request {req} not found in istekler.md')
+            clean['request'] = req
+        if block is not None:
             clean.update(request=req, requestText=block)
             for i, p in enumerate(re.findall(r'(notlar/[A-Za-z0-9_/-]+\.jpg)', block)[:4]):
                 full = os.path.join(self.root, *p.split('/'))
@@ -492,10 +537,27 @@ class Manager:
     def check_fix_notes(self, project, inp):
         if project is None:
             raise BadInput('fix-notes needs a project')
-        hint = inp.get('hint', '')
+        hint, notes = inp.get('hint', ''), inp.get('notes', '')
         if not isinstance(hint, str) or len(hint) > 2000:
             raise BadInput('hint must be at most 2000 characters')
-        return [], {'hint': hint.strip()}
+        # the open notes as the browser has them: used when the notes mirror (written only by a localhost tab) is missing
+        if not isinstance(notes, str) or len(notes) > NOTES_MAX:
+            raise BadInput(f'notes must be at most {NOTES_MAX} characters')
+        photos = inp.get('photos', [])
+        if not isinstance(photos, list) or len(photos) > NOTE_PHOTOS:
+            raise BadInput(f'at most {NOTE_PHOTOS} note photos')
+        files = []
+        for p in photos:
+            if not isinstance(p, dict) or not isinstance(p.get('name'), str) or not NOTE_PHOTO.match(p['name']):
+                raise BadInput('note photos must be { name: "n<id>-….jpg", data }')
+            kind, b = decode_image(p.get('data'))
+            if kind != 'jpeg':
+                raise BadInput('note photos must be JPEG')
+            files.append(('note-' + p['name'], b))
+        clean = {'hint': hint.strip()}
+        if notes.strip():
+            clean['notes'] = notes
+        return files, clean
 
     def notes_dir(self, project):
         return os.path.join(self.root, 'notlar') if project in (None, 'ev') else os.path.join(self.root, 'notlar', project)
@@ -981,6 +1043,10 @@ class Manager:
                 notes = f.read()
         except OSError:
             notes = ''
+        sent = not notes.strip() and bool(priv['input'].get('notes'))
+        if sent:  # no mirror (the project was never open in a localhost tab): the notes the browser sent
+            notes = priv['input']['notes']
+            self.log(jid, 'notes from the browser (no notlar.md mirror for this project)')
         if not notes.strip():
             raise RuntimeError('this project has no notes (notlar.md is empty or missing)')
         plan_path = os.path.join(self.root, 'projects', project, 'plan.json')
@@ -1001,11 +1067,15 @@ class Manager:
                 f.write(before)
             with open(os.path.join(work, 'notlar.md'), 'w', encoding='utf-8') as f:
                 f.write(notes)
-            photos = sorted(n for n in os.listdir(notes_dir) if re.match(r'^n\d+-[A-Za-z0-9_-]{0,80}\.jpg$', n))[:40]
-            for n in photos:
-                p = os.path.join(notes_dir, n)
-                if os.path.isfile(p) and not os.path.islink(p):
-                    shutil.copyfile(p, os.path.join(work, n))
+            if sent:
+                for n in priv['files']:  # note-<n<id>-….jpg>, checked at submit
+                    shutil.copyfile(os.path.join(d, n), os.path.join(work, n[5:]))
+            else:
+                photos = sorted(n for n in (os.listdir(notes_dir) if os.path.isdir(notes_dir) else []) if NOTE_PHOTO.match(n))[:40]
+                for n in photos:
+                    p = os.path.join(notes_dir, n)
+                    if os.path.isfile(p) and not os.path.islink(p):
+                        shutil.copyfile(p, os.path.join(work, n))
             result = self.run_claude(j, priv, prompt, work)
             self.check_cancel(priv)
             self.keep(jid, work, 'plan.json', 'plan-after.json')
@@ -1034,7 +1104,7 @@ class Manager:
                                    f'changed. The edited plan is in jobs/{jid}/plan-after.json')
             written = self.dump_plan(plan)
             write_atomic(plan_path, written)
-            res.update(plan=True, backup=f'jobs/{jid}/plan-before.json')
+            res.update(plan=True, backup=f'jobs/{jid}/plan-before.json', afterHash=file_hash(plan_path))
             self.log(jid, f'plan.json changed and passed validation; the old plan is kept in jobs/{jid}/plan-before.json')
         if not self.finish(jid, state='done', result=res) and res.get('plan'):  # cancelled meanwhile: put the old plan back
             if file_hash(plan_path) == hashlib.sha256(written.encode('utf-8')).hexdigest():

@@ -14,7 +14,10 @@
   button:hover, .btn:hover { border-color: #c9c5bd; }
   button:focus-visible, input:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
   button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
-  button:disabled { opacity: .4; cursor: default; }
+  button:disabled, button[aria-disabled=true] { opacity: .4; cursor: default; }
+  .skip { position: fixed; left: 8px; top: -60px; z-index: 200; padding: 8px 12px; border-radius: 8px; background: var(--ink); color: #fff; } .skip:focus { top: 8px; } /* keyboard: Tab once, Enter */
+  .busy::after { content: ""; display: inline-block; width: 11px; height: 11px; margin-left: 6px; vertical-align: -1px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } } @media (prefers-reduced-motion: reduce) { .busy::after { animation-duration: 3s; } }
   header { display: flex; align-items: center; gap: 12px; padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
   .brand { margin: 0; font-weight: 700; font-size: 18px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #brand { flex: 0 1 auto; }
@@ -53,9 +56,11 @@
   #swatches button, .sw button { aspect-ratio: 1; padding: 0; border-radius: 6px; border: 1px solid rgba(0,0,0,.12); }
   .row { display: flex; gap: 6px; align-items: center; }
   input[type=color] { width: 36px; height: 28px; border: 1px solid var(--line); border-radius: 6px; padding: 2px; background: #fff; }
-  body[data-tool="floor"] #floorOpts { display: grid; grid-template-columns: repeat(3, 116px); gap: 3px; }
+  body[data-tool="floor"] #floorOpts { display: grid; grid-template-columns: repeat(2, 148px); gap: 3px; }
+  /* Zemin: the list docks at the view's left edge (not over the middle of the plan), full names */
+  @media (min-width: 761px) { body[data-tool="floor"] #toolOpts { left: 12px; transform: none; max-height: calc(100% - var(--ot) - 56px); overflow-y: auto; } }
   #floorOpts button { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 3px 6px; font-size: 12px; text-align: left; border-radius: 6px; }
-  #floorOpts button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #floorOpts button span { overflow-wrap: anywhere; line-height: 1.2; }
   #floorOpts button::before { content: ""; flex: none; width: 14px; height: 14px; border-radius: 4px; background: var(--sw); border: 1px solid rgba(0,0,0,.15); }
   #floorOpts button.on { background: var(--soft); color: var(--ink); border-color: var(--ink); }
   .chk { display: flex; gap: 6px; align-items: center; margin-top: 10px; color: var(--mute); }
@@ -167,8 +172,9 @@
   #setBox input[type=checkbox][role=switch]:checked::before { transform: translateX(16px); }
   @media (max-width: 760px) {
     .setbody { flex-direction: column; gap: 8px; }
-    .settabs { flex-direction: row; width: auto; overflow-x: auto; flex: none; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
-    .settabs button { white-space: nowrap; }
+    .settabs { flex-direction: row; flex-wrap: wrap; width: auto; flex: none; border-bottom: 1px solid var(--line); padding-bottom: 6px; } /* wraps: every category visible */
+    .settabs button { white-space: nowrap; padding: 6px 10px; }
+    #setBox { width: calc(100vw - 16px); max-height: calc(100vh - 16px); padding: 12px; }
     .setpanes { min-height: 0; }
   }
   /* start screen (start.js): project cards */
@@ -185,7 +191,7 @@
   .proj .row { flex-wrap: wrap; } .proj .row button { padding: 4px 8px; font-size: 13px; }
   #newBox .set input[type=text], #newBox .set input[type=number] { font: inherit; width: 140px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
   #newBox .set small { display: block; color: var(--mute); }
-  #newBox .foot { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; }
+  #newBox .foot { display: flex; justify-content: flex-end; gap: 6px; position: sticky; bottom: -16px; z-index: 1; margin: 12px -16px -16px; padding: 10px 16px 16px; background: var(--panel); border-top: 1px solid var(--line); } /* Oluştur stays in sight in a long dialog (DXF) */
   #setBox .set, #newBox .set { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line); }
   #setBox .set select { font: inherit; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
   #modelModal, #reqModal, #umModal { position: fixed; inset: 0; z-index: 20; background: rgba(15,17,20,.6); display: grid; place-items: center; }
@@ -240,6 +246,17 @@
   #listTable tfoot td { font-weight: 600; border-bottom: 0; }
   #listTable a { color: var(--acc); white-space: nowrap; }
   #listTable .lnk-add { padding: 1px 7px; font-size: 12px; }
+  @media screen and (max-width: 760px) { /* phone: one card per product instead of a six-column table (not in print) */
+    #listBox { padding: 12px; } #listBox header { flex-wrap: wrap; } #listBox header h2 { flex-basis: 100%; }
+    #listTable thead { display: none; }
+    #listTable tr { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+    #listTable td, #listTable th { border: 0; padding: 0; text-align: left; }
+    #listTable td:first-child { grid-column: 1 / -1; font-weight: 600; } #listTable td:empty { display: none; }
+    #listTable td[data-l]::before { content: attr(data-l) ": "; color: var(--mute); font-weight: 400; }
+    #listTable .num { text-align: left; white-space: normal; } #listTable a { white-space: normal; overflow-wrap: anywhere; }
+    #listTable tr.room { display: block; padding-top: 14px; } #listTable tr.room .cnt { margin-left: 8px; } #listTable tr.sub, #listTable tfoot tr { grid-template-columns: 1fr auto; }
+    #listTable tr.sub td:first-child, #listTable tfoot td:first-child { grid-column: auto; }
+  }
   .print-title, .print-sub { display: none; }
   #listTable tr.room th { color: var(--ink); font-size: 13px; padding-top: 14px; border-bottom: 1px solid var(--mute); }
   #listTable tr.room .cnt { float: right; font-weight: 400; color: var(--mute); }
@@ -270,7 +287,7 @@
   }
   #view { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
   #view canvas { display: block; touch-action: none; }
-  #view.drop { box-shadow: inset 0 0 0 3px var(--acc); }
+  #view.dropping::after { content: ""; position: absolute; inset: 0; z-index: 4; pointer-events: none; box-shadow: inset 0 0 0 3px var(--acc); } /* not .drop: that is the new-project drop zone (padding, border: the plan jumped) */
   body[data-tool="paint"] #view canvas { cursor: crosshair; }
   body[data-tool="floor"] #view canvas { cursor: cell; }
   .labels { position: absolute; inset: 0; pointer-events: none; z-index: 1; } /* own stacking context: CSS2D sets per-label z-index */
@@ -293,6 +310,12 @@
   body.nohint #hint:not(.flash) { display: none; }
   #hint { position: absolute; left: 16px; bottom: 16px; z-index: 2; pointer-events: none; color: #fff; background: rgba(20,22,25,.72); padding: 3px 8px; font-size: 13px; line-height: 1.3; border-radius: 6px; width: fit-content; max-width: min(720px, calc(100% - 112px - var(--rr))); transition: opacity .3s; } /* 112: clear of the Notlar button */
   #hint.dim { opacity: .35; }
+  /* Gez on touch screens (app.js): drag the view to look, hold these to walk (collisions as in ⚙ Gez) */
+  #walkPad { position: absolute; right: 16px; bottom: 60px; z-index: 3; display: grid; grid-template-columns: repeat(3, 52px); grid-template-rows: repeat(2, 52px); gap: 6px; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #walkPad[hidden] { display: none; }
+  #walkPad button { padding: 0; font-size: 20px; border-radius: 12px; background: rgba(255,255,255,.85); box-shadow: 0 2px 8px rgba(0,0,0,.2); touch-action: none; -webkit-touch-callout: none; }
+  #walkPad button.on { background: var(--acc); color: #fff; border-color: var(--acc); }
+  #walkPad [data-k=KeyW] { grid-column: 2; grid-row: 1; } #walkPad [data-k=KeyA] { grid-column: 1; grid-row: 2; } #walkPad [data-k=KeyS] { grid-column: 2; grid-row: 2; } #walkPad [data-k=KeyD] { grid-column: 3; grid-row: 2; }
   body[data-tool="struct"] #view canvas { cursor: pointer; }
   #structPanel { position: absolute; right: calc(60px + var(--rr)); top: var(--ot); z-index: 3; width: max-content; max-width: min(540px, calc(100% - 72px - var(--rr))); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,.12); padding: 8px 10px; font-size: 13px; display: flex; gap: 6px 8px; align-items: center; flex-wrap: wrap; }
   #structPanel[hidden] { display: none; } #structPanel input[type=number] { width: 52px; } #structPanel select { max-width: 96px; }
@@ -341,7 +364,8 @@
   .vw button { padding: 3px 7px; font-size: 13px; }
   /* small/touch screens: the mouse hint would cover the plan; only short flash messages show */
   @media (max-width: 760px) { #hint:not(.flash) { display: none; } }
-  @media (max-width: 760px) { main { grid-template-columns: 1fr; grid-template-rows: 55% 45%; } aside { order: 2; border-right: 0; border-top: 1px solid var(--line); } }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; grid-template-rows: 55% 45%; } aside { order: 2; border-right: 0; border-top: 1px solid var(--line); }
+    body.noside main { grid-template-rows: 1fr; } /* ☰ closed: the view takes the whole height */ }
   /* phone: panels dock as a bottom sheet over the sidebar half, so the plan stays visible */
   @media (max-width: 760px) {
     body.rp #view { --rr: 0px; }
@@ -355,23 +379,33 @@
   .aifs { border: 0; margin: 0; padding: 0; min-width: 0; } .aifs:disabled { opacity: .5; }
   .aioff { margin: 0 0 8px; padding: 8px 10px; border-radius: 8px; background: #fdf0e6; color: #7a3a10; font-weight: 500; } .aioff[hidden] { display: none; }
   .aioff small { display: block; font-weight: 400; color: var(--mute); margin-top: 2px; }
-  #aiRunner { flex: none; } #aiRunner button[aria-checked=true] { background: var(--panel); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+  #aiRunner { flex: none; } #aiRunner button[aria-checked=true] { background: var(--acc); color: var(--acc-ink); box-shadow: 0 1px 3px rgba(0,0,0,.15); } /* the chosen runner must stand out */
   .aifs:enabled #aiRunner button:disabled { text-decoration: line-through; }
   #setBox .set input[type=url], #setBox .set input[type=text], #setBox .set input[type=password] { font: inherit; width: 220px; max-width: 100%; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
   #setBox .set .row { flex: none; }
   #setBox .ok { color: #2f8a4a; } #setBox .bad { color: #b3261e; }
   .badge { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 999px; background: #e3f1e7; color: #2f6b3f; font-size: 11px; font-weight: 600; vertical-align: 1px; } .badge[hidden] { display: none; }
   .aimsg { display: block; min-height: 1.4em; margin-top: 6px; color: var(--mute); }
-  body.start .settabs { display: none; }
+  body.start .settabs { display: none; } body.start .setpanes { min-height: 0; } body.start #setBox { width: min(600px, calc(100vw - 16px)); }
+  body.start #setp-ai .aimsg:empty { min-height: 0; margin: 0; } body.start #setp-ai .setreset { margin-top: 8px; }
   #setModal { z-index: 22; } /* above #newModal: opened from its runner line */
   #setp-ai .set { flex-wrap: wrap; } #setp-ai .set > label, #setp-ai .set > .lbl { flex: 1 1 220px; }
-  #aiJobs { position: fixed; z-index: 15; left: 312px; bottom: 44px; width: 320px; max-width: calc(100vw - 24px); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.15); }
+  /* jobs dock: a pill; its list opens above it only on demand. The fixed box is the pill alone (the list is absolute), so
+     nothing invisible takes clicks from the view */
+  #aiJobs { position: fixed; z-index: 15; left: 312px; bottom: 44px; width: max-content; max-width: calc(100vw - 24px); }
   body.noside #aiJobs, body.start #aiJobs { left: 12px; } body.start #aiJobs { bottom: 12px; }
-  #aiJobs[hidden] { display: none; }
-  #aiJobs > h2 { margin: 0; padding: 0; } #aiJobs > h2 button { flex: 1; border: 0; background: none; text-align: left; padding: 8px 12px; font-weight: 600; display: flex; justify-content: space-between; }
-  #aiJobs > h2 button::after { content: "▾"; color: var(--mute); } #aiJobs.min > h2 button::after { content: "▴"; }
+  #aiJobs[hidden], #aiJobPanel[hidden] { display: none; }
+  #aiJobs .ai-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; font-weight: 600; background: var(--panel); box-shadow: 0 2px 10px rgba(0,0,0,.14); }
+  #aiJobs .ai-pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #2f8a4a; }
+  #aiJobs .ai-pill.run::before { background: var(--acc); animation: aipulse 1.2s ease-in-out infinite; } #aiJobs .ai-pill.bad::before { background: #b3261e; }
+  #aiJobs .ai-pill::after { content: "▴"; color: var(--mute); } #aiJobs.open .ai-pill::after { content: "▾"; }
+  @keyframes aipulse { 50% { opacity: .35; } }
+  @media (prefers-reduced-motion: reduce) { #aiJobs .ai-pill.run::before { animation: none; } }
+  #aiJobPanel { position: absolute; left: 0; bottom: calc(100% + 6px); width: 320px; max-width: calc(100vw - 24px); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.15); }
+  #aiJobPanel .ai-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 6px 12px; } #aiJobPanel .ai-x { padding: 0 6px; border: 0; }
   #aiJobs ul { list-style: none; margin: 0; padding: 0 10px 10px; display: flex; flex-direction: column; gap: 6px; max-height: 40vh; overflow-y: auto; }
-  #aiJobs.min ul { display: none; }
+  .job details { grid-column: 1 / -1; font-size: 12px; color: var(--mute); } .job summary { cursor: pointer; }
+  .job pre { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; max-height: 120px; overflow-y: auto; background: var(--soft); padding: 4px 6px; border-radius: 6px; }
   .job { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; display: grid; grid-template-columns: 1fr auto; gap: 2px 6px; align-items: start; }
   .job b { font-weight: 500; } .job .st { font-size: 12px; color: var(--mute); } .job .st::before { content: "● "; }
   .job.running .st::before, .job.queued .st::before { color: var(--acc); } .job.done .st::before { color: #2f8a4a; } .job.failed .st::before { color: #b3261e; }
@@ -389,8 +423,8 @@
   .runline { margin: 8px 0 0; color: var(--mute); } .runline .bad { color: #b3261e; }
   .linkb { border: 0; background: none; padding: 0; color: var(--acc); text-decoration: underline; }
   .err { display: block; color: #b3261e; } .err:empty { display: none; }
-  @media (max-width: 760px) { #aiJobs, body.noside #aiJobs { left: 8px; right: 8px; width: auto; max-width: none; bottom: 8px; z-index: 5; } /* under the bottom sheets (6) */
-    #aiJobs ul { max-height: 30vh; }
+  @media (max-width: 760px) { #aiJobs, body.noside #aiJobs { left: 8px; bottom: 8px; z-index: 5; } /* under the bottom sheets (6) */
+    #aiJobPanel { width: calc(100vw - 16px); } #aiJobs ul { max-height: 30vh; }
     #setp-ai .set > input, #setp-ai .set > select, #setp-ai .set > .row, #aiRunner { flex: 1 1 100%; } #setp-ai .set .row input, #setp-ai .set > input { width: auto; flex: 1; } #aiRunner button { flex: 1; } #setBox .set input[type=url], #setBox .set input[type=text], #setBox .set input[type=password] { width: 150px; } }
   /* start.js: shown when this tab has no access token (serve.py answered 401) */
   #authBanner { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 100; width: max-content; max-width: calc(100% - 32px);
@@ -409,6 +443,7 @@
 </script>
 </head>
 <body data-mode="1" data-tool="move">
+<a class="skip" id="skipTools" href="#tools">Görünüm araçlarına geç</a>
 <header>
   <button id="projBtn" title="Tüm projeler (evler): aç, kopyala, yeni proje">Projeler</button>
   <button id="sideToggle" title="Sol menüyü aç/kapa" aria-label="Sol menüyü aç/kapa"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" style="display:block"><path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
@@ -460,7 +495,7 @@
           <label class="btn photo-add">Fotoğraf ekle <small>ya da yapıştır / sürükle</small><input type="file" id="reqFiles" accept="image/*" multiple hidden></label>
           <div id="reqThumbs"></div>
           <small id="reqErr" role="alert" hidden></small>
-          <button id="reqAdd">Gönder <small>⌘↵</small></button>
+          <button id="reqAdd">Gönder <small data-kbd="↵">⌘↵</small></button>
         </div>
       </div></div>
     </section>
@@ -493,7 +528,7 @@
         <button id="noteCopy" style="flex:1" title="Tüm notları metin olarak kopyala, sohbete yapıştır">Notları kopyala</button>
         <label class="chk" style="margin:0"><input type="checkbox" id="noteShowDone"> Yapılanlar</label>
       </div>
-      <button id="noteFix" hidden style="width:100%;margin-top:6px" title="Açık notları Claude Code'a ver: planı ve tasarımı notlara göre düzeltsin">Notları yapay zekâya düzelt</button>
+      <button id="noteFix" hidden style="width:100%;margin-top:6px" title="Açık notları Claude Code'a ver: planı notlara göre değiştirsin">Notları yapay zekâyla uygula</button>
     </div>
     <div class="seg" id="tools" role="toolbar" aria-label="Araç">
       <button data-tool="move" class="on" aria-pressed="true" title="Taşı" aria-label="Taşı"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg></button>
@@ -535,7 +570,7 @@
       </div>
       <div class="row">
         <button id="rotL" title="-15° (Shift+R)">↺</button><span id="sel-rot"></span><button id="rotR" title="+15°">↻</button>
-        <button id="rot90" title="R">90°</button><button id="dup" title="Cmd/Ctrl+D">Kopyala</button><button id="del" class="danger" title="Delete">Sil</button>
+        <button id="rot90" title="R">90°</button><button id="dup" title="Cmd/Ctrl+D" data-kbd-title="{mod}+D">Kopyala</button><button id="del" class="danger" title="Delete">Sil</button>
       </div>
       <p id="lockNote" hidden>Sabit eleman (mutfak, dolap). Taşımak için kilidi aç.</p>
     </div>
@@ -577,7 +612,8 @@
     <div id="rpModal" hidden role="dialog" aria-label="Render"><div id="rpCanvas"></div><div class="rp-bar"><i id="rpBar"></i></div><small id="rpStat"></small><div class="row"><button id="rpFinish" title="Şimdiki görüntüyü galeriye kaydet">Bitir ve kaydet</button><button id="rpStop" class="danger">Vazgeç</button></div><div id="rpAsk" class="row" hidden role="alertdialog" aria-labelledby="rpAskQ"><span id="rpAskQ"></span><button id="rpAskSave" class="on">Kaydet ve kapat</button><button id="rpAskDrop" class="danger">Kaydetmeden kapat</button><button id="rpAskGo">Devam et</button></div></div>
     <div id="rpView" hidden role="dialog" aria-label="Render"><img alt="Render"><div class="row"><b id="rpViewInfo"></b><button id="rpAgain">Bu açıdan yeniden render</button><a id="rpDl" class="btn" download>İndir</a><button id="rpDel" class="danger">Sil</button><button id="rpViewX">Kapat</button></div></div>
     <div id="lightbox" hidden title="Kapatmak için tıkla"><img alt="Not fotoğrafı"></div>
-<div id="crosshair" hidden></div><div id="hint"></div></div>
+<div id="crosshair" hidden></div><div id="hint"></div>
+    <div id="walkPad" role="group" aria-label="Yürü" hidden><button type="button" data-k="KeyW" aria-label="İleri">▲</button><button type="button" data-k="KeyA" aria-label="Sola kay">◀</button><button type="button" data-k="KeyS" aria-label="Geri">▼</button><button type="button" data-k="KeyD" aria-label="Sağa kay">▶</button></div></div>
 </main>
 <div id="setModal" hidden><div id="setBox" role="dialog" aria-label="Ayarlar"><header><h2>Ayarlar</h2><button class="x" aria-label="Kapat">✕</button></header>
   <div class="setbody"><div class="settabs" role="tablist" aria-orientation="vertical" aria-label="Ayar kategorileri"><button type="button" role="tab" id="sett-gorunum" data-tab="gorunum" aria-controls="setp-gorunum" aria-selected="false" tabindex="-1">Görünüm</button><button type="button" role="tab" id="sett-duzenleme" data-tab="duzenleme" aria-controls="setp-duzenleme" aria-selected="false" tabindex="-1">Düzenleme</button><button type="button" role="tab" id="sett-gez" data-tab="gez" aria-controls="setp-gez" aria-selected="false" tabindex="-1">Gez</button><button type="button" role="tab" id="sett-render" data-tab="render" aria-controls="setp-render" aria-selected="false" tabindex="-1">Render</button><button type="button" role="tab" id="sett-genel" data-tab="genel" aria-controls="setp-genel" aria-selected="false" tabindex="-1">Genel</button><button type="button" role="tab" id="sett-ai" data-tab="ai" aria-controls="setp-ai" aria-selected="false" tabindex="-1">Yapay zekâ</button></div>
@@ -594,7 +630,7 @@
   <div id="projGrid" aria-label="Projeler"></div>
 </div>
 <div id="newModal" hidden><form id="newBox" role="dialog" aria-label="Yeni proje"><header><h2>Yeni proje</h2><button type="button" class="x" aria-label="Kapat">✕</button></header>
-  <label class="set">Ad<input type="text" name="name" required maxlength="80" placeholder="Örn. Yazlık ev"></label>
+  <label class="set">Ad<input type="text" name="name" required maxlength="80" placeholder="Örn. Yazlık ev" data-msg-missing="Projeye bir ad ver."></label>
   <h3>Nasıl başlasın?</h3>
   <label class="set"><span><input type="radio" name="kind" value="rect" checked> Boş dikdörtgen<small>Tek oda, 20 cm duvarlar, ön duvarda bir kapı</small></span></label>
   <label class="set">En (cm)<input type="number" name="w" value="400" min="100" max="3000" step="10" required></label>
@@ -602,7 +638,7 @@
   <label class="set"><span><input type="radio" name="kind" value="draw"> Duvarları kendin çiz<small>Boş planda dış duvarları tıklayarak çiz; odalar duvarlardan oluşur</small></span></label>
   <label class="set"><span><input type="radio" name="kind" value="photo" id="kindPhoto"> Kat planı fotoğrafından<small id="photoWhy">Yapay zekâ duvarları, kapıları ve odaları fotoğraftan çıkarır</small></span></label>
   <div id="photoFields" hidden>
-    <label class="drop" id="planDrop" tabindex="0">Kat planı fotoğrafı ekle <small>1–4 görsel · tıkla, sürükle ya da yapıştır (⌘V)</small><input type="file" id="planFiles" accept="image/*" multiple hidden></label>
+    <label class="drop" id="planDrop" tabindex="0">Kat planı fotoğrafı ekle <small>1–4 görsel · tıkla, sürükle ya da yapıştır (<span data-kbd="V">⌘V</span>)</small><input type="file" id="planFiles" accept="image/*" multiple hidden></label>
     <div id="planThumbs" class="pthumbs" aria-label="Seçilen görseller"></div>
     <label class="stack" for="planHint"><span>İpucu <small>(isteğe bağlı)</small></span><textarea id="planHint" name="hint" rows="2" maxlength="500" placeholder="Bilinen ölçüler, örn. giriş kapısı 90 cm"></textarea></label>
     <p class="runline"><span id="planRunner"></span> <button type="button" class="linkb" id="planSet">Ayarlar</button></p>

@@ -69,6 +69,7 @@ function renderList() {
         link.append(b);
       }
       tr.append(el('td', r.name), el('td', `${r.w} × ${r.d} × ${r.h}`, { className: 'num' }), el('td', r.qty, { className: 'num' }), el('td', r.brand, { className: 'c-brand' }), price, link);
+      ['', 'Ölçü (cm)', 'Adet', 'Marka', 'Fiyat', ''].forEach((l, i) => { if (l) tr.cells[i].dataset.l = l; }); // phone: cards with these labels
       body.append(tr);
     }
     if (g.anyPrice) {

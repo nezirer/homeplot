@@ -20,9 +20,10 @@ import { variantStore } from './variants.js';
 import { initVariants } from './variants-ui.js';
 import * as measure from './measure.js';
 import * as structure from './structure.js';
-import { footprint, labelPoint } from './measure-geo.js';
+import { footprint, labelPoint, freeSpot, passageZones } from './measure-geo.js';
 import { initRender } from './render.js';
 import { initAI, reqButton } from './ai-ui.js';
+import { modals, MOD } from './dialogs.js';
 
 const $ = (s) => document.querySelector(s);
 const DEG = Math.PI / 180;
@@ -676,7 +677,15 @@ function select(uid) {
 function refreshSelected() {
   if (!selected) return;
   buildItem(selected);
-  syncSel();
+  syncSel(); selSub();
+}
+// The selection panel's "room · w × d cm" line: kept in step with every size or position change (resize, fields, nudge).
+function selSub() {
+  if (!selected || $('#selPanel').hidden) return;
+  const pr = props(selected);
+  $('#selRoom').textContent = `${roomOf(selected)} · ${Math.round(pr.w * 100)} × ${Math.round(pr.d * 100)} cm`;
+  if (document.activeElement?.id?.startsWith('sel-')) return; // a field being typed into keeps its text
+  for (const k of ['w', 'd', 'h', 'y']) $(`#sel-${k}`).value = Math.round(pr[k] * 100);
 }
 
 // ---------- cameras & controls ----------
@@ -701,18 +710,19 @@ let mode = 1;
 const activeCam = () => (mode === 1 ? ortho : mode === 2 ? persp : walkCam);
 const activeCtl = () => (mode === 1 ? planCtl : mode === 2 ? orbit : null);
 const HINTS = { // the Taşı tool per mode; other tools: TOOL_HINTS (Gez has no tools)
-  1: 'Plan: sürükle = taşı (duvara yaslanır, Alt = serbest) · sağ tık = kaydır · tekerlek = yakınlaş · R döndür · Cmd+D kopyala · Del sil · köşe + Shift = oranlı büyüt',
+  1: `Plan: sürükle = taşı (duvara yaslanır, Alt = serbest) · sağ tık = kaydır · tekerlek = yakınlaş · R döndür · ${MOD}+D kopyala · Del sil · köşe + Shift = oranlı büyüt`,
   2: '3D: boşlukta sürükle = döndür · mobilyayı sürükle = taşı (Alt = duvara yapışmasın) · sağ tık = kaydır · R döndür · Del sil',
   3: 'Gez: tıkla → fare ile bak · WASD yürü · Q/E dön · Shift koş · ESC fareyi bırak · 1/2 ile çık',
 };
 const TOOL_HINTS = {
   paint: 'Duvar boya: renk seç, duvarın bir yüzüne tıkla (planda: boyanacak yüzün tarafına yakın) · "Tüm duvarlar" hepsini boyar',
   floor: 'Zemin: kaplama seç, odaya tıkla',
-  note: 'Not: plana ya da 3D sahnede duvara / eşyaya / zemine tıkla, yaz · Cmd+Enter kaydeder',
+  note: `Not: plana ya da 3D sahnede duvara / eşyaya / zemine tıkla, yaz · ${MOD}+Enter kaydeder`,
   measure: 'Ölç: iki noktaya tıkla (duvar ve eşya köşelerine yapışır) · Esc iptal',
-  struct: 'Yapı: duvarı sürükle (Shift = yalnız bu duvar, Alt = serbest) · kapı / pencereyi duvarda kaydır · Del sil · Cmd+Z geri al · Duvar çiz: başlangıca tıkla = kapat, odalar oluşur',
+  struct: `Yapı: duvarı sürükle (Shift = yalnız bu duvar, Alt = serbest) · kapı / pencereyi duvarda kaydır · Del sil · ${MOD}+Z geri al · Duvar çiz: başlangıca tıkla = kapat, odalar oluşur`,
 };
-const hintText = () => (mode !== 3 && TOOL_HINTS[tool]) || HINTS[mode];
+const WALK_TOUCH = 'Gez: parmakla sürükle = bak · sağ alttaki oklarla yürü · 1 / 2 sekmeleriyle çık';
+const hintText = () => (mode !== 3 && TOOL_HINTS[tool]) || (mode === 3 && COARSE.matches ? WALK_TOUCH : HINTS[mode]);
 function showHint() { clearTimeout(flashTimer); const h = $('#hint'); h.textContent = hintText(); h.classList.remove('flash'); }
 function setMode(m) {
   mode = m;
@@ -725,7 +735,9 @@ function setMode(m) {
   labelR.domElement.style.display = m === 3 ? 'none' : '';
   syncSel();
   $('#crosshair').hidden = m !== 3;
-  showHint();
+  $('#walkPad').hidden = m !== 3 || !COARSE.matches;
+  if (m !== 3) $('#walkPad').querySelectorAll('button').forEach((b) => { keys[b.dataset.k] = false; b.classList.remove('on'); });
+  if (m === 3 && COARSE.matches) flash(WALK_TOUCH); else showHint();
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', +b.dataset.mode === m));
   document.body.dataset.mode = m;
   if (m === 3) { buildItemColliders(); select(null); }
@@ -838,7 +850,7 @@ function setRay(e) {
 function uidOf(o) { while (o && o.userData.uid == null) o = o.parent; return o?.userData.uid; }
 
 renderer.domElement.addEventListener('pointerdown', (e) => {
-  if (mode === 3) { if (!plc.isLocked) plc.lock(); return; }
+  if (mode === 3) { if (e.pointerType !== 'mouse') lookStart(e); else if (!plc.isLocked) plc.lock(); return; } // touch/pen: drag to look
   if (e.button !== 0) return;
   setRay(e);
   if (tool !== 'move') { drag = {}; activeCtl().enabled = false; renderer.domElement.setPointerCapture(e.pointerId); } // a click with a slight slip must not spin the 3D camera
@@ -889,7 +901,8 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
 
 let hoverPending = false;
 renderer.domElement.addEventListener('pointermove', (e) => {
-  if (!drag || !selected) return hover(e);
+  // drag = {} marks a tool click (Yapı, Ölç, paint…): never an item move, even with an item still selected (it would get NaN)
+  if (!drag || !selected || (drag.ox == null && !drag.resize)) return hover(e);
   setRay(e);
   if (drag.resize) return resizeDrag(drag, e.shiftKey);
   if (!ray.ray.intersectPlane(floorPlane, hitP)) return;
@@ -1051,7 +1064,6 @@ function syncUndo() {
   // say which stack the buttons act on: Yapı keeps its own, out of reach once the tool is off
   $('#undo').title = y ? `Geri al (Yapı) · ${MOD}+Z` : `${MOD}+Z`; $('#redo').title = y ? `İleri al (Yapı) · ${MOD}+Shift+Z` : `${MOD}+Shift+Z`;
 }
-const MOD = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl';
 // Apply fn(paint, variantId) to the wall paint of every design variant (paint is keyed by wall index); returns the old maps.
 // only: restrict to these variant ids. Live state is used for the active variant, stored saves for the others.
 // field: another index-keyed map of the design ('floors', keyed by room index).
@@ -1104,6 +1116,34 @@ function updateWalk(dt) {
   if (!blocked(p.x + mx * sp, p.z)) p.x += mx * sp;
   if (!blocked(p.x, p.z + mz * sp)) p.z += mz * sp;
 }
+
+// Touch (no pointer lock on phones/tablets): one finger dragging the view turns the camera; the #walkPad buttons hold
+// the same keys as WASD, so walking keeps the speed and the collision setting.
+const look = { id: null, x: 0, y: 0 }, lookE = new THREE.Euler(0, 0, 0, 'YXZ');
+function lookStart(e) {
+  if (look.id != null) return;
+  Object.assign(look, { id: e.pointerId, x: e.clientX, y: e.clientY });
+  renderer.domElement.setPointerCapture(e.pointerId);
+}
+renderer.domElement.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== look.id || mode !== 3) return;
+  const k = 0.005 * plc.pointerSpeed, dx = e.clientX - look.x, dy = e.clientY - look.y;
+  look.x = e.clientX; look.y = e.clientY;
+  lookE.setFromQuaternion(walkCam.quaternion);
+  lookE.y += dx * k; lookE.x = Math.max(-1.4, Math.min(1.4, lookE.x + dy * k)); // drag the scene: it follows the finger
+  walkCam.quaternion.setFromEuler(lookE);
+});
+for (const t of ['pointerup', 'pointercancel']) renderer.domElement.addEventListener(t, (e) => { if (e.pointerId === look.id) look.id = null; });
+function initWalkPad() {
+  const pad = $('#walkPad');
+  const set = (b, on) => { keys[b.dataset.k] = on; b.classList.toggle('on', on); };
+  pad.querySelectorAll('button').forEach((b) => {
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); set(b, true); });
+    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, () => set(b, false));
+    b.addEventListener('contextmenu', (e) => e.preventDefault()); // long press must not open a menu
+  });
+}
+const COARSE = matchMedia('(pointer: coarse)');
 
 // ---------- UI ----------
 let currentFloor = 'Meşe';
@@ -1171,6 +1211,7 @@ function buildUI() {
   document.querySelectorAll('[data-q]').forEach((b) => (b.onclick = () => setQuality(b.dataset.q))); // header pill + settings
   // Settings modal (⚙): app preferences, each kept per browser in localStorage
   const pref = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, setPref = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+  modals('#setModal', '#reqModal', '#umModal', '#modelModal', '#listModal'); // focus in on open, Tab stays inside, back on close
   $('#setBtn').onclick = () => { $('#setModal').hidden = false; };
   $('#setModal').onclick = (e) => { if (e.target.id === 'setModal' || e.target.classList.contains('x')) $('#setModal').hidden = true; };
   addEventListener('keydown', (e) => { if (e.code === 'Escape') $('#setModal').hidden = true; });
@@ -1219,7 +1260,8 @@ function buildUI() {
     });
   }));
   $('#redo').onclick = redo;
-  initFileMenu();
+  initFileMenu(); initWalkPad();
+  $('#skipTools').onclick = (e) => { e.preventDefault(); (mode === 3 ? $('#mapCtl button, .tabs button') : $('#tools button.on') || $('#tools button'))?.focus(); };
   $('#shot').onclick = () => { // render and read back in the same task, so no preserveDrawingBuffer is needed
     renderFrame();
     renderer.domElement.toBlob((b) => {
@@ -1299,6 +1341,12 @@ function addItem(type) {
   if (mode !== 3 && ray.ray.intersectPlane(floorPlane, hitP)) t.copy(hitP);
   const it = newItem({ type, x: snap(t.x), z: snap(t.z) });
   if (mode === 3) { walkCam.getWorldDirection(fwd); it.x = snap(walkCam.position.x + fwd.x * 1.5); it.z = snap(walkCam.position.z + fwd.z * 1.5); }
+  // no drag to aim with (a tap on a phone, a click): a free spot in the room nearest that point, never across a wall
+  const others = state.items.filter((o) => CATALOG[o.type]).map((o) => ({ ...o, ...props(o), rot: o.rot || 0 }))
+    .filter((o) => o.h > 0.05 && o.y < 1).map(footprint); // rugs and wall/ceiling-hung items leave the floor free
+  others.push(...passageZones(WALLS, OPENINGS, ROOMS).map((z) => z.poly)); // and not in front of a door
+  const spot = freeSpot({ x: it.x, z: it.z, ...props(it), rot: 0 }, { rooms: ROOMS, walls: WALLS, items: others });
+  if (spot) { it.x = snap(spot.x); it.z = snap(spot.z); }
   wallSnap(it);
   state.items.push(it); buildItem(it); select(it.uid); save();
   if (tool !== 'move') $('#tools [data-tool=move]').click();
@@ -1320,7 +1368,7 @@ function renderSelPanel() {
   for (const k of ['w', 'd', 'h', 'y']) $(`#sel-${k}`).value = Math.round(pr[k] * 100);
   $('#sel-rot').textContent = `${Math.round(selected.rot || 0)}°`;
   const r = roomOf(selected);
-  $('#selRoom').textContent = `${r} · ${Math.round(pr.w * 100)} × ${Math.round(pr.d * 100)} cm`;
+  $('#selRoom').textContent = `${r} · ${Math.round(pr.w * 100)} × ${Math.round(pr.d * 100)} cm`; // also selSub()
   const lk = isLocked(selected), fixed = selected.fitted || selected.lock != null;
   $('#lockBtn').hidden = !fixed; $('#lockBtn').textContent = lk ? 'Kilitli' : 'Açık';
   $('#lockNote').hidden = !lk;
@@ -1503,7 +1551,7 @@ async function importUserModels(f) {
 function onDragOver(e) { // live ghost under the cursor while dragging a catalog card into the scene
   if (!dragType || mode === 3) return;
   e.preventDefault(); e.dataTransfer.dropEffect = 'copy';
-  view.classList.add('drop');
+  view.classList.add('dropping');
   setRay(e);
   if (!ray.ray.intersectPlane(floorPlane, hitP)) return;
   if (!ghost) { ghost = newItem({ type: dragType, x: hitP.x, z: hitP.z }); buildItem(ghost); }
@@ -1512,14 +1560,14 @@ function onDragOver(e) { // live ghost under the cursor while dragging a catalog
   placeObj(ghost);
 }
 function onDrop(e) {
-  e.preventDefault(); view.classList.remove('drop');
+  e.preventDefault(); view.classList.remove('dropping');
   if (!ghost) return;
   const it = ghost; ghost = null; dragType = null;
   if (tool !== 'move') $('#tools [data-tool=move]').click();
   state.items.push(it); select(it.uid); save();
 }
 function dropGhost() {
-  view.classList.remove('drop');
+  view.classList.remove('dropping');
   if (!ghost) return;
   itemObjs.get(ghost.uid)?.removeFromParent(); itemObjs.delete(ghost.uid); ghost = null;
 }
@@ -1670,6 +1718,10 @@ async function storePhoto(f, prefix) {
 }
 async function addPhotos(files) {
   const n = editNote; if (!n) return;
+  const lbl = $('#notePhotoIn').closest('label'); lbl.classList.add('busy'); // spinner while photos are shrunk and stored
+  try { await addPhotosTo(n, files); } finally { lbl.classList.remove('busy'); }
+}
+async function addPhotosTo(n, files) {
   for (const f of files) {
     if (!f.type.startsWith('image/')) continue;
     try { (n.photos ||= []).push(await storePhoto(f, 'n' + n.id)); } catch (err) { console.error(err); flash('Fotoğraf eklenemedi: ' + (err.message || err)); }
@@ -1736,10 +1788,11 @@ async function addReq() {
   reqErr('');
   const id = Math.max(0, ...reqs().map((r) => r.id)) + 1;
   const r = { id, name: p.name, cat: $('#reqModal').dataset.room || 'Belirtilmedi', w: p.w, d: p.d, h: p.h, text: p.text, photos: [] };
-  $('#reqAdd').disabled = true;
+  const busy = (on) => { $('#reqAdd').disabled = on; $('#reqAdd').classList.toggle('busy', on); $('#reqAdd').setAttribute('aria-busy', String(on)); };
+  busy(true); // photos are shrunk and stored first: a moment for big ones
   try { for (const f of reqPics) r.photos.push(await storePhoto(f, 'k' + id)); }
-  catch (err) { console.error(err); reqErr('Fotoğraf eklenemedi, istek kaydedilmedi: ' + (err.message || err)); $('#reqAdd').disabled = false; return; }
-  $('#reqAdd').disabled = false;
+  catch (err) { console.error(err); reqErr('Fotoğraf eklenemedi, istek kaydedilmedi: ' + (err.message || err)); busy(false); return; }
+  busy(false);
   reqs().push(r); save(); renderReqs(); syncReqFile();
   $('#reqText').value = ''; reqPics = []; renderReqPics();
   $('#reqModal').hidden = true;
@@ -1835,7 +1888,11 @@ buildUI();
 initProducts({ items: () => state.items, selected: () => selected, catalog: CATALOG, rooms: ROOMS, save, $, variantName: () => variants.index().list.find((v) => v.id === variants.active())?.name,
   edit: (uid) => { if (mode === 3) setMode(2); select(uid); $('#sel-link').focus(); } }); // "link ekle" in the list
 bindNoteBox();
-initAI({ page: 'app', project: PROJECT, flash }); // ⚙ Yapay zekâ, jobs dock, notes fix button
+initAI({ page: 'app', project: PROJECT, flash, notesInput: async () => { // the fix-notes job's input: works without the notlar/ mirror
+  const open = notes().filter((n) => !n.done), photos = [];
+  for (const id of open.flatMap((n) => n.photos || []).slice(0, 12)) { const d = await photoData(id).catch(() => null); if (d) photos.push({ name: id + '.jpg', data: d }); }
+  return { notes: notesText().slice(0, 50000), photos, open: open.length };
+} }); // ⚙ Yapay zekâ, jobs dock, notes fix button
 { // header: which project is open (B2)
   const b = $('#brand'), name = PLAN.name || PROJECT;
   b.textContent = name; b.title = `Açık proje: ${name} (${PROJECT})`; document.title = `${name} · Homeplot`;

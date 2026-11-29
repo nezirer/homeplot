@@ -1,6 +1,6 @@
 // Pure helpers for the AI UI (ai-ui.js): runner choice, job texts, image fit. No DOM, so it runs in Node (tests/ai-ui.test.mjs).
 
-export const KINDS = { 'plan-from-image': 'Kat planından proje', 'model-from-request': 'Model çizimi', 'fix-notes': 'Notları düzelt' };
+export const KINDS = { 'plan-from-image': 'Kat planından proje', 'model-from-request': 'Model çizimi', 'fix-notes': 'Notları uygula' };
 export const STATES = { queued: 'Sırada', running: 'Çalışıyor', done: 'Bitti', failed: 'Başarısız', cancelled: 'İptal edildi' };
 export const RUNNERS = { 'claude-code': 'Claude Code (abonelik)', api: 'API anahtarı' };
 // Address placeholders per provider (empty field = the provider's default address on the server).
@@ -21,21 +21,58 @@ export function runnerStatus(info, kind) {
   return api ? { usable: true, runner: want } : { usable: false, runner: want, reason: 'API anahtarı yok. Ayarlar → Yapay zekâ bölümünden ekle.' };
 }
 
-// One line under a job: the error for a failed job, else the last log line.
-export function jobLine(job) {
-  if (job.state === 'failed') return job.error || 'Bilinmeyen hata';
-  const l = (job.log || []).filter((s) => String(s).trim());
-  return l.length ? String(l[l.length - 1]).trim() : job.state === 'queued' ? 'Sırada bekliyor…' : '';
+// Known server errors (ai/jobs.py, ai/providers.py, ai/claude_code.py: English) → a Turkish sentence for the user; the raw
+// text stays available behind "Ayrıntı". Order matters: the first match wins.
+const ERRORS = [
+  [/^cancelled$/i, 'İş iptal edildi.'],
+  [/changed while the job ran/i, 'Plan iş sürerken değişti (uygulamada bir düzenleme?); hiçbir şey değiştirilmedi.'],
+  [/did not pass validation|adds plan errors|is not JSON|did not write|output did not/i, 'Yapay zekânın sonucu denetimden geçmedi; hiçbir şey değiştirilmedi. Yeniden dene ya da ipucunu netleştir.'],
+  [/has no notes/i, 'Bu projede açık not yok (ya da notlar sunucuya ulaşmadı).'],
+  [/request \d+ not found|request or text needed/i, 'İstek sunucuda bulunamadı.'],
+  [/server stopped before|sunucu bu işi artık bilmiyor/i, 'Sunucu iş bitmeden kapandı; yeniden dene.'],
+  [/API key rejected|\((401|403)\)/i, 'API anahtarı reddedildi: Ayarlar → Yapay zekâ bölümünden anahtarı kontrol et.'],
+  [/rate limited|out of quota|\(429\)/i, 'Sağlayıcının sınırı aşıldı ya da kota bitti; biraz bekleyip yeniden dene.'],
+  [/provider error \(5\d\d\)|no answer within|could not reach|not JSON$/i, 'Sağlayıcıya ulaşılamadı ya da sağlayıcı hata verdi; biraz sonra yeniden dene.'],
+  [/not set up \(no API key\)/i, 'API anahtarı yok: Ayarlar → Yapay zekâ bölümünden ekle.'],
+  [/claude.*(not installed|not found|does not start)|too old to run jobs/i, 'Claude Code bulunamadı ya da çok eski: kur ya da güncelle (claude update), sonra Homeplot\'u yeniden başlat.'],
+  [/did not finish within/i, 'Claude Code zamanında bitiremedi; yeniden dene.'],
+  [/Node\.js|permission model/i, 'Model çizmek için Node.js 22 ya da yenisi gerekli (nodejs.org); kurup Homeplot\'u yeniden başlat.'],
+  [/declined the request/i, 'Model isteği reddetti.'],
+  [/cut off at \d+ tokens|returned no text/i, 'Modelin cevabı eksik geldi; yeniden dene.'],
+  [/taken meanwhile/i, 'Model adı bu arada başka bir modelce alındı; yeniden dene.'],
+];
+// { text: Turkish sentence, raw: the server's text when it says more than the sentence (else '') }.
+export function errorText(raw) {
+  raw = String(raw ?? '').trim();
+  if (!raw) return { text: 'Bilinmeyen hata.', raw: '' };
+  const hit = ERRORS.find(([re]) => re.test(raw));
+  if (hit) return { text: hit[1], raw: hit[0].source === '^cancelled$' ? '' : raw };
+  return /[çğıöşüÇĞİÖŞÜ]/.test(raw) ? { text: raw, raw: '' } : { text: 'İş başarısız oldu.', raw }; // already Turkish (the UI's own)
 }
 
-// What a finished job offers: open the new project, or say where the model went.
+// One line under a job: the error for a failed job (Turkish, errorText), else the last log line.
+export function jobLine(job) {
+  if (job.state === 'failed') return errorText(job.error).text;
+  if (job.state === 'cancelled') return ''; // the state line says it
+  const l = (job.log || []).filter((s) => String(s).trim());
+  return l.length ? String(l[l.length - 1]).trim().replace(/^\d\d:\d\d:\d\d /, '') : job.state === 'queued' ? 'Sırada bekliyor…' : '';
+}
+
+// What a finished job offers: open the new project (by its name), say where the model went, undo a fix-notes plan.
 export function jobResult(job) {
   if (job.state !== 'done' || !job.result) return null;
-  if (job.kind === 'plan-from-image' && job.result.project) return { open: job.result.project, text: `Proje hazır: ${job.result.project}` };
-  if (job.kind === 'model-from-request' && job.result.model) return { text: `Model kataloğa eklendi: ${job.result.model} (sayfa kendini yeniler)` };
-  if (job.kind === 'fix-notes') return { text: job.result.summary ? String(job.result.summary) : 'Notlar düzeltildi; değişiklikler sayfaya yansır.' };
+  if (job.kind === 'plan-from-image' && job.result.project) return { open: job.result.project, text: `Proje hazır: ${job.title || job.result.project}` };
+  if (job.kind === 'model-from-request' && job.result.model) return { text: `Model kataloğa eklendi: ${job.title || job.result.model} (sayfa kendini yeniler)` };
+  if (job.kind === 'fix-notes') {
+    const text = job.result.summary ? String(job.result.summary) : 'Notlar uygulandı; değişiklikler sayfaya yansır.';
+    return { text: job.undone ? 'Önceki plana dönüldü.' : text, undo: !!job.result.plan && !job.undone };
+  }
   return null;
 }
+// The title line of a job card: its kind, plus what the user called it (new project's name, request, project name).
+export const jobTitle = (job) => (KINDS[job.kind] || job.kind) + (job.title ? ` · ${job.title}` : '');
+// A failed or cancelled plan-from-image job can be tried again (with the inputs this page kept).
+export const canRetry = (job) => job.kind === 'plan-from-image' && (job.state === 'failed' || job.state === 'cancelled');
 
 // Jobs worth listing: active ones, and finished ones of the last `hours` that the viewer has not dismissed; newest first.
 // Job time in ms: the server sends epoch ms; an ISO string is read too.
@@ -44,6 +81,19 @@ export function visibleJobs(jobs, hidden = [], now = Date.now(), hours = 12) {
   const t = (j) => ms(j.finished || j.created);
   return jobs.filter((j) => isActive(j) || (!hidden.includes(j.id) && now - t(j) < hours * 3600e3))
     .sort((a, b) => ms(b.created) - ms(a.created));
+}
+// The dock's list: active jobs of any project; finished ones only of this project (in the app; the start screen shows
+// every project's) that were not yet seen when this page loaded (`seen` = ids seen in an earlier page: a finished job
+// stays until the page that showed it is left, then hides itself). A plan-from-image job belongs to the project it made.
+export function dockJobs(jobs, { project = null, hidden = [], seen = [], now = Date.now(), hours = 12 } = {}) {
+  const mine = (j) => project == null || j.project === project || j.result?.project === project;
+  return visibleJobs(jobs, hidden, now, hours).filter((j) => isActive(j) || (mine(j) && !seen.includes(j.id)));
+}
+// The pill's text: what runs, else how many finished jobs are new (not seen yet), else just the name.
+export function dockLabel(list, seen = []) {
+  const act = list.filter(isActive).length, fresh = list.filter((j) => !isActive(j) && !seen.includes(j.id));
+  const bad = fresh.filter((j) => j.state === 'failed').length;
+  return 'Yapay zekâ' + (act ? ` · ${act} çalışıyor` : fresh.length ? ` · ${fresh.length} yeni${bad ? ` (${bad} başarısız)` : ''}` : '');
 }
 
 // Size that fits w × h into max px on the longer side (never upscales).
@@ -67,8 +117,8 @@ export function postError(status, body) {
   let why = String(body || '').trim();
   try { const j = JSON.parse(why); why = typeof j === 'string' ? j : j?.error || j?.message || ''; } catch {}
   why = /^</.test(why) ? '' : String(why).slice(0, 200); // an HTML error page says nothing useful
-  if (status === 409) return 'Çalıştırıcı şu an kullanılamıyor' + (why ? `: ${why}` : '.');
-  if (status === 400) return 'İstek geçersiz' + (why ? `: ${why}` : '.');
+  if (status === 409) return why ? errorText(why).text : 'Çalıştırıcı şu an kullanılamıyor.';
+  if (status === 400) { const e = errorText(why); return why && e.raw !== why ? e.text : 'İstek geçersiz' + (why ? `: ${why}` : '.'); }
   if (status === 404) return 'Yapay zekâ için sunucuyu yeniden başlat.';
   return status ? `İş başlatılamadı (HTTP ${status})${why ? ': ' + why : ''}` : 'İş başlatılamadı: sunucuya ulaşılamadı.';
 }
@@ -127,13 +177,15 @@ export function mppText(v) {
 // Consistency per image (a scale only holds within one image): for each image with measurements, the mean m/px,
 // the spread (largest / smallest - 1) and bad = spread > SCALE_TOL; per entry its m/px and deviation from its image's
 // median (the one to suspect first when they disagree).
+// Shown numbers share one definition: rel = an entry's m/px against its image's smallest, so the largest rel IS the
+// image's spread (the "%7 fark" of the warning). no = the entry's number within its image (Ölçü 1, 2…).
 export function scaleReport(list) {
-  const entries = list.map((e, i) => ({ i, image: e.image, mpp: mpp(e), dev: 0 }));
+  const entries = list.map((e, i) => ({ i, image: e.image, mpp: mpp(e), dev: 0, rel: 0, no: 0 }));
   const images = [];
   for (const img of [...new Set(entries.map((e) => e.image))].sort((a, b) => a - b)) {
     const es = entries.filter((e) => e.image === img), v = es.map((e) => e.mpp).sort((a, b) => a - b);
     const med = v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2;
-    for (const e of es) e.dev = e.mpp / med - 1;
+    es.forEach((e, k) => { e.dev = e.mpp / med - 1; e.rel = e.mpp / v[0] - 1; e.no = k + 1; });
     const spread = v[v.length - 1] / v[0] - 1;
     images.push({ image: img, n: es.length, mpp: v.reduce((s, x) => s + x, 0) / v.length, spread, bad: spread > SCALE_TOL,
       suspect: es.length > 2 ? es.reduce((w, e) => (Math.abs(e.dev) > Math.abs(w.dev) ? e : w)).i : null });
@@ -142,7 +194,8 @@ export function scaleReport(list) {
 }
 // The warning line for one inconsistent image (null when it is fine).
 export const pctText = (f) => { const s = Math.abs(f) * 100; return s >= 5 ? String(Math.round(s)) : trNum(s, 1); };
-export const scaleWarning = (g) => (g?.bad ? `Ölçüler tutarsız: %${pctText(g.spread)} fark. Hangisi doğru?` : null);
+export const scaleWarning = (g) => (!g?.bad ? null : g.n === 2 ? `Ölçü 1 ile Ölçü 2 tutmuyor: %${pctText(g.spread)} fark. Hangisi doğru? Yanlışı sil.`
+  : `Ölçüler tutarsız: %${pctText(g.spread)} fark. Hangisi doğru?`);
 
 // The `scale` field of the plan-from-image input (docs/API.md), or undefined without measurements.
 export function scaleInput(list) {

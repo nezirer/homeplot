@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runnerStatus, jobLine, jobResult, visibleJobs, fitSize, requestInput, postError, isActive, ms } from '../ai-ui-logic.js';
+import { runnerStatus, jobLine, jobResult, visibleJobs, dockJobs, dockLabel, jobTitle, canRetry, errorText, fitSize, requestInput, postError, isActive, ms } from '../ai-ui-logic.js';
 
 const info = (cc, api, runner = null) => ({ runners: { 'claude-code': { available: cc, version: '2.1.0' }, api: { configured: api } }, config: { runner, provider: 'anthropic', baseUrl: '', model: 'm', keySet: api } });
 
@@ -23,10 +23,17 @@ test('fix-notes needs Claude Code whatever the config says', () => {
 test('job lines and results', () => {
   assert.equal(jobLine({ state: 'running', log: ['a', 'b', ' '] }), 'b');
   assert.equal(jobLine({ state: 'queued', log: [] }), 'Sırada bekliyor…');
-  assert.equal(jobLine({ state: 'failed', log: ['a'], error: 'boom' }), 'boom');
+  assert.equal(jobLine({ state: 'failed', log: ['a'], error: 'boom' }), 'İş başarısız oldu.');
+  assert.match(jobLine({ state: 'failed', error: 'the plan did not pass validation: walls[0] …' }), /denetimden geçmedi/);
   assert.deepEqual(jobResult({ kind: 'plan-from-image', state: 'done', result: { project: 'yazlik' } }).open, 'yazlik');
   assert.match(jobResult({ kind: 'model-from-request', state: 'done', result: { model: 'tv' } }).text, /tv/);
   assert.equal(jobResult({ kind: 'fix-notes', state: 'done', result: { summary: 'ok' } }).text, 'ok');
+  assert.equal(jobResult({ kind: 'plan-from-image', state: 'done', title: 'Yazlık ev', result: { project: 'yazlik-ev' } }).text, 'Proje hazır: Yazlık ev');
+  assert.equal(jobResult({ kind: 'fix-notes', state: 'done', result: { plan: true } }).undo, true);
+  assert.deepEqual(jobResult({ kind: 'fix-notes', state: 'done', undone: 1, result: { plan: true } }), { text: 'Önceki plana dönüldü.', undo: false });
+  assert.equal(jobTitle({ kind: 'model-from-request', title: 'Sehpa' }), 'Model çizimi · Sehpa');
+  assert.equal(jobTitle({ kind: 'fix-notes' }), 'Notları uygula');
+  assert.ok(canRetry({ kind: 'plan-from-image', state: 'cancelled' }) && !canRetry({ kind: 'plan-from-image', state: 'done' }) && !canRetry({ kind: 'fix-notes', state: 'failed' }));
   assert.equal(jobResult({ kind: 'plan-from-image', state: 'failed' }), null);
   assert.ok(isActive({ state: 'queued' }) && isActive({ state: 'running' }) && !isActive({ state: 'done' }));
 });
@@ -44,6 +51,39 @@ test('visible jobs: active always, finished ones recent and not dismissed, newes
   assert.equal(ms('2020-01-01T00:00:00Z'), 1577836800000);
 });
 
+test('dock: other projects\' finished jobs and jobs seen before this page are left out; the pill says what is new', () => {
+  const now = 1e12, h = 3600e3;
+  const jobs = [
+    { id: 'a', kind: 'fix-notes', project: 'other', state: 'running', created: now - h },
+    { id: 'b', kind: 'fix-notes', project: 'other', state: 'done', created: now - h },
+    { id: 'c', kind: 'fix-notes', project: 'mine', state: 'failed', created: now - 2 * h },
+    { id: 'd', kind: 'plan-from-image', project: null, state: 'done', result: { project: 'mine' }, created: now - 3 * h },
+    { id: 'e', kind: 'fix-notes', project: 'mine', state: 'done', created: now - 4 * h },
+  ];
+  assert.deepEqual(dockJobs(jobs, { project: 'mine', seen: ['e'], now }).map((j) => j.id), ['a', 'c', 'd']);
+  assert.deepEqual(dockJobs(jobs, { seen: ['e'], now }).map((j) => j.id), ['a', 'b', 'c', 'd']); // start screen: every project
+  assert.equal(dockLabel(dockJobs(jobs, { project: 'mine', now })), 'Yapay zekâ · 1 çalışıyor');
+  assert.equal(dockLabel(jobs.slice(2), ['d']), 'Yapay zekâ · 2 yeni (1 başarısız)');
+  assert.equal(dockLabel([]), 'Yapay zekâ');
+});
+
+test('AI errors: known server texts become Turkish sentences, the raw text is kept for Ayrıntı', () => {
+  const cases = {
+    'the model did not pass validation: meta.w is 2': /denetimden geçmedi/, cancelled: /iptal/,
+    'this project has no notes (notlar.md is empty or missing)': /açık not yok/, 'request 4 not found in istekler.md': /bulunamadı/,
+    'Claude Code (the `claude` command) is not installed or does not start': /Claude Code bulunamadı/,
+    'api.anthropic.com: API key rejected (401). Check the key in Settings.': /anahtarı reddedildi/,
+    'api.openai.com: rate limited or out of quota (429). Wait and try again.': /sınırı aşıldı/,
+    'api.anthropic.com: provider error (503), try again later.': /ulaşılamadı/,
+    'Node.js (`node`) is needed to export a model; install it from nodejs.org': /Node\.js 22/,
+    'this Node.js has no permission model (`--permission`), and a model source only runs inside it': /Node\.js 22/,
+    'the server stopped before the job finished': /kapandı/,
+  };
+  for (const [raw, re] of Object.entries(cases)) { const e = errorText(raw); assert.match(e.text, re, raw); assert.ok(raw === 'cancelled' ? !e.raw : e.raw === raw); }
+  assert.deepEqual(errorText('Sunucuya ulaşılamadı: bağlantı yok'), { text: 'Sunucuya ulaşılamadı: bağlantı yok', raw: '' });
+  assert.deepEqual(errorText(''), { text: 'Bilinmeyen hata.', raw: '' });
+});
+
 test('image fit never upscales', () => {
   assert.deepEqual(fitSize(4800, 1200), { w: 2400, h: 600 });
   assert.deepEqual(fitSize(1200, 4800, 2400), { w: 600, h: 2400 });
@@ -57,7 +97,8 @@ test('request input: cm to metres, unknown sizes left out, photos capped', () =>
 });
 
 test('POST errors read plain text or JSON, never an HTML page', () => {
-  assert.match(postError(409, 'claude not found'), /kullanılamıyor: claude not found/);
+  assert.match(postError(409, '{"error":"Claude Code (the `claude` command) is not installed or does not start"}'), /Claude Code bulunamadı/);
+  assert.match(postError(409, ''), /kullanılamıyor/);
   assert.match(postError(400, '{"error":"images: 1-4"}'), /images: 1-4/);
   assert.equal(postError(500, '<html>x</html>'), 'İş başlatılamadı (HTTP 500)');
   assert.match(postError(0), /ulaşılamadı/);
@@ -117,8 +158,13 @@ test('scale report: m/px per measurement, consistency per image (3 %), the outli
   assert.equal(scaleWarning(r.images[0]), 'Ölçüler tutarsız: %7 fark. Hangisi doğru?');
   assert.ok(r.entries[2].dev > 0.06 && Math.abs(r.entries[0].dev) < 0.01);
   // two disagreeing ones: no suspect, just the warning
+  // the row numbers and the warning use one definition: the largest row % is the warning's %
+  assert.equal(pctText(Math.max(...r.entries.map((e) => e.rel))), pctText(r.images[0].spread));
+  assert.deepEqual(r.entries.map((e) => e.no), [1, 2, 3]);
   r = scaleReport([wall, off]);
   assert.equal(r.bad, true); assert.equal(r.images[0].suspect, null);
+  assert.equal(scaleWarning(r.images[0]), `Ölçü 1 ile Ölçü 2 tutmuyor: %${pctText(r.images[0].spread)} fark. Hangisi doğru? Yanlışı sil.`);
+  assert.equal(r.entries[0].rel, 0); assert.equal(pctText(r.entries[1].rel), pctText(r.images[0].spread));
   // different images never compare
   r = scaleReport([wall, { ...off, image: 1 }]);
   assert.equal(r.bad, false); assert.equal(r.images.length, 2);

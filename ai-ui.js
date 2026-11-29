@@ -2,7 +2,8 @@
 // fields and the small app hooks (catalog request → model, notes → fix). Talks to serve.py's /api/ai and /api/jobs
 // (docs/API.md); the AI settings live on the server (~/.homeplot/config.json), not in this browser.
 // Without /api/ai (older server, static file) everything here stays off and says so.
-import { KINDS, STATES, RUNNERS, BASE_HINT, MAX_IMAGES, isActive, runnerStatus, jobLine, jobResult, visibleJobs, fitSize, requestInput, postError,
+import { KINDS, STATES, RUNNERS, BASE_HINT, MAX_IMAGES, isActive, runnerStatus, jobLine, jobResult, dockJobs, dockLabel, jobTitle, canRetry, errorText,
+  fitSize, requestInput, postError,
   SCALE_MAX, SCALE_MIN_PX, segPx, mpp, toImage, toScreen, fitView, zoomAt, pinchView, clampPt, parseLength, trNum, mppText, pctText,
   scaleReport, scaleWarning, scaleInput, dropImage } from './ai-ui-logic.js';
 import { cleanName } from './projects.js';
@@ -10,7 +11,21 @@ import { cleanName } from './projects.js';
 const $ = (s) => document.querySelector(s);
 const ls = (() => { try { return localStorage; } catch { return null; } })();
 const HIDDEN = 'ev-ai-hidden'; // finished jobs this viewer dismissed from the dock (ids, last 50)
-const hidden = () => { try { return JSON.parse(ls.getItem(HIDDEN)) || []; } catch { return []; } };
+const SEEN = 'ev-ai-seen'; // finished jobs this viewer saw in the open dock: { id: ms } (last 100); an earlier page's are not listed again
+const DOCK = 'ev-ai-dock'; // '1' = the dock's list was left open
+const readIds = (k) => { try { const x = JSON.parse(ls.getItem(k)); return Array.isArray(x) ? x : []; } catch { return []; } };
+const addIds = (k, ids, max) => { try { ls.setItem(k, JSON.stringify([...new Set([...readIds(k), ...ids])].slice(-max))); } catch {} };
+const hidden = () => readIds(HIDDEN);
+const readSeen = () => { try { const x = JSON.parse(ls.getItem(SEEN)); return x && typeof x === 'object' && !Array.isArray(x) ? x : {}; } catch { return {}; } };
+const markSeen = (ids) => {
+  const x = readSeen(), t = Date.now(); let n = 0;
+  for (const id of ids) if (!x[id]) { x[id] = t; n++; }
+  if (n) try { ls.setItem(SEEN, JSON.stringify(Object.fromEntries(Object.entries(x).sort((a, b) => a[1] - b[1]).slice(-100)))); } catch {}
+};
+// seen more than 30 s before this page loaded (a live reload right after a job finished keeps it listed)
+const seenBefore = Object.entries(readSeen()).filter(([, t]) => Date.now() - t > 30e3).map(([id]) => id);
+const retries = new Map(); // job id -> the plan-from-image inputs (images, hint, scale) this page sent, for "Yeniden dene"
+let retryHook = null; // start.js: (inputs) => reopens the new-project dialog with them
 const DEFAULTS = { runner: null, provider: null, baseUrl: null, model: null }; // "Varsayılanlara dön" (null = server default); never the key
 
 let info = null, infoP = null, page = 'app', project = null, flash = () => {};
@@ -29,8 +44,9 @@ export function aiInfo(fresh = false) {
 }
 const onInfo = (f) => { subs.add(f); if (infoP) f(info); };
 
+let notesInput = null; // app.js: () => Promise<{ notes, photos, open }> (the open notes as this browser has them)
 export function initAI(opts = {}) {
-  ({ page = 'app', project = null } = opts); if (opts.flash) flash = opts.flash;
+  ({ page = 'app', project = null } = opts); if (opts.flash) flash = opts.flash; if (opts.notesInput) notesInput = opts.notesInput;
   if (inited) return; inited = true;
   initSettings(); initDock();
   if (page === 'app') initAppHooks();
@@ -130,8 +146,10 @@ export async function startJob(kind, input, { project: p = project, runner } = {
   if (!r?.ok) throw new Error(postError(r?.status, r && await r.text().catch(() => '')));
   const { id } = (await json(r)) || {};
   if (!id) throw new Error('İş başlatılamadı: sunucu iş numarası vermedi.');
-  jobs.set(id, { id, kind, project: body.project || null, runner: body.runner, state: 'queued', created: Date.now(), log: [] });
-  $('#aiJobs').classList.remove('min'); renderDock(); poll();
+  const title = kind === 'plan-from-image' ? input.name : kind === 'model-from-request' ? String(input.text || '').split('\n')[0].slice(0, 80) : null;
+  jobs.set(id, { id, kind, project: body.project || null, runner: body.runner, state: 'queued', created: Date.now(), log: [], ...(title ? { title } : {}) });
+  if (kind === 'plan-from-image') retries.set(id, input);
+  setDockOpen(true, false); renderDock(); poll();
   return id;
 }
 
@@ -168,59 +186,101 @@ async function cancel(j, btn) {
   poll(); // the next poll picks up 'cancelled'
 }
 
+// The dock: a small pill ("Yapay zekâ · 1 çalışıyor") at the bottom left; its list opens above it only when asked
+// (the pill, or a job started from this page). It never covers the view otherwise, and nothing but its visible box takes clicks.
+let dockPref = false, openNow = null, dockShown = false; // pref: remembered (ev-ai-dock); openNow: this page's choice (null = none yet)
+function setDockOpen(on, remember = true) {
+  openNow = on; try { sessionStorage.setItem(DOCK, on ? '1' : '0'); } catch {} // this tab's choice survives a live reload (a new plan)
+  if (remember) { dockPref = on; try { ls.setItem(DOCK, on ? '1' : '0'); } catch {} }
+}
+function showDock(on) {
+  const dock = $('#aiJobs'); dockShown = on;
+  dock.classList.toggle('open', on); dock.querySelector('.ai-pill').setAttribute('aria-expanded', String(on));
+  dock.querySelector('#aiJobPanel').hidden = !on;
+}
 function initDock() {
   const dock = $('#aiJobs'); if (!dock) return;
-  if (matchMedia('(max-width: 760px)').matches) dock.classList.add('min'); // phone: folded until a job starts here
   dock.setAttribute('role', 'region'); dock.setAttribute('aria-label', 'Yapay zekâ işleri');
-  dock.innerHTML = '<h2><button type="button" aria-expanded="true" aria-controls="aiJobList"></button></h2><ul id="aiJobList" aria-live="polite"></ul>';
-  dock.querySelector('h2 button').onclick = (e) => { const min = dock.classList.toggle('min'); e.currentTarget.setAttribute('aria-expanded', String(!min)); };
+  dock.innerHTML = '<div id="aiJobPanel" hidden><div class="ai-head"><b>Yapay zekâ işleri</b><button type="button" class="ai-x" aria-label="Listeyi kapat" title="Kapat">✕</button></div>'
+    + '<ul id="aiJobList" aria-live="polite"></ul></div><button type="button" class="ai-pill" aria-expanded="false" aria-controls="aiJobPanel"></button>';
+  const close = () => { setDockOpen(false); renderDock(); dock.querySelector('.ai-pill').focus(); };
+  dock.querySelector('.ai-pill').onclick = () => { setDockOpen(!dockShown); renderDock(); };
+  dock.querySelector('.ai-x').onclick = close;
+  dock.addEventListener('keydown', (e) => { if (e.key === 'Escape' && dockShown) { e.stopPropagation(); close(); } });
+  dockPref = (() => { try { return ls.getItem(DOCK) === '1'; } catch { return false; } })();
+  try { const t = sessionStorage.getItem(DOCK); if (t) openNow = t === '1'; } catch {}
 }
 function renderDock() {
   const dock = $('#aiJobs'); if (!dock) return;
-  const list = visibleJobs([...jobs.values()], hidden());
+  const list = dockJobs([...jobs.values()], { project: page === 'app' ? project : null, hidden: hidden(), seen: seenBefore });
   dock.hidden = !list.length;
-  const act = list.filter(isActive).length;
-  const hb = dock.querySelector('h2 button');
-  hb.textContent = `Yapay zekâ işleri${act ? ` · ${act} çalışıyor` : ''}`;
-  hb.setAttribute('aria-expanded', String(!dock.classList.contains('min')));
+  // left open last time: open again only while something runs or is new (else a finished list would cover the view on every load)
+  const fresh = list.filter((j) => isActive(j) || !seenBefore.includes(j.id));
+  showDock(!!list.length && (openNow ?? (dockPref && !!fresh.length)));
+  const dockOpen = dockShown;
+  if (dockOpen) markSeen(list.filter((j) => !isActive(j)).map((j) => j.id)); // shown = seen: hidden on a later page
+  const seen = Object.keys(readSeen()), pill = dock.querySelector('.ai-pill'), label = dockLabel(list, seen);
+  pill.textContent = label; pill.classList.toggle('run', list.some(isActive)); pill.classList.toggle('bad', !dockOpen && list.some((j) => j.state === 'failed' && !seen.includes(j.id)));
+  pill.title = dockOpen ? 'Yapay zekâ işlerini gizle' : 'Yapay zekâ işlerini göster';
   const ul = dock.querySelector('ul'), focusId = document.activeElement?.closest?.('.job')?.dataset.id, focusA = document.activeElement?.dataset?.a;
+  const btn = (text, a, fn, cls) => { const x = document.createElement('button'); x.type = 'button'; x.textContent = text; x.dataset.a = a; if (cls) x.className = cls; x.onclick = () => fn(x); return x; };
   ul.replaceChildren(...list.map((j) => {
     const li = document.createElement('li'), res = jobResult(j);
     li.className = 'job ' + j.state; li.dataset.id = j.id;
     const t = document.createElement('div'), b = document.createElement('b'), st = document.createElement('div');
-    b.textContent = KINDS[j.kind] || j.kind;
-    st.className = 'st'; st.textContent = [STATES[j.state] || j.state, RUNNERS[j.runner], j.project && j.kind !== 'plan-from-image' ? j.project : ''].filter(Boolean).join(' · ');
+    b.textContent = jobTitle(j);
+    st.className = 'st'; st.textContent = [STATES[j.state] || j.state, RUNNERS[j.runner], j.project && j.project !== project && j.kind !== 'plan-from-image' ? j.project : ''].filter(Boolean).join(' · ');
     t.append(b, st); li.append(t);
     if (!isActive(j)) {
-      const x = document.createElement('button'); x.type = 'button'; x.textContent = '✕'; x.dataset.a = 'hide';
+      const x = btn('✕', 'hide', () => { addIds(HIDDEN, [j.id], 50); renderDock(); });
       x.title = 'Listeden kaldır'; x.setAttribute('aria-label', `${b.textContent} işini listeden kaldır`);
-      x.onclick = () => { try { ls.setItem(HIDDEN, JSON.stringify([...hidden(), j.id].slice(-50))); } catch {} renderDock(); };
       li.append(x);
     } else li.append(document.createElement('span'));
     const p = document.createElement('p'); p.textContent = res?.text || jobLine(j); if (p.textContent) li.append(p);
+    const raw = j.state === 'failed' ? errorText(j.error).raw : '';
+    if (raw) { // the server's own words, for a bug report or a search
+      const d = document.createElement('details'), sm = document.createElement('summary'), pre = document.createElement('pre');
+      sm.textContent = 'Ayrıntı'; pre.textContent = raw; d.append(sm, pre); li.append(d);
+    }
     const acts = document.createElement('div'); acts.className = 'acts';
-    if (isActive(j)) {
-      const c = document.createElement('button'); c.type = 'button'; c.textContent = 'İptal'; c.dataset.a = 'cancel'; c.onclick = () => cancel(j, c); acts.append(c);
-    }
-    if (res?.open) {
-      const o = document.createElement('button'); o.type = 'button'; o.className = 'on'; o.textContent = 'Projeyi aç'; o.dataset.a = 'open';
-      o.onclick = () => { location.href = '?p=' + encodeURIComponent(res.open); }; acts.append(o);
-    }
+    if (isActive(j)) acts.append(btn('İptal', 'cancel', (c) => cancel(j, c)));
+    if (res?.open) acts.append(btn('Projeyi aç', 'open', () => { location.href = '?p=' + encodeURIComponent(res.open); }, 'on'));
+    if (res?.undo) acts.append(btn('Önceki plana dön', 'undo', (c) => undoJob(j, c)));
+    if (canRetry(j) && retries.has(j.id) && retryHook) acts.append(btn('Yeniden dene', 'retry', () => { setDockOpen(false, false); renderDock(); retryHook(retries.get(j.id)); }, 'on'));
     li.append(acts);
     return li;
   }));
   if (focusId) ul.querySelector(`.job[data-id="${CSS.escape(focusId)}"] [data-a="${focusA}"]`)?.focus(); // re-render keeps focus
+}
+// start.js: "Yeniden dene" on a failed plan job reopens the dialog with what was sent.
+export const onRetry = (f) => { retryHook = f; renderDock(); };
+// fix-notes: POST /api/jobs/<id>/undo puts the plan before the job back (only while the plan is still the job's result).
+async function undoJob(j, btn) {
+  if (!confirm(`"${j.title || j.project}" planı, notlar işinden önceki haline dönsün mü? İşin plana yaptığı değişiklikler geri alınır.`)) return;
+  btn.disabled = true;
+  const r = await fetch(`/api/jobs/${encodeURIComponent(j.id)}/undo`, { method: 'POST' }).catch(() => null);
+  if (!r?.ok) {
+    btn.disabled = false;
+    const why = r && (await json(r))?.error;
+    flash('Önceki plana dönülemedi: ' + (why ? errorText(why).text : r ? `HTTP ${r.status}` : 'sunucuya ulaşılamadı'));
+    return;
+  }
+  const n = await fetch(`/api/jobs/${encodeURIComponent(j.id)}`).then((x) => (x.ok ? json(x) : null), () => null);
+  jobs.set(j.id, n?.id ? n : { ...j, undone: Date.now() });
+  flash('Önceki plana dönüldü.'); renderDock(); // the page reloads itself with the plan (live reload)
 }
 
 // ---------- app hooks (app.js) ----------
 function initAppHooks() {
   const fix = $('#noteFix');
   if (fix) fix.onclick = async () => {
-    if (!confirm('Açık notlar Claude Code\'a verilsin mi? Notlara göre planı ve tasarımı değiştirebilir; sonucu Geri al ile değil, git ile geri alırsın.')) return;
-    fix.disabled = true;
-    try { await startJob('fix-notes', {}, { runner: 'claude-code' }); flash('Notları düzeltme işi başladı (Yapay zekâ işleri).'); }
+    const inp = notesInput ? await notesInput().catch(() => null) : null;
+    if (inp && !inp.open) { flash('Açık not yok: önce Not aracıyla plana not bırak.'); return; }
+    if (!confirm('Açık notlar Claude Code\'a verilsin mi? Notlara göre planı değiştirebilir. Sonucu beğenmezsen işin kartındaki "Önceki plana dön" eski planı geri getirir.')) return;
+    fix.disabled = true; const label = fix.textContent; fix.textContent = 'Gönderiliyor…';
+    try { await startJob('fix-notes', inp ? { notes: inp.notes, ...(inp.photos?.length ? { photos: inp.photos } : {}) } : {}, { runner: 'claude-code' }); flash('Notları uygulama işi başladı (Yapay zekâ işleri).'); }
     catch (e) { flash(e.message); }
-    fix.disabled = false;
+    fix.disabled = false; fix.textContent = label;
   };
   onInfo((i) => {
     if (fix) fix.hidden = !i?.runners['claude-code']?.available;
@@ -273,8 +333,10 @@ export function initNewPhoto(form) {
     const photo = form.elements.kind.value === 'photo', st = runnerStatus(info, 'plan-from-image');
     fields.hidden = !photo;
     rect.forEach((el) => { el.disabled = photo; el.closest('label').hidden = photo; });
-    const go = $('#newGo'); go.textContent = photo ? 'Oluştur' : 'Oluştur ve aç'; go.disabled = photo && !st.usable;
-    go.title = photo && !st.usable ? st.reason : '';
+    const go = $('#newGo'), bad = photo && scaleReport(marks).bad; go.textContent = photo ? 'Oluştur' : 'Oluştur ve aç';
+    if (form.elements.kind.value !== 'dxf') { // dxf-ui.js owns the button for DXF
+      go.disabled = photo && (!st.usable || bad); go.title = photo && !st.usable ? st.reason : bad ? 'Ölçüler tutarsız: Ölçek listesinde yanlış olanı sil' : '';
+    }
     const rl = $('#planRunner');
     rl.className = st.usable ? '' : 'bad';
     rl.textContent = st.usable ? `Çalıştırıcı: ${RUNNERS[st.runner]}.` : st.reason;
@@ -308,6 +370,7 @@ export function initNewPhoto(form) {
     sc.hidden = !pics.length;
     if (scaleErr && !scaleReport(marks).bad) { err(''); scaleErr = false; } // the measurement error from submit() is fixed
     fillScaleList(sc.querySelector('ul'), sc.querySelector('.sc-warn'), marks, null, (i) => { marks = marks.filter((_, j) => j !== i); renderScale(); calib.refresh(); });
+    sync(); // Oluştur stays off while the measurements disagree (the reason is under the list)
   }
   async function add(files) {
     files = [...files].filter((f) => f.type.startsWith('image/'));
@@ -315,10 +378,14 @@ export function initNewPhoto(form) {
     err('');
     const room = MAX_IMAGES - pics.length;
     if (files.length > room) err(`En çok ${MAX_IMAGES} görsel; fazlası alınmadı.`);
-    for (const f of files.slice(0, Math.max(0, room))) {
-      try { pics.push({ name: f.name || 'yapıştırılan görsel', data: await shrinkFile(f) }); }
-      catch { err(`Görsel okunamadı: ${f.name || 'yapıştırılan görsel'}`); }
-    }
+    const busy = (on) => { drop.classList.toggle('busy', on); drop.setAttribute('aria-busy', String(on)); $('#newGo').disabled = on || $('#newGo').disabled; };
+    busy(true); // a big photo takes a moment to shrink
+    try {
+      for (const f of files.slice(0, Math.max(0, room))) {
+        try { pics.push({ name: f.name || 'yapıştırılan görsel', data: await shrinkFile(f) }); }
+        catch { err(`Görsel okunamadı: ${f.name || 'yapıştırılan görsel'}`); }
+      }
+    } finally { busy(false); }
     thumbs();
   }
   form.addEventListener('change', (e) => { if (e.target.name === 'kind') { sync(); if (e.target.value === 'photo') aiInfo(true); } });
@@ -337,6 +404,14 @@ export function initNewPhoto(form) {
   onInfo(sync);
   return {
     reset() { pics = []; marks = []; thumbs(); err(''); sync(); aiInfo(true); },
+    // "Yeniden dene": the dialog again with the images, hint, name and scale measurements of a failed job
+    restore(inp) {
+      radio.checked = true; radio.dispatchEvent(new Event('change', { bubbles: true })); // the dialog's own kind switch (DXF fields off…)
+      form.elements.name.value = inp.name || ''; form.elements.hint.value = inp.hint || '';
+      pics = (inp.images || []).map((data, i) => ({ name: `Görsel ${i + 1}`, data }));
+      marks = (inp.scale || []).map((e) => ({ image: e.image, a: [...e.a], b: [...e.b], m: e.m }));
+      thumbs(); err(''); sync();
+    },
     // Starts the plan-from-image job; resolves with the job id or rejects with a message for the dialog.
     async submit() {
       if (!pics.length) { err('En az bir kat planı görseli ekle.'); drop.focus(); throw null; }
@@ -362,14 +437,14 @@ function fillScaleList(ul, warn, list, only, remove) {
     const e = list[r.i], g = rep.images.find((x) => x.image === e.image), li = document.createElement('li');
     li.className = g.bad ? 'bad' + (g.suspect === r.i ? ' sus' : '') : '';
     const t = document.createElement('span');
-    t.textContent = `${multi ? `Görsel ${e.image + 1} · ` : ''}${cm(e.m)} cm · ${trNum(segPx(e.a, e.b), 0)} px → ${mppText(r.mpp)}`
-      + (g.n > 1 && Math.abs(r.dev) >= 0.0005 ? ` (${r.dev > 0 ? '+' : '−'}%${pctText(r.dev)})` : '');
+    t.textContent = `${multi ? `Görsel ${e.image + 1} · ` : ''}${g.n > 1 ? `Ölçü ${r.no}: ` : ''}${cm(e.m)} cm · ${trNum(segPx(e.a, e.b), 0)} px → ${mppText(r.mpp)}`
+      + (g.n > 1 && r.rel >= 0.0005 ? ` (+%${pctText(r.rel)})` : ''); // against the image's smallest m/px: the largest is the warning's %
     const x = document.createElement('button'); x.type = 'button'; x.textContent = 'Sil';
     x.setAttribute('aria-label', `${cm(e.m)} cm ölçüsünü sil`); x.onclick = () => remove(r.i);
     li.append(t, x); return li;
   }));
   const gs = rep.images.filter((g) => only == null || g.image === only);
-  warn.textContent = gs.map((g) => (g.bad ? (multi ? `Görsel ${g.image + 1}: ` : '') + scaleWarning(g) + (g.suspect != null ? ' İşaretli olan en çok sapan.' : ' Yanlışı sil.')
+  warn.textContent = gs.map((g) => (g.bad ? (multi ? `Görsel ${g.image + 1}: ` : '') + scaleWarning(g) + (g.suspect != null ? ' İşaretli olan en çok sapan.' : g.n === 2 ? '' : ' Yanlışı sil.')
     : g.n > 1 ? `${multi ? `Görsel ${g.image + 1}: ` : ''}${g.n} ölçü uyumlu (%${pctText(g.spread)} fark).` : '')).filter(Boolean).join(' ');
   warn.classList.toggle('bad', rep.bad && gs.some((g) => g.bad));
 }
