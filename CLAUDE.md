@@ -31,7 +31,9 @@ the same commit (remove done items, add new ones).
 | File | What |
 |---|---|
 | `projects/<id>/plan.json` | The home as data: `{ name, wallH, faceWalls, openings, rooms, defaultItems, center?, walk?, north?, notes? }` |
-| `plan.js` | Loads the active project's plan (top-level await; Node: always `ev`) and builds `WALLS` (face lines → centre lines), `OPENINGS`, `ROOMS`, `DEFAULT_ITEMS`, `WALL_H`; exports `PROJECT`, `PLAN` |
+| `plan.js` | Loads the active project's plan (top-level await; Node: always `ev`, a UTF-8 BOM is skipped) and builds `WALLS` (face lines → centre lines), `OPENINGS`, `ROOMS`, `DEFAULT_ITEMS`, `WALL_H`; exports `PROJECT`, `PLAN`, `applyPlan`, and re-exports `plan-geo.js` |
+| `plan-geo.js` | Pure plan geometry, no IO (`toCentreLines`, `trimOrphanEnds`, `buildWalls`, `roundPlan`): import it, not `plan.js`, from anything that must not load a project (`tools/check-plan.mjs`, the browser's DXF check) |
+| `tools/check-plan.mjs` | Plan validator `checkPlan(plan, { types? })` + CLI. Browser-safe: no static `node:` imports (Node's `fs` is loaded only under Node for the CLI and the catalog item types; `types: null` skips that check) |
 | `projects.js` | Pure project helpers (tested in Node): storage keys per project, copy/delete browser data, last opened, `slug`, `blankPlan` |
 | `start.js` | Entry module: opens `?p=<id>` (imports `app.js`) or shows the start screen (project cards, new project) |
 | `dxf.js` / `dxf-plan.js` / `dxf-ui.js` | DXF import: ASCII DXF reader / wall, opening and room extraction into a plan (both pure, tested in Node) / the start screen's "CAD dosyasından (DXF)" fields (see DXF import) |
@@ -193,21 +195,29 @@ the same commit (remove done items, add new ones).
 ## DXF import (`dxf.js`, `dxf-plan.js`, `dxf-ui.js`)
 
 - `parseDXF(bytes, { units? })` (pure): ASCII DXF only. HEADER `$INSUNITS` (unitless: guessed from the drawing's size,
-  `units.source = 'guess'`; the UI's Birim select overrides), `$DWGCODEPAGE` (UTF-8 first, else that codepage), LAYER
+  `units.source = 'guess'`; with `$MEASUREMENT` 0 inches from 150 units across, else feet; the UI's Birim select overrides), `$DWGCODEPAGE` (UTF-8 first, else that codepage), LAYER
   table, LINE, LWPOLYLINE / POLYLINE (bulges → 7.5° chords), ARC, CIRCLE, ELLIPSE, SPLINE (fit / control points), INSERT
   (nested, rotated, scaled, mirrored, MINSERT; block layer `0` takes the insert's layer), TEXT / MTEXT (formatting
-  stripped, `\U+XXXX`), DIMENSION (group 42 measured value). Paper space is skipped. Out: segments in metres with layer and
+  stripped, `\U+XXXX`), DIMENSION (group 42 measured value). OCS: LWPOLYLINE, 2D POLYLINE, ARC, CIRCLE, INSERT and TEXT go
+  through their extrusion (210/220/230, arbitrary axis algorithm, `ocsMatrix`; (0, 0, -1) = mirrored x), ELLIPSE's minor axis too. Non-finite
+  coordinates are dropped. More than `MAX_SEGS` (200 000) segments + texts, or 2 M entity visits (nested MINSERT arrays), throws `DxfError` `toobig`. Paper space is skipped. Out: segments in metres with layer and
   top-level insert index. DWG (magic `AC10xx`) and binary DXF throw `DxfError` codes `dwg` / `binary`; the UI explains
   converting (ODA File Converter, LibreDWG `dwg2dxf`). No conversion code.
 - `extractPlan(dxf, { walls, doors, windows, name })` (pure, deterministic): steps in the file's header comment.
-  Wall layers → parallel lines 5-60 cm apart → walls; collinear gaps get D / W / P openings, door / window blocks over
+  Wall layers → parallel lines 5-60 cm apart → walls (directions cluster across 0°/180°; per stretch between line ends a DP
+  pairs the lines present: most pairs, fewest lines left alone (a pair ≤ 40 cm may enclose lines: insulation, glass), then
+  nearest; a pair whose lines carry on from next door wins over a shorter local pairing, so a niche back, sill or glass
+  line never splits or thins a wall; a piece inside a thicker wall (or ≤ 10 cm proud of it in one of its openings) is
+  dropped); collinear gaps get D / W / P openings (wall-layer lines inside the body along the gap = W), door / window blocks over
   continuous walls too; ends snap to the centre line they run into; rooms by raster flood fill (named from texts
   inside, floor by name); widest door on an outside wall = `E`; origin centred; `faceWalls` emitted from centre line +
   thickness. `guessRoles` picks layers by name (duvar/wall/A-WALL, kapı/door, pencere/window/glaz) or, for walls,
   by paired length; window/door layers also from block names. Every fixture plan passes `checkPlan` with no warnings
   (`tests/dxf-plan.test.mjs`); fixtures `tests/fixtures/dxf/` are written by `make.mjs` there.
 - UI: radio `kind=dxf` + `#dxfFields` in `#newBox` (markup and styles built by `dxf-ui.js`), canvas preview (wheel zoom,
-  drag pan, Sığdır), layer rows (show, role), "Duvarları çıkar" overlays walls / openings / rooms. Oluştur = `slug()`
+  drag pan, Sığdır), layer rows (show, role), "Duvarları çıkar" overlays walls / openings / rooms and lists
+  `checkPlan` errors / warnings in `#dxfCheck` (Turkish heading, the validator's English messages). Oluştur runs `checkPlan` on the exact plan
+  it would write: errors block; warnings not shown yet (no "Duvarları çıkar" first) stop it once; then `slug()`
   against `/__projects` (a new id, never overwrites) → PUT → open. "Yapay zekâya gönder" rasterises the visible layers
   (1800 px, black on white) and calls `startJob('plan-from-image', { name, images, hint, scale })`: `scale` = the longest
   horizontal and vertical wall lines, both measured from the one pixel→metre mapping (the server rejects two entries

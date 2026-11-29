@@ -99,3 +99,83 @@ test('room names from texts and floors by name', () => {
   assert.equal(roomName(sq, [{ x: 9, y: 1, h: 0.2, text: 'MUTFAK' }]), '');
   assert.equal(floorFor('Banyo'), 'Gri seramik'); assert.equal(floorFor('Mutfak'), 'Bej seramik'); assert.equal(floorFor('Salon'), 'Laminat meşe');
 });
+
+// ---- extra lines near / inside walls (window glass and sills on the wall layer, niches), angle wrap ----
+// 4 × 3 m room, 20 cm walls; the top wall (y 2.8..3) has a window gap x 1.5..2.5 unless `top` is given
+const room = (extra, top = [S(0, 3, 1.5, 3), S(2.5, 3, 4, 3), S(0.2, 2.8, 1.5, 2.8), S(2.5, 2.8, 3.8, 2.8)]) => ({
+  segments: [S(0, 0, 4, 0), S(0.2, 0.2, 3.8, 0.2), S(0, 0, 0, 3), S(0.2, 0.2, 0.2, 2.8), S(4, 0, 4, 3), S(3.8, 0.2, 3.8, 2.8), ...top, ...extra],
+  texts: [], inserts: [], layers: [{ name: 'W', n: 20 }] });
+const solid = (p) => { const r = checkPlan(p); assert.deepEqual(r.errors, []); return r; };
+const thick = (p) => p.faceWalls.map((w) => w[4]).sort();
+
+test('a short line between two wall faces does not cut the wall (partial overlaps keep their free parts)', () => {
+  const p = pairLines(mergeLines([S(0, 0, 6, 0), S(0, 0.2, 6, 0.2), S(2, 0.1, 3, 0.1)]));
+  assert.equal(p.length, 1); close(p[0].t, 0.2); close(p[0].s0, 0); close(p[0].s1, 6);
+  // a line 5 cm outside a face, shorter than the wall: still one 20 cm wall
+  const q = pairLines(mergeLines([S(0, 0, 6, 0), S(0, 0.2, 6, 0.2), S(2, 0.25, 3, 0.25)]));
+  assert.deepEqual(q.map((x) => [+x.t.toFixed(3), x.s0, x.s1]), [[0.2, 0, 6]]);
+  // two 20 cm walls 40 cm apart stay two walls (nearest pairs), also where one face is broken by a wall abutting it
+  const duct = pairLines(mergeLines([S(0, 0, 2, 0), S(2.2, 0, 5, 0), S(0, 0.2, 5, 0.2), S(0, 0.6, 5, 0.6), S(0, 0.8, 5, 0.8)]));
+  assert.deepEqual(duct.map((x) => [+x.c.toFixed(3), +x.t.toFixed(3)]).sort((a, b) => a[0] - b[0] || a[1] - b[1]), [[0.1, 0.2], [0.1, 0.2], [0.7, 0.2]]);
+  // an insulation line inside an outer wall: one wall of the full thickness
+  const sand = pairLines(mergeLines([S(0, 0, 5, 0), S(0, 0.05, 5, 0.05), S(0, 0.3, 5, 0.3)]));
+  assert.deepEqual(sand.map((x) => [+x.c.toFixed(3), +x.t.toFixed(3)]), [[0.15, 0.3]]);
+});
+
+test('window glass and sill lines drawn on the wall layer: the wall stays, the gap is a window', () => {
+  const glass = [S(1.5, 2.85, 2.5, 2.85), S(1.5, 2.9, 2.5, 2.9), S(1.5, 2.95, 2.5, 2.95), S(1.5, 2.8, 1.5, 3), S(2.5, 2.8, 2.5, 3)];
+  for (const extra of [glass, [...glass, S(1.4, 3.05, 2.6, 3.05), S(1.4, 3, 1.4, 3.05), S(2.6, 3, 2.6, 3.05)], [S(1.5, 2.9, 2.5, 2.9)]]) {
+    const { plan } = extractPlan(room(extra), { walls: ['W'] });
+    solid(plan);
+    assert.deepEqual(thick(plan), [0.2, 0.2, 0.2, 0.2]);
+    assert.deepEqual(plan.openings.map((o) => [o[0], o[4]]), [['W', 1]]);
+    assert.equal(plan.rooms.length, 1);
+  }
+  // faces drawn straight through the window with the glass between them: one continuous wall, no sliver walls
+  const through = extractPlan(room(glass.slice(0, 3), [S(0, 3, 4, 3), S(0.2, 2.8, 3.8, 2.8)]), { walls: ['W'] }).plan;
+  solid(through);
+  assert.deepEqual(thick(through), [0.2, 0.2, 0.2, 0.2]);
+});
+
+test('a niche in a wall face keeps the wall whole', () => {
+  // the top wall's inner face steps back 10 cm over x 1.5..2.5
+  const top = [S(0, 3, 4, 3), S(0.2, 2.8, 1.5, 2.8), S(1.5, 2.8, 1.5, 2.9), S(1.5, 2.9, 2.5, 2.9), S(2.5, 2.9, 2.5, 2.8), S(2.5, 2.8, 3.8, 2.8)];
+  const { plan } = extractPlan(room([], top), { walls: ['W'] });
+  solid(plan);
+  assert.deepEqual(thick(plan), [0.2, 0.2, 0.2, 0.2]);
+  assert.equal(plan.openings.length, 0);
+  assert.equal(plan.rooms.length, 1);
+});
+
+test('directions wrap at 180°: lines at -0.2° and +0.1° pair', () => {
+  const r = (deg, off) => { const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); return S(-s * off, c * off, 5 * c - s * off, 5 * s + c * off); };
+  const lines = mergeLines([r(-0.2, 0), r(0.1, 0.2)]);
+  assert.equal(new Set(lines.map((l) => l.k)).size, 1);
+  const p = pairLines(lines);
+  assert.equal(p.length, 1); close(p[0].t, 0.2, 0.02); close(p[0].s1 - p[0].s0, 5, 0.02);
+  // the same with one line drawn backwards (179.8°)
+  const b = pairLines(mergeLines([S(5 * Math.cos(-0.2 * Math.PI / 180), 5 * Math.sin(-0.2 * Math.PI / 180), 0, 0), r(0.1, 0.2)]));
+  assert.equal(b.length, 1);
+});
+
+test('a room drawn rotated across 0° (walls at -0.2°) still closes and passes check-plan', () => {
+  const a = -0.2 * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  const R = (x1, y1, x2, y2) => S(x1 * c - y1 * s, x1 * s + y1 * c, x2 * c - y2 * s, x2 * s + y2 * c);
+  const d = room([]); d.segments = d.segments.map((g) => R(g.x1, g.y1, g.x2, g.y2));
+  const { plan, stats } = extractPlan(d, { walls: ['W'] });
+  assert.equal(stats.walls, 4); assert.equal(stats.rooms, 1);
+  assert.equal(checkPlan(plan).ok, true, JSON.stringify(checkPlan(plan).errors));
+});
+
+test('detail drawing on one wall layer (glass, sill, niche) with an OCS-mirrored door block passes check-plan', () => {
+  const { plan, stats } = run('detay-m.dxf');
+  assert.deepEqual(checkPlan(plan), { ok: true, errors: [], warnings: [] });
+  assert.deepEqual([stats.walls, stats.doors, stats.windows, stats.passages, stats.rooms], [5, 2, 2, 0, 2]);
+  assert.deepEqual(thick(plan), [0.1, 0.2, 0.2, 0.2, 0.2]);
+  // the entrance comes from the block with extrusion (0, 0, -1): world x 1..1.9 (centred: -2..-1.1)
+  const E = plan.openings.find((o) => o[0] === 'E');
+  assert.deepEqual([E[1], E[4]], [-1.55, 0.9]);
+  assert.deepEqual(plan.openings.filter((o) => o[0] === 'W').map((o) => [o[4], o[6]]).sort(), [[1, 90], [1.5, 0]]);
+  // the mirrored TEXT names the right room
+  assert.deepEqual(plan.rooms.map((r) => r[0]), ['Salon', 'Yatak Odası']);
+});
