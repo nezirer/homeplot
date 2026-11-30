@@ -19,7 +19,7 @@ import sys
 if sys.version_info < (3, 9):
     sys.exit('Homeplot needs Python 3.9 or newer (this is %d.%d): https://www.python.org/downloads/' % sys.version_info[:2])
 
-import base64, errno, hashlib, hmac, http.server, json, os, re, secrets, shutil, socket, tempfile, threading, time
+import base64, errno, hashlib, hmac, http.server, json, os, re, secrets, shutil, socket, socketserver, tempfile, threading, time
 import urllib.parse, urllib.request, webbrowser
 
 from ai import config as ai_config, jobs as ai_jobs
@@ -578,7 +578,11 @@ class Server(http.server.ThreadingHTTPServer):
     def server_bind(self):
         if os.name == 'nt' and hasattr(socket, 'SO_EXCLUSIVEADDRUSE'):
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-        super().server_bind()
+        # Not HTTPServer.server_bind: it calls socket.getfqdn(host), a reverse DNS lookup that can take 30 s on macOS
+        # (mDNSResponder), between bind() and listen(). macOS drops SYNs to a bound socket that does not listen yet, so
+        # every client hung until a SYN retransmit after the lookup. server_name is only used in CGI variables.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = 'localhost', self.server_address[1]
 
 
 def is_homeplot(port):

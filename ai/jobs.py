@@ -711,9 +711,12 @@ class Manager:
             self.current_log(f'{what} check skipped: ' + ('Node.js not found' if not node else args[0] + ' missing'))
             return []
         flag = sandbox.permission_flag(node)
-        perm = [flag, f'--allow-fs-read={os.path.realpath(self.root)}', *(f'--allow-fs-read={os.path.realpath(a)}' for a in args[1:])] if flag else []
+        # Real paths both in the allow-list and on the command line: the permission model compares paths literally, so a
+        # file under a symlinked folder (macOS: /var -> /private/var, the temp dir) is denied by its own real path's grant.
+        root, files = os.path.realpath(self.root), [os.path.realpath(a) for a in args[1:]]
+        perm = [flag, f'--allow-fs-read={root}', *(f'--allow-fs-read={a}' for a in files)] if flag else []
         try:
-            r = subprocess.run([node, *perm, os.path.join(self.root, *args[0].split('/')), *args[1:]], cwd=self.root, capture_output=True,
+            r = subprocess.run([node, *perm, os.path.join(root, *args[0].split('/')), *files], cwd=root, capture_output=True,
                                text=True, encoding='utf-8', errors='replace', timeout=120, stdin=subprocess.DEVNULL, env=sandbox.env(),
                                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         except (OSError, subprocess.SubprocessError) as e:
