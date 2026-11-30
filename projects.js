@@ -2,6 +2,8 @@
 // Project 'ev' keeps the storage keys the app used before projects existed, so its save is read as is.
 // Other projects live under the 'ev-p:<id>:' prefix (localStorage) and IndexedDB 'ev-photos:<id>'.
 export const ID = /^[a-z0-9-]{2,40}$/, HOME = 'ev', LIST = 'ev-projects'; // LIST = { last, opened: { id: ms } }
+// A plan or room name as serve.py / tools/check-plan.mjs accept it: no control characters, no < >, spaces collapsed, ≤ max.
+export const cleanName = (s, max = 80) => String(s ?? '').replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, max).trim();
 
 export function keys(id) {
   if (id === HOME) return { store: 'ev-tasarim-v1', index: 'ev-variants', photos: 'ev-photos', prefix: null };
@@ -56,10 +58,10 @@ export const lastProject = (ls) => readList(ls).last || (ls.getItem(keys(HOME).s
 export function slug(name, taken = []) {
   const tr = { ç: 'c', ğ: 'g', ı: 'i', İ: 'i', ö: 'o', ş: 's', ü: 'u' };
   let base = name.replace(/[çğıİöşü]/gi, (c) => tr[c] || tr[c.toLowerCase()] || c).toLowerCase()
-    .normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 34).replace(/-+$/, '');
+    .normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 34).replace(/-+$/, '');
   if (base.length < 2) base = 'proje';
-  let id = base;
-  for (let n = 2; taken.includes(id); n++) id = `${base}-${n}`;
+  let id = base; // Windows device names (con, nul, com1…) are never a folder name: as if taken (same rule in ai/sandbox.py)
+  for (let n = 2; taken.includes(id) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(id); n++) id = `${base}-${n}`;
   return id;
 }
 
@@ -74,6 +76,9 @@ export function blankPlan(name, w, d) {
     defaultItems: [],
   };
 }
+
+// "Duvarları kendin çiz" new-project plan: nothing yet; the app opens it in Yapı → Duvar çiz (?p=<id>&ciz).
+export const drawPlan = (name) => ({ name, wallH: 2.8, faceWalls: [], openings: [], rooms: [], defaultItems: [] });
 
 // ---------- Yapı close-time saves ----------
 // A plan edit not yet confirmed by the server when the tab goes away is kept in localStorage (keepalive fetches cannot

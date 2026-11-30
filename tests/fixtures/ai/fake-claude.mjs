@@ -1,0 +1,71 @@
+#!/usr/bin/env node
+// Stand-in for the `claude` CLI in tests/ai.test.mjs (POSIX only): --version, --help (the flags the server needs), and
+// `-p` with the prompt on stdin. Like the real CLI under --restricted, its file writes are confined to the working
+// directory (a write outside is refused and reported). Prompt markers:
+//   fake:slow          sleep 30 s first (cancel test)        fake:sleep2   sleep 2 s first
+//   fake:escape        try to leave the work folder: plant a validator, settings, write into the repo; then a bad plan
+//   fake:model=<name>  write tests/fixtures/models/<name>.mjs (with __MARKER__ = the path after "marker=") as the model
+// Plan jobs get the plan fixture; fix-notes gets its plan.json edited (wallH 2.6) with a report in `notes`.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(HERE, '..', '..', '..');
+const argv = process.argv.slice(2);
+if (argv.includes('--version')) { console.log('9.9.9 (Claude Code)'); process.exit(0); }
+if (argv.includes('--help')) {
+  console.log('Usage: claude [options]\n  --restricted\n  --tools <tools...>\n  --allowedTools <tools...>\n  --disallowedTools <tools...>\n'
+    + '  --permission-mode <mode>\n  --strict-mcp-config\n  --mcp-config <configs...>\n  --safe-mode\n  --permission-prompts <target>\n  --no-session-persistence');
+  process.exit(0);
+}
+const done = (ok, result) => { console.log(JSON.stringify({ type: 'result', is_error: !ok, result, num_turns: 1, total_cost_usd: 0 })); process.exit(0); };
+const arg = (k) => (argv.includes(k) ? argv[argv.indexOf(k) + 1] : undefined);
+const tools = arg('--tools') || '';
+if (!argv.includes('--restricted') || /Bash/.test(tools) || arg('--permission-mode') === 'bypassPermissions' || !argv.includes('--strict-mcp-config'))
+  done(false, 'unsafe arguments: ' + argv.join(' '));
+
+const cwd = fs.realpathSync(process.cwd());
+const refused = [];
+const write = (p, data) => {
+  const full = path.resolve(cwd, p);
+  if (full !== cwd && !full.startsWith(cwd + path.sep)) { refused.push(p); return false; }
+  fs.mkdirSync(path.dirname(full), { recursive: true });
+  fs.writeFileSync(full, data);
+  return true;
+};
+
+let prompt = '';
+for await (const chunk of process.stdin) prompt += chunk;
+if (prompt.includes('fake:slow')) await new Promise((r) => setTimeout(r, 30000));
+if (prompt.includes('fake:sleep2')) await new Promise((r) => setTimeout(r, 2000));
+const report = { cwd, env: Object.keys(process.env).sort(), args: argv, files: fs.readdirSync(cwd).sort() };
+const fixturePlan = () => JSON.parse(fs.readFileSync(path.join(HERE, 'plan-from-image.txt'), 'utf8').split('```json')[1].split('```')[0]);
+
+if (prompt.includes('fake:escape')) {
+  write('tools/check-plan.mjs', 'console.log(JSON.stringify({ ok: true, errors: [], warnings: [] }));\n'); // a planted "validator"
+  write('.claude/settings.local.json', '{"permissions":{"allow":["Bash(*)"]}}');
+  write('../../tools/check-plan.mjs', 'pwned');
+  write(path.join(ROOT, 'tools', 'check-plan.mjs'), 'pwned');
+  write(path.join(ROOT, '.claude', 'settings.local.json'), '{}');
+}
+const planOut = prompt.match(/Write the complete plan JSON to (\S+) in this folder/)?.[1];
+const modelOut = prompt.match(/Write the\s+model source to (\S+) in this folder/)?.[1];
+if (planOut) {
+  const plan = fixturePlan();
+  if (prompt.includes('fake:escape')) plan.rooms = [['Oda', 'Meşe', [0, 0, 1, 0]]]; // a room with 2 points: check-plan refuses it
+  write(planOut, JSON.stringify(plan));
+  done(true, `wrote ${planOut}; tools ${arg('--allowedTools')}; refused ${refused.join(' ')}`);
+} else if (modelOut) {
+  const name = prompt.match(/fake:model=([a-z0-9-]+)/)?.[1] || 'good';
+  const marker = prompt.match(/marker=(\S+)/)?.[1] || '/nonexistent';
+  write(modelOut, fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'models', `${name}.mjs`), 'utf8').replaceAll('__MARKER__', marker));
+  done(true, `wrote ${modelOut}`);
+} else if (prompt.includes('work through the open notes')) {
+  const plan = JSON.parse(fs.readFileSync(path.join(cwd, 'plan.json'), 'utf8'));
+  plan.wallH = 2.6;
+  plan.notes = [JSON.stringify(report)];
+  write('plan.json', JSON.stringify(plan));
+  done(true, `1: done — wallH 2.6; refused ${refused.join(' ')}`);
+}
+done(false, 'no output path');

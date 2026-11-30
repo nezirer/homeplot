@@ -1,21 +1,82 @@
 # Roadmap
 
-Open work, roughly in order. When you finish an item, remove it in the same commit.
+Where Homeplot is and where it is going. When you finish an item, move it to "Done" in the same commit.
 
-## AI
-- [ ] Jobs API in `serve.py` (`/api/jobs`), runners (Claude Code headless, model API), providers (Anthropic,
-      OpenAI-compatible), keys in `~/.homeplot/config.json`, "Yapay zekâ" settings tab. Design: `ARCHITECTURE.md`.
-- [ ] Job `plan-from-image`: floor-plan photo → new project; wire the start screen's "Kat planı fotoğrafından".
-- [ ] Job `model-from-request` from the catalog request list; `fix-notes` button for Claude Code.
-- [ ] CAD import (DXF first) and a scale step (pick a known length on the image).
+## Done (v0.1)
 
-## App
-- [ ] English interface (i18n), switched by Ayarlar → Arayüz dili (`ev-lang`).
-- [ ] New project "Duvarları kendin çiz": rooms/floors from drawn walls.
-- [ ] Texture library: own floor/wall textures (name, real size, maps) and textures from photos.
-- [ ] Server-side storage option (SQLite) for designs, photos and user models, so a design is not tied to one browser.
-- [ ] Yapı: a room split off by a drawn wall does not take `trim`/`coffer`/`drop`; a dragged door can overlap another
-      opening; no screen for rejected close-time saves.
-- [ ] Lamps as GLB models and a per-item light switch; window views in the raster view.
-- [ ] UI polish: dialogs instead of `prompt`/`confirm`, keyboard access to file pickers, phone layout of Liste.
-- [ ] Packaged builds (no Python needed): optional, after the AI jobs land.
+- **Home model**: walls at real thickness, doors with swing, windows, glazed balcony doors, parapets, rooms with floor
+  materials, ceilings (coffers, drops, beams), a made-up sample flat as the default project.
+- **Views**: 2D plan, 3D dollhouse with lowered walls, first-person walk with collisions.
+- **Yapı (structure) tool**: move walls (doors, windows, rooms and furniture follow), change thickness, draw walls
+  (splits rooms, with their ceiling options and floor choice), add/remove doors and windows (never overlapping, also
+  when dragged), rename rooms, own undo stack, safe save to disk with a list of rejected close-time saves.
+- **Projects**: several homes, start screen (open, rename, copy, delete), per-project storage.
+- **Draw your own walls**: new project "Duvarları kendin çiz" opens in Yapı → Duvar çiz; outer 25 cm / inner 10 cm walls,
+  close a chain by clicking its start, typed segment lengths, rooms from the closed regions ("Odaları duvarlardan oluştur"
+  adds missing ones in any project).
+- **Furniture**: catalog with search and room filters, drag, resize, rotate, duplicate, lock built-ins; GLB pipeline
+  (`models/`), user-added `.glb` models, model export/import.
+- **Surfaces**: per-face wall paint (plan and 3D), floor per room, CC0 photo textures.
+- **Notes and requests**: pins with photos on plan/3D, catalog requests with sizes and photos, mirrored to `notlar/`
+  for agents.
+- **Render studio**: path tracing in its own window, gallery, saved viewpoints, real sun from north/date/time, window
+  views (4 skies or own photo), evening lights.
+- **Measuring**: measure tool, distances to walls, door swing and passage clearance warnings.
+- **Shopping list**: link, price, brand per item; totals by room; CSV; print.
+- **Design variants**: several designs per home, side-by-side compare.
+- **AI with Claude Code**: `CLAUDE.md`/`AGENTS.md` rules, `glb` workflow (photos → exact-size 3D model).
+- **Platform**: double-click launchers (macOS, Windows), local HTTP API, live reload, CI on Ubuntu/macOS/Windows.
+
+- **DXF import**: new project "CAD dosyasından (DXF)": ASCII DXF reader (`dxf.js`), deterministic wall / door / window /
+  room extraction (`dxf-plan.js`), preview with layer roles, AI fallback with the raster's exact scale. Extrusion
+  (OCS) handled, extra lines near walls (glass, sills, niches) do not break walls, plans pass `checkPlan` in the
+  browser before they are written (`plan-geo.js` keeps the validator free of the user's project).
+
+## In progress
+
+- **AI runners**: jobs API, Claude Code headless runner (subscription), model API runner (Anthropic,
+  OpenAI-compatible: OpenAI, OpenRouter, Gemini, Ollama), keys on local disk, "Yapay zekâ" settings tab, jobs panel.
+- **Plan from a photo**: floor-plan image → validated new project (`tools/check-plan.mjs`, `plan` workflow), with an
+  optional scale step: mark known lengths on the image (zoom/pan, touch), consistency check, m/px in the prompt, the
+  plan checked against it.
+- **Model from a request** and **fix my notes** as one-click jobs.
+- **Security**: Host/Origin checks so other web pages cannot write to the local server.
+  AI jobs: model sources build only in Node's permission sandbox, Claude Code runs headless in a throwaway folder
+  (no shell/web/MCP) and the server validates and installs its one output, minimal subprocess environment.
+  The sandboxed child also blocks network, os, process and loader builtins and `process.kill` before the source runs.
+
+## Next (v0.2)
+
+- English interface (i18n), switched by Ayarlar → Arayüz dili; then README screenshots (furnished sample flat, 2x:
+  plan, 3D, walk, Yapı drawing, a render, AI settings) and a short demo video.
+- GitHub Pages landing page (`docs/`) and a v0.1 release zip.
+- DXF import gaps: curved walls (arcs on the wall layer) are not paired; walls drawn as single lines or hatches only
+  are not found; no multi-storey / layout (paper space) handling; DWG only through an external converter. A line
+  running the whole length of a wall within 40 cm of it (shelf, slab edge on the wall layer) is read as part of a
+  thicker wall (the same rule keeps insulated sandwich walls whole); a window gap whose only extra line runs past it
+  along a face is joined silently (no W). Mirrored (OCS) texts preview rotated, not mirrored.
+- Duvar çiz gaps: rooms with an island wall inside (a shaft) get no hole; an angle can only be typed with Alt + cursor,
+  not as a number; no "Oda" for an open-plan region a wall only half closes.
+- UI polish: dialogs instead of `prompt`/`confirm`, keyboard access to file pickers, phone layout of Liste.
+
+## Later (v0.3+)
+
+- Texture library: own floor/wall textures (name, real size, maps) and textures from photos.
+- Server-side storage (SQLite) for designs, photos and user models: one design across browsers, real backups.
+- Lamps as GLB models, a per-item light switch, window views in the normal 3D view.
+- Live side-by-side variant compare.
+- Packaged builds that need no Python (Windows `.exe`, macOS `.app`).
+
+## Ideas (not planned yet)
+
+- **MCP server**: Homeplot's API as MCP tools, so Claude Desktop, Cursor or any MCP client can read and edit a home.
+- **Furniture from a product link**: paste a shop URL, get name, size, price and a model.
+- **AI furnishing**: "furnish the living room for 4 people, budget X" → placed items + shopping list.
+- **Renovation estimate**: paint litres per wall, flooring m² with waste, skirting length, cost per room.
+- **Scan import**: iPhone LiDAR / RoomPlan (USDZ) and other room scans as a plan.
+- **Other formats**: Sweet Home 3D import, IFC / glTF export of the whole home.
+- **WebXR**: walk the design in a VR headset or AR on a phone.
+- **Share**: a read-only viewer link or a static export of a design.
+- **Checks**: wheelchair turning circles, kitchen work triangle, daylight per room.
+- **Multi-floor homes** (duplex, house with stairs).
+- **Model library**: community GLB catalog with sizes and licences.

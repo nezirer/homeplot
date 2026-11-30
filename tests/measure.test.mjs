@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { footprint, overlapDepth, swingPoly, wallRects, edgesOf, rayHit, snapPoint, passageZones, conflicts, labelPoint, pointInPoly } from '../measure-geo.js';
+import { footprint, overlapDepth, swingPoly, wallRects, edgesOf, rayHit, snapPoint, passageZones, conflicts, labelPoint, pointInPoly, freeSpot } from '../measure-geo.js';
 import { WALLS, OPENINGS, ROOMS, DEFAULT_ITEMS } from '../plan.js';
 import { CATALOG } from '../catalog.js';
 import { freshState } from '../state.js';
@@ -52,4 +52,23 @@ test('passage zones cover every door/passage and no default item blocks them', (
 test('labelPoint stays inside every room and clear of the thin Giriş Hol strip edge', () => {
   for (const [name, , pts] of ROOMS) { const [x, y] = labelPoint(pts); assert.ok(pointInPoly(x, y, pts), name); }
   assert.ok(Math.abs(labelPoint([0, 0, 4, 0, 4, 2, 0, 2])[1] - 1) < 0.06); // rectangle: on the middle ridge
+});
+
+test('freeSpot: a tapped catalog item lands inside one room, clear of walls and other items, near the aimed point', () => {
+  const rooms = [['A', 'x', [0, 0, 4, 0, 4, 3, 0, 3]], ['B', 'x', [4.1, 0, 8, 0, 8, 3, 4.1, 3]]];
+  const walls = [[4.05, 0, 4.05, 3, 0.1]], it = { w: 1, d: 0.5, rot: 0 };
+  // aimed at the partition wall: the item goes into a room, all four corners inside it, not across the wall
+  const s = freeSpot({ ...it, x: 4.05, z: -1.5 }, { rooms, walls });
+  const f = footprint({ ...it, ...s }), inA = f.every(([x, y]) => pointInPoly(x, y, rooms[0][2])), inB = f.every(([x, y]) => pointInPoly(x, y, rooms[1][2]));
+  assert.ok(inA || inB, JSON.stringify(s));
+  assert.equal(overlapDepth(f, wallRects(walls)[0]), 0);
+  assert.ok(Math.hypot(s.x - 4.05, -s.z - 1.5) < 0.7, 'near the aimed point');
+  // a free spot inside the room keeps the aimed point; an item already there pushes the new one aside
+  assert.deepEqual(freeSpot({ ...it, x: 2, z: -1.5 }, { rooms, walls }), { x: 2, z: -1.5 });
+  const other = footprint({ x: 2, z: -1.5, w: 1, d: 1, rot: 0 }), s2 = freeSpot({ ...it, x: 2, z: -1.5 }, { rooms, walls, items: [other] });
+  assert.equal(overlapDepth(footprint({ ...it, ...s2 }), other), 0);
+  // outside every room: the nearest room; too big for it: null
+  const s3 = freeSpot({ ...it, x: -3, z: -1 }, { rooms, walls });
+  assert.ok(footprint({ ...it, ...s3 }).every(([x, y]) => pointInPoly(x, y, rooms[0][2])));
+  assert.equal(freeSpot({ w: 5, d: 4, rot: 0, x: 2, z: -1.5 }, { rooms, walls }), null);
 });

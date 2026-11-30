@@ -1,20 +1,56 @@
 // Entry point: opens the project in ?p=<id> (app.js reads its plan via plan.js), or shows the start screen
 // (project cards, new project). A visit without ?p opens the last opened project; ?projeler always shows the list.
-import { ID, HOME, keys, copyData, removeData, markOpened, readList, lastProject, slug, blankPlan } from './projects.js';
+import { ID, HOME, keys, copyData, removeData, markOpened, readList, lastProject, slug, blankPlan, drawPlan, cleanName } from './projects.js';
+import { initAI, initNewPhoto, openSettings, onRetry } from './ai-ui.js';
+import { initNewDxf } from './dxf-ui.js';
+import { modals } from './dialogs.js';
 
 const $ = (s) => document.querySelector(s);
+// Access token (serve.py): a tab opened without the launcher's ?t= link has no token cookie. Viewing still works; every
+// write and the AI API answer 401. Say so once, clearly, instead of failing silently: every same-origin 401 shows it.
+const AUTH_MSG = 'Bu sekme Homeplot\'a bağlı değil: Homeplot\'u başlatıcıdan aç ya da terminaldeki bağlantıyı kullan.';
+function notConnected() {
+  if ($('#authBanner')) return;
+  const b = Object.assign(document.createElement('div'), { id: 'authBanner', role: 'alert' });
+  const x = Object.assign(document.createElement('button'), { type: 'button', textContent: '✕', title: 'Kapat', ariaLabel: 'Kapat' });
+  x.onclick = () => b.remove();
+  b.append(Object.assign(document.createElement('span'), { textContent: AUTH_MSG + ' Bu sekmede yalnız görüntüleme var; değişiklikler sunucuya kaydedilmez.' }), x);
+  document.body.append(b);
+}
+{
+  const nativeFetch = window.fetch.bind(window);
+  const same = (u) => { try { return new URL(u instanceof Request ? u.url : String(u), location.href).origin === location.origin; } catch { return false; } };
+  window.fetch = async (u, o) => { const r = await nativeFetch(u, o); if (r.status === 401 && same(u)) notConnected(); return r; };
+  fetch('/__auth').catch(() => {});
+}
 const q = new URLSearchParams(location.search), pid = q.get('p');
 const ls = (() => { try { return localStorage; } catch { return null; } })();
 const go = (id) => { location.href = '?p=' + encodeURIComponent(id); };
+let photo = null; // the "Kat planı fotoğrafından" fields of #newBox (ai-ui.js), wired by the first showStart
+let dxf = null; // the "CAD dosyasından (DXF)" fields (dxf-ui.js)
 
 $('#projBtn').onclick = () => { location.href = '?projeler'; };
 
 if (pid && ID.test(pid)) {
+  // a new "Duvarları kendin çiz" project: clicks on the view before Duvar çiz is ready (the app still loading its
+  // models) are kept and replayed once it is, instead of being lost
+  const early = [], keep = (e) => { if (e.isTrusted && e.target.closest?.('#view') && !e.target.closest('button, input, select, a')) { e.stopPropagation(); e.preventDefault(); if (e.type === 'pointerdown') early.push([e.clientX, e.clientY]); } };
+  if (q.has('ciz')) for (const t of ['pointerdown', 'pointerup', 'click']) addEventListener(t, keep, true);
   try {
     await import('./app.js');
     try { markOpened(ls, pid); } catch {}
-    document.title = `${(await import('./plan.js')).PLAN.name} · Ev Tasarım`;
+    document.title = `${(await import('./plan.js')).PLAN.name} · Homeplot`;
+    if (q.has('ciz')) { // new "Duvarları kendin çiz" project: straight into Yapı → Duvar çiz (outer walls)
+      history.replaceState(null, '', '?p=' + encodeURIComponent(pid));
+      document.querySelector('#tools [data-tool=struct]')?.click();
+      (await import('./structure.js')).drawOutline();
+      for (const t of ['pointerdown', 'pointerup', 'click']) removeEventListener(t, keep, true);
+      const cv = document.querySelector('#view canvas');
+      for (const [clientX, clientY] of early) for (const t of ['pointermove', 'pointerdown', 'pointerup'])
+        cv?.dispatchEvent(new PointerEvent(t, { clientX, clientY, bubbles: true, button: 0, buttons: t === 'pointerdown' ? 1 : 0, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
+    }
   } catch (err) {
+    for (const t of ['pointerdown', 'pointerup', 'click']) removeEventListener(t, keep, true);
     console.error(err);
     try { const x = readList(ls); if (x.last === pid) { delete x.last; ls.setItem('ev-projects', JSON.stringify(x)); } } catch {}
     showStart(`"${pid}" projesi açılamadı (plan bulunamadı ya da okunamadı).`);
@@ -31,8 +67,11 @@ async function serverList() {
   if (!r?.ok) throw new Error('Proje listesi alınamadı: sunucu (python3 serve.py) çalışıyor mu?');
   return r.json();
 }
-async function putPlan(id, plan) {
-  const r = await fetch(`projects/${id}/plan.json`, { method: 'PUT', body: JSON.stringify(plan) }).catch(() => null);
+// create: If-None-Match * = the server refuses (412) instead of replacing a project that appeared meanwhile
+async function putPlan(id, plan, { create = false } = {}) {
+  const r = await fetch(`projects/${id}/plan.json`, { method: 'PUT', body: JSON.stringify(plan), headers: create ? { 'If-None-Match': '*' } : {} }).catch(() => null);
+  if (r?.status === 412) throw new Error(`"${id}" adında bir proje zaten var (başka bir sekmede yeni oluşturulmuş olabilir): yeniden dene.`);
+  if (r?.status === 401) throw new Error('Plan kaydedilemedi: bu sekme Homeplot\'a bağlı değil.');
   if (!r?.ok) throw new Error('Plan kaydedilemedi' + (r ? ` (HTTP ${r.status})` : ': sunucuya ulaşılamadı'));
 }
 
@@ -57,9 +96,20 @@ function thumb(plan) {
 }
 
 async function showStart(msg = '') {
+  if (!photo) {
+    initAI({ page: 'start' });
+    modals('#setModal', '#newModal'); // focus trap + focus back to the opener (Esc, ✕)
+    photo = initNewPhoto($('#newBox'));
+    dxf = initNewDxf($('#newBox'), { list: serverList, put: putPlan, go });
+    $('#startSet').onclick = () => openSettings();
+    // "Duvarları kendin çiz" needs no size (after ai-ui.js's own kind handler, which shows the size fields)
+    $('#newBox').addEventListener('change', (e) => { if (e.target.name === 'kind') syncDrawKind(); });
+    addEventListener('ai-job', (e) => { if (e.detail.kind === 'plan-from-image' && e.detail.state === 'done') showStart(); });
+    onRetry((inp) => { openNew(); photo.restore(inp); }); // a failed plan job: the same images, hint and scale
+  }
   document.body.classList.add('start');
   $('#start').hidden = false;
-  document.title = 'Projeler · Ev Tasarım';
+  document.title = 'Projeler · Homeplot';
   $('#startMsg').textContent = msg;
   $('#newProj').onclick = openNew;
   let list = [];
@@ -74,24 +124,26 @@ async function showStart(msg = '') {
       <div class="row"><button class="on" data-a="open">Aç</button><button data-a="rename">Yeniden adlandır</button><button data-a="copy">Kopyala</button><button class="danger" data-a="del">Sil</button></div>`;
     card.querySelector('b').textContent = p.name;
     const del = card.querySelector('[data-a=del]');
-    if (p.id === HOME) { del.disabled = true; del.title = 'Ana proje (senin evin) silinemez'; }
+    if (p.id === HOME) { del.setAttribute('aria-disabled', 'true'); del.title = 'Örnek proje silinemez'; } // not `disabled`: its tooltip must show
     planOf(p.id).then((plan) => { const s = thumb(plan); s.onclick = () => go(p.id); card.prepend(s); }, () => {});
     card.querySelector('[data-a=open]').onclick = () => go(p.id);
     card.querySelector('[data-a=rename]').onclick = () => act(async () => {
-      const name = prompt('Projenin yeni adı', p.name)?.trim();
+      const name = cleanName(prompt('Projenin yeni adı', p.name));
       if (!name || name === p.name) return;
-      await putPlan(p.id, { ...(await planOf(p.id)), name: name.slice(0, 80) });
+      await putPlan(p.id, { ...(await planOf(p.id)), name });
     });
     card.querySelector('[data-a=copy]').onclick = () => act(async () => {
-      const name = `${p.name} (kopya)`.slice(0, 80), id = slug(name, list.map((x) => x.id));
-      await putPlan(id, { ...(await planOf(p.id)), name });
+      const name = cleanName(prompt('Kopyanın adı (proje kimliği bu addan oluşur)', cleanName(`${p.name} (kopya)`)));
+      if (!name) return; // cancelled
+      const id = slug(name, list.map((x) => x.id));
+      await putPlan(id, { ...(await planOf(p.id)), name }, { create: true });
       try { copyData(ls, p.id, id); } catch { return `Plan kopyalandı ama tasarım kopyalanamadı (tarayıcı depolaması dolu).`; }
       try { await copyPhotos(keys(p.id).photos, keys(id).photos); } catch (e) { console.error(e); return 'Tasarım kopyalandı ama not fotoğrafları kopyalanamadı.'; }
       const r = await fetch(`projects/${id}/copy-from/${p.id}`, { method: 'POST' }).catch(() => null); // renders are copied on the server
       if (!r?.ok) return 'Proje kopyalandı ama renderlar kopyalanamadı' + (r ? ` (HTTP ${r.status}).` : '.');
     });
-    del.onclick = () => act(async () => {
-      if (p.id === HOME || !confirm(`"${p.name}" projesi silinsin mi? Planı, renderları ve bu tarayıcıdaki tasarımı, varyantları, notları silinir. Bu geri alınamaz.`)) return;
+    del.onclick = () => p.id !== HOME && act(async () => {
+      if (!confirm(`"${p.name}" projesi silinsin mi? Planı, renderları ve bu tarayıcıdaki tasarımı, varyantları, notları silinir. Bu geri alınamaz.`)) return;
       const r = await fetch(`projects/${p.id}`, { method: 'DELETE' }).catch(() => null);
       if (!r?.ok) throw new Error('Proje klasörü silinemedi' + (r ? ` (HTTP ${r.status})` : ''));
       try { removeData(ls, p.id); } catch {}
@@ -131,18 +183,28 @@ async function act(fn) {
 
 function openNew() {
   const m = $('#newModal'), f = $('#newBox');
-  m.hidden = false; f.reset(); f.elements.name.focus();
+  m.hidden = false; f.reset(); photo.reset(); dxf.reset(); syncDrawKind(); f.elements.name.focus();
   m.querySelectorAll('.x').forEach((b) => { b.onclick = () => { m.hidden = true; }; });
   m.onkeydown = (e) => { if (e.key === 'Escape') m.hidden = true; };
   f.onsubmit = async (e) => {
     e.preventDefault();
-    const name = f.elements.name.value.trim().slice(0, 80);
+    const name = cleanName(f.elements.name.value);
     if (!name) return;
+    if (f.elements.kind.value === 'photo') { // AI job: the project appears when it is done (Yapay zekâ işleri)
+      try { await photo.submit(); m.hidden = true; } catch (err) { if (err) $('#planErr').textContent = err.message; }
+      return;
+    }
+    if (f.elements.kind.value === 'dxf') return dxf.submit(name); // shows its own errors in the dialog
     try {
       const id = slug(name, (await serverList()).map((x) => x.id));
-      // kind 'rect' only for now; 'draw' and 'photo' are the planned starts (PROJE.md)
-      await putPlan(id, blankPlan(name, +f.elements.w.value / 100, +f.elements.d.value / 100));
+      if (f.elements.kind.value === 'draw') { await putPlan(id, drawPlan(name), { create: true }); location.href = `?p=${encodeURIComponent(id)}&ciz`; return; }
+      await putPlan(id, blankPlan(name, +f.elements.w.value / 100, +f.elements.d.value / 100), { create: true }); // kind 'rect'
       go(id);
     } catch (err) { m.hidden = true; showStart(err.message); }
   };
+}
+function syncDrawKind() {
+  const f = $('#newBox'), k = f.elements.kind.value;
+  if (k === 'photo') return; // ai-ui.js handles it
+  for (const n of ['w', 'd']) { f.elements[n].disabled = k === 'draw'; f.elements[n].closest('label').hidden = k === 'draw'; }
 }

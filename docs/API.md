@@ -1,8 +1,34 @@
 # Homeplot local HTTP API
 
 `serve.py` listens on `http://127.0.0.1:8780` (port = first argument). All paths are relative to that. Project ids
-match `^[a-z0-9-]{2,40}$`; project `ev` is the default project and is never deleted or overwritten by a copy.
-JSON bodies are UTF-8. Errors are plain HTTP status codes with a short reason.
+match `^[a-z0-9-]{2,40}$` and are not a Windows device name (`con`, `prn`, `aux`, `nul`, `com1-9`, `lpt1-9`: 400); project `ev` is the default project and is never deleted or overwritten by a copy.
+JSON bodies are UTF-8 (a BOM is accepted). Errors are HTTP status codes with a short reason (`/api/*`: JSON `{ error }`).
+
+## Access token
+
+Every `/api/*` request, every PUT/POST/DELETE and every GET/HEAD under `notlar/` needs the install's access token,
+else **401**. Reading the app, plans, renders, `/__projects` and `/__version` stays open (read-only viewing).
+
+- The token is in `~/.homeplot/token` (made on first start, folder 0700, file 0600; env `HOMEPLOT_HOME` = another folder,
+  else the folder of `HOMEPLOT_CONFIG`). Env `HOMEPLOT_TOKEN` sets it explicitly (tests).
+- **Scripts and agents:** send it as the header `X-Homeplot-Token: $(cat ~/.homeplot/token)`.
+- **Browsers:** the launcher opens `http://localhost:8780/?t=<token>` (also printed in the terminal). `GET` of any page with
+  `?t=<token>` answers 303 to the same URL without `t` and sets the cookie `hp_token_<port>` (HttpOnly, SameSite=Strict,
+  Path=/, 400 days); same-origin requests then carry it. A wrong `t` redirects without a cookie. A tab without the cookie
+  shows a banner ("Bu sekme Homeplot'a bağlı değil…").
+- `GET /__auth`: 204 with a valid token (header or cookie), else 401. `GET /__homeplot`: `{ "app": "homeplot" }` (open; a
+  second start checks it before opening the browser on a busy port).
+
+## Static files
+
+Only an allow-list is served: files in the repo root with `.html .js .mjs .css .md .json .svg .png .ico .txt`,
+everything under `assets/`, `models/`, `docs/`, the scripts in `tools/` (the page imports `tools/check-plan.mjs`), `projects/<id>/plan.json`, `projects/<id>/renders/<render>` (+ its `.json`)
+and `notlar/` (token). Any path segment starting with `.` (`.git`, `.claude`, temp files), `jobs/`, `tests/`, `ai/`,
+`node_modules/`, `__pycache__/`, `serve.py` and folder listings are 404. Every response carries `X-Frame-Options: DENY`,
+`X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and a `Content-Security-Policy` (`script-src 'self'
+https://cdn.jsdelivr.net` + the sha256 of each inline `<script>` of the page, computed when the page is served;
+`object-src 'none'`, `base-uri 'none'`, `frame-ancestors 'none'`). So: no inline event handlers (`onclick="…"`) and no
+`javascript:` URLs in pages; an inline script is fine (its hash follows edits).
 
 ## Projects and plans
 
@@ -10,7 +36,7 @@ JSON bodies are UTF-8. Errors are plain HTTP status codes with a short reason.
 |---|---|---|
 | GET | `/__projects` | `[{ id, name }]`, every `projects/<id>/plan.json` |
 | GET | `/projects/<id>/plan.json` | the plan (static file) |
-| PUT | `/projects/<id>/plan.json` | create or replace a plan. Body = plan JSON (≤ 2 MB) with `name`, `wallH` (1-10), `faceWalls`, `openings`, `rooms`, `defaultItems`; written atomically, one row per line. 400 bad JSON/plan, 413 size |
+| PUT | `/projects/<id>/plan.json` | create or replace a plan. Body = plan JSON (≤ 2 MB) with `name`, `wallH` (1-10), `faceWalls`, `openings`, `rooms`, `defaultItems`; the plan name and every room name (`rooms[i][0]`) 1-80 characters without `<`, `>` or control characters; written atomically (unique temp file, one writer per project), one row per line. Header `If-None-Match: *` = create only: 412 when the plan exists. 400 bad JSON/plan or Content-Length, 413 size |
 | DELETE | `/projects/<id>` | removes the project folder and its `notlar/<id>/` (403 for `ev`, 404 unknown) |
 | POST | `/projects/<new>/copy-from/<src>` | copies src's renders into new (both plans must exist; 403 target `ev`, 409 target has renders, 507 disk) |
 
@@ -36,13 +62,99 @@ Plan format: see `CLAUDE.md` → Projects. Coordinates in metres, +y up on the p
 `GET /__version?p=<id>` returns a number that changes when code, models or that project's plan change. The page polls
 it. Without `?p`, every project's plan counts.
 
+## Request checks (every endpoint)
+
+- `Host` must be `localhost:<port>` or `127.0.0.1:<port>`, else 403 (DNS rebinding).
+- A PUT/POST/DELETE that carries an `Origin` header must come from `http://localhost:<port>` or
+  `http://127.0.0.1:<port>`, else 403 (another web page cannot write plans or start paid jobs). No `Origin` (curl,
+  scripts) is fine.
+- Then the access token (above): 401 without it.
+
 ## AI jobs
 
-Planned; design in `ARCHITECTURE.md` → AI runners.
+Design: `ARCHITECTURE.md` → AI runners. Code: `ai/` (`config.py` keys and settings, `providers.py` model APIs,
+`claude_code.py` the `claude` CLI, `jobs.py` queue and validators, prompts in `ai/prompts/<kind>.md`).
+
+| Method | Path | Does |
+|---|---|---|
+| GET | `/api/ai` | `{ runners: { "claude-code": { available, version }, api: { configured } }, config: { runner, provider, baseUrl, model, keySet } }`. The key is never returned |
+| PUT | `/api/ai/config` | body `{ runner?, provider?, baseUrl?, model?, apiKey? }` (absent = unchanged, `""`/`null` = back to the default, `apiKey: ""`/`null` removes the key) → 200 with the GET body. **A change of the effective provider or base URL removes the stored key** unless the same body brings a new `apiKey`; the answer then has `keyCleared: true` (the UI says "Adres değişti, anahtarı yeniden gir"). 400 for an unknown field, `runner` not `api`/`claude-code`/null, `provider` not `anthropic`/`openai`, `baseUrl` not https (`http://` only for a loopback host), `model` > 200 chars. 500 when the config file exists but cannot be parsed (it is never overwritten then) |
+| POST | `/api/jobs` | body `{ kind, project?, runner?, input }` → 202 `{ id }`. 400 bad input, 409 the runner is not available / not configured |
+| GET | `/api/jobs` | every job (last 50), newest first |
+| GET | `/api/jobs/<id>` | `{ id, kind, project, runner, state, created, started?, finished?, title?, log: [str], result?, error?, undone? }` (`title`: the new project's name, the request's first line or the project's name); `state` = `queued` \| `running` \| `done` \| `failed` \| `cancelled`; times in epoch ms. 404 unknown |
+| POST | `/api/jobs/<id>/undo` | fix-notes only: puts `jobs/<id>/plan-before.json` back as the project's `plan.json`, only while that plan is still exactly what the job wrote (`result.afterHash`). 204; 404 not a done fix-notes job that changed the plan; 409 already undone (`undone`: epoch ms) or the plan changed since |
+| POST | `/api/jobs/<id>/cancel` | 204 (also for a finished job: no-op). Kills a running `claude`; an API call in flight is abandoned and its result discarded. 404 unknown |
+
+- **Config:** `~/.homeplot/config.json` (env `HOMEPLOT_CONFIG` = another path), written atomically, mode 600 where the OS
+  has it (folder 0700). Without a key in the file: `HOMEPLOT_API_KEY`, then `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` (by provider),
+  and only while `baseUrl` is the provider's default (a custom address needs its key in the config).
+  `baseUrl: ""` = the provider default (`https://api.anthropic.com`, `https://api.openai.com/v1`); `model` reports the
+  effective model (defaults `claude-sonnet-5-5`, `gpt-4o`). `api.configured` = a key is set, or the provider is
+  `openai` with a `localhost`/`127.0.0.1` base URL (Ollama, LM Studio need no key).
+- **Runner choice:** the body's `runner`, else the config's, else `api` when configured, else `claude-code`.
+  `claude-code` = `shutil.which('claude')` answers `claude --version` (env `HOMEPLOT_CLAUDE` = another executable).
+- **Queue:** one job at a time in a background thread. Each job is written to `jobs/<id>/` (gitignored, mode 0700
+  where the OS has modes; env `HOMEPLOT_JOBS_DIR` = another folder): `job.json`, `input.json`, its images, the model
+  answers (`answer-<n>.txt`) or what Claude wrote (`answer.json`, `model.mjs`, `plan-after.json`). Older than the last 50
+  are removed. While a job installs its output, `job.json` carries `pending: { project | model }`; a cancel that comes
+  after the install, or a restart that finds the job still queued/running, removes that project / model again (the job
+  is `failed` after a restart). Ids: `<yyyymmdd>-<hhmmss>-<6 random>` (`^[a-z0-9-]{6,40}$`, random from `secrets`).
+- **api runner:** redirects are never followed (the job fails with "provider redirected to …; refusing to send the
+  key"), so the key only reaches the configured host. One model call (`anthropic`: `POST <base>/v1/messages`, `x-api-key`, `anthropic-version: 2023-06-01`,
+  images as base64 blocks; `openai`: `POST <base>/chat/completions`, `Authorization: Bearer`, images as `image_url` data
+  URLs), `max_tokens` 16000, timeout 300 s (env `HOMEPLOT_AI_TIMEOUT`). The answer's first ```` ```json ```` (plan) or
+  ```` ```js ```` (model) block is validated; on errors the model gets them back once, then the job fails.
+- **claude-code runner:** `claude -p --output-format json --restricted --tools Read,Write,Edit,Glob,Grep --allowedTools
+  <same> --disallowedTools Bash,WebFetch,WebSearch --permission-mode dontAsk --strict-mcp-config --mcp-config
+  '{"mcpServers":{}}'` (+ `--safe-mode`, `--permission-prompts none`, `--no-session-persistence` when `claude --help`
+  lists them; a `claude` without the others fails the job: "update it"), prompt on stdin, cwd = a fresh temp folder
+  outside the repository with copies of the inputs only: plan-from-image the images (output `plan.json`);
+  model-from-request the photos, `catalog.js` and `models-README.md` (output `<id>.mjs`); fix-notes `plan.json`,
+  `notlar.md` and the note photos `n<id>-*.jpg` (output the edited `plan.json`). No shell: the server reads the output
+  back (a plain file, no link, ≤ 4 MB) and validates it with its own validators; the folder is deleted afterwards.
+- **Subprocess environment:** `node` (validators, model builds) gets only `PATH`, `TEMP`/`TMP`/`TMPDIR`, `LANG`/`LC_*`
+  (+ `SYSTEMROOT`, `COMSPEC`, `PATHEXT`, `WINDIR` on Windows). `claude` also gets `HOME`/`USERPROFILE`/`APPDATA`/
+  `LOCALAPPDATA`, `XDG_*`, `CLAUDE_CONFIG_DIR`, proxy variables, `NODE_EXTRA_CA_CERTS` and `CLAUDE_CODE_OAUTH_TOKEN`
+  (its subscription login). No other `*_API_KEY` / `*_TOKEN`: in particular `ANTHROPIC_API_KEY` is never passed to
+  `claude`, which would otherwise bill that API key instead of the user's Claude subscription.
+
+### Job kinds
+
+| Kind | `input` | `result` | Checks before anything is written |
+|---|---|---|---|
+| `plan-from-image` | `{ name: 1-80 chars (UTF-16 units, as check-plan counts), images: [1-4 data URLs, JPEG/PNG/WebP, ≤ 7 MB each (4 as base64 fit the 40 MB body limit)], hint?: ≤ 2000 chars, scale?: [measurements, see below] }` | `{ project }` | `valid_plan` + `node tools/check-plan.mjs` (skipped with a log line without Node). Creates a NEW project: id from the name (as `slug()`), `-2`, `-3`… when taken, never `ev`, never an existing folder; `name` = the given name |
+| `model-from-request` | `{ request?: id in notlar/[<project>/]istekler.md, text?: ≤ 4000 chars, photos?: [≤ 4 data URLs], w?, d?, h?: metres 0.01-6 }` (request or text needed; size from the request line when not given; a request id not in the notes mirror is fine when `text` is given: the mirror only exists for projects opened in a localhost tab) | `{ model }` | A first filter (imports only `three`, `three/addons/…`, `../../catalog.js`; no `process`/`require`/`eval`/`fetch`/dynamic import…: easy to get around, not a security check). Then the build in Node's permission sandbox (`node --permission models/export.mjs --sandbox <src> <out>` with `--allow-fs-read` = three.js, `catalog.js`, `usermodels.js`, `package.json`, `models/export.mjs`, `models/meta.mjs`, the source; `--allow-fs-write` = the output folder only; no child process, worker, addon or WASI permission; empty environment; inside it, before the source runs, network/os/process/loader builtins, `process.kill` and the like and `fetch`/`WebSocket` are blocked (ARCHITECTURE.md → Keys and safety); stopped after 180 s or past 64 MB of output; a node without the permission model or `module.registerHooks` (Node < 22.15) fails the job). The server checks `meta` (whitelist of `models/meta.mjs`: `name` 1-60 chars without `<>`/control chars, `cat` Salon/Hol/Yatak odası/Mutfak/Banyo, `w/d/h` 0.01-6, `color` `#rrggbb`, `wall` bool, `req` int/null, `light` true/false/`{ kind: hang\|stand, y? }`, `link`/`price`/`brand`), the GLB header (≤ 30 MB), the size (within 2 cm of the asked size) and `meta.req` = the request id, and only then writes `models/src/<id>.mjs`, `models/<id>.glb` and the `models.json` entry (atomic). New id: not in `models/models.json`, `CATALOG`, `models/src/` or `models/*.glb` (compared lowercased), never a Windows device name |
+| `fix-notes` | `{ hint?: ≤ 2000 chars, notes?: ≤ 50 000 chars, photos?: [≤ 12 { name: "n<id>-….jpg", data: JPEG data URL }] }`, `project` required (`notes`/`photos`: the browser's open notes, used when `notlar/[<project>/]notlar.md` is missing or empty) | `{ summary, plan?: true, backup?: "jobs/<id>/plan-before.json", afterHash? }` | Claude Code only (400 for `runner: "api"`). Claude edits a copy of the project's `plan.json` beside copies of `notlar.md` and its photos (no shell, no code changes: those need an interactive `claude` in the Homeplot folder). The edited plan is applied (atomically) only if it adds no error that the old plan did not have (`valid_plan` + `tools/check-plan.mjs`) and the project's `plan.json` is unchanged since the job started (else the job fails and the edit is kept as `jobs/<id>/plan-after.json`); the old plan stays in `jobs/<id>/plan-before.json` (`POST /api/jobs/<id>/undo` puts it back). A cancel after the apply puts the old plan back |
+
+**`plan-from-image` `scale`** (optional; the start screen's Ölç step and the DXF import send it): `[{ image, a: [x, y], b: [x, y], m }]`,
+1-10 entries. `image` = index into `images`; `a`, `b` = pixel coordinates in that image **as uploaded** (x right, y down from
+the top-left corner; a client that downscales before upload converts to the downscaled pixels); `m` = the real length of
+a-b in metres. 400 when: not 1-10 entries, an unknown key, `image` not an integer index, the image size cannot be read
+from its header (JPEG SOF, PNG IHDR, WebP VP8/VP8L/VP8X), a point outside `0..width` × `0..height`, |ab| < 10 px,
+`m` outside 0.05-100, or two measurements on the SAME image whose metres per pixel differ by more than 3 % (max / min - 1;
+the message names the image and both values: "scale: the measurements on images[0] disagree by 7.1 % (…); remove the
+wrong one"). Images are independent: each has its own scale. The job puts per image m/px and the segments into the prompt
+(`{{SCALE}}`: use them over every other scale cue) and logs `scale: image 1 0.003125 m/px from 2 measurements`. After the
+model answers, a best-effort check writes `scale check: …` lines (prefixed `warning:` when off) into the job log: the
+plan's wall bounding box against the image extent × m/px (warns above 115 % or under 25 %), and each segment against the
+nearest plan length in the same direction (wall, wall thickness, opening width, room edge; warns beyond 5 %). Never a
+failure. The prompt sent is kept as `jobs/<id>/prompt.txt`.
+
+Prompt placeholders (`{{NAME}}`, `{{HINT}}`, `{{SCALE}}`, `{{SAMPLE_PLAN}}`, `{{FLOORS}}`, `{{OUTPUT_PATH}}`, `{{REQUEST}}`, `{{SIZE}}`,
+`{{MODEL_ID}}`, `{{PROJECT}}`) are filled by `ai/jobs.py`; a leading `<!-- … -->` comment in a prompt file is dropped.
+`OUTPUT_PATH` is empty for the api runner (answer = one fenced block) and the file to write (in the work folder) for Claude Code.
+`{{SAMPLE_PLAN}}` is the fixed `ai/prompts/sample-plan.json`, never a project of the user.
+
+Tests spawn the server with `tests/server.mjs` `startServer()` (temp `HOMEPLOT_HOME`, `HOMEPLOT_TOKEN`; its `fetch` / `authed()`
+add the token header). Tests (`tests/ai.test.mjs`): `HOMEPLOT_AI_FAKE=<dir>` replaces the network with `<dir>/<kind>.txt` (a hint/text
+starting `fake:<name>` picks `<name>.txt`; a first line `#delay <ms>` waits).
 
 ## Example
 
 ```sh
+T="X-Homeplot-Token: $(cat ~/.homeplot/token)"
 curl -s http://127.0.0.1:8780/__projects
-curl -s -X PUT --data-binary @my-plan.json http://127.0.0.1:8780/projects/my-flat/plan.json
+curl -s -H "$T" -X PUT --data-binary @my-plan.json http://127.0.0.1:8780/projects/my-flat/plan.json
+curl -s -H "$T" -X PUT --data '{"provider":"anthropic","apiKey":"sk-ant-..."}' http://127.0.0.1:8780/api/ai/config
+curl -s -H "$T" -X POST --data "{\"kind\":\"plan-from-image\",\"input\":{\"name\":\"My flat\",\"images\":[\"data:image/jpeg;base64,$(base64 -w0 plan.jpg)\"]}}" http://127.0.0.1:8780/api/jobs
 ```

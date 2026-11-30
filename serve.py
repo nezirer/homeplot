@@ -6,7 +6,24 @@
 # pose header, stored with a .json beside it), DELETE the same path. Run: python3 serve.py [port] [--open]
 # (Windows: py serve.py). Homeplot.command / Homeplot.bat start it with --open: the browser opens on the app, and a second
 # start while one is running only opens the browser.
-import errno, http.server, json, os, re, shutil, sys, webbrowser
+# AI: GET /api/ai, PUT /api/ai/config, POST/GET /api/jobs, GET /api/jobs/<id>, POST /api/jobs/<id>/cancel (package ai/).
+# Every request must carry Host localhost:<port> or 127.0.0.1:<port> (DNS rebinding), and a PUT/POST/DELETE with an
+# Origin header must come from that same origin (no other web page can write plans or start paid jobs).
+# Access token: ~/.homeplot/token (env HOMEPLOT_HOME / next to HOMEPLOT_CONFIG; env HOMEPLOT_TOKEN sets it). Every
+# /api/* request, every PUT/POST/DELETE and every GET of notlar/ needs it: header X-Homeplot-Token (scripts, agents)
+# or the cookie hp_token_<port> that GET /?t=<token> (the launcher's link) sets. Without it: 401, read-only viewing.
+# Only an allow-list of paths is served (app code, assets, models, docs, plans and renders): never .git, jobs/, .claude/.
+# Responses carry a Content-Security-Policy (inline scripts allowed by their sha256) and X-Frame-Options: DENY.
+import sys
+
+if sys.version_info < (3, 9):
+    sys.exit('Homeplot needs Python 3.9 or newer (this is %d.%d): https://www.python.org/downloads/' % sys.version_info[:2])
+
+import base64, errno, hashlib, hmac, http.server, json, os, re, secrets, shutil, socket, tempfile, threading, time
+import urllib.parse, urllib.request, webbrowser
+
+from ai import config as ai_config, jobs as ai_jobs
+from ai.files import lock_for, write_atomic  # shared with ai/jobs.py: one lock per project for every plan write
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 NOTES = os.path.join(ROOT, 'notlar')
@@ -25,11 +42,125 @@ RENDER_DIR = re.compile(r'^/projects/([a-z0-9-]{2,40})/renders/?$')
 RENDER_FILE = re.compile(r'^/projects/([a-z0-9-]{2,40})/renders/((\d{10,14})-([a-z0-9]{1,24})-(\d{2,5})x(\d{2,5})\.(?:jpg|png))$')  # <ms>-<variant>-<w>x<h>
 SIGS = {'jpg': b'\xff\xd8\xff', 'png': b'\x89PNG'}
 HOME = 'ev'  # the user's own home: never deleted
+JOB_PATH = re.compile(r'^/api/jobs/([a-z0-9-]{6,40})$')
+JOB_CANCEL = re.compile(r'^/api/jobs/([a-z0-9-]{6,40})/cancel$')
+JOB_UNDO = re.compile(r'^/api/jobs/([a-z0-9-]{6,40})/undo$')
+JOBS_MAX = 40 * 1024 * 1024  # a job body carries up to 4 images of 8 MB as base64
+CONFIG_MAX = 64 * 1024
+JOBS = None  # ai.jobs.Manager, made in main() (one worker thread per server)
+TOKEN = ''  # the access token, set in main()
+TOKEN_RE = re.compile(r'^[A-Za-z0-9_-]{16,200}$')
+COOKIE_AGE = 400 * 24 * 3600  # browsers cap cookies at 400 days; the token itself never expires
+# Served paths: files in the repo root with these extensions, everything under these folders, projects/<id>/plan.json and
+# renders, notlar/ (token only). Any path segment starting with '.' (.git, .claude, temp files) is never served.
+ROOT_EXT = ('.html', '.js', '.mjs', '.css', '.md', '.json', '.svg', '.png', '.ico', '.txt')
+OPEN_DIRS = ('assets', 'models', 'docs')
+PRIVATE = ('/api/', '/notlar/', '/jobs/')  # GET needs the token too
+# script-src: the app's modules, three.js etc. from jsDelivr, and each page's inline scripts by hash (see csp()).
+CSP = ("default-src 'self'; script-src 'self' https://cdn.jsdelivr.net{hashes}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+       "font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; "
+       "connect-src 'self' data: blob: https://cdn.jsdelivr.net; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; "
+       "form-action 'self'; frame-ancestors 'none'")
+INLINE_SCRIPT = re.compile(rb'<script\b(?![^>]*\bsrc\s*=)[^>]*>(.*?)</script>', re.S | re.I)
+_csp_cache = {}
+
+
+def csp(html_path=None):
+    """The CSP header; for an HTML file with the sha256 of each inline <script> (importmap, live reload)."""
+    if not html_path:
+        return CSP.format(hashes='')
+    try:
+        st = os.stat(html_path)
+    except OSError:
+        return CSP.format(hashes='')
+    hit = _csp_cache.get(html_path)
+    if hit and hit[0] == st.st_mtime_ns:
+        return hit[1]
+    with open(html_path, 'rb') as f:
+        src = f.read()
+    hashes = ''.join(f" 'sha256-{base64.b64encode(hashlib.sha256(m).digest()).decode()}'" for m in INLINE_SCRIPT.findall(src))
+    v = CSP.format(hashes=hashes)
+    _csp_cache[html_path] = (st.st_mtime_ns, v)
+    return v
+
+
+def token_path():
+    return os.path.join(ai_config.home(), 'token')
+
+
+def load_token():
+    """env HOMEPLOT_TOKEN, else the token file, made (user-only) on first start."""
+    t = os.environ.get('HOMEPLOT_TOKEN')
+    if t:
+        if not TOKEN_RE.match(t):
+            sys.exit('HOMEPLOT_TOKEN must be 16-200 characters of A-Z a-z 0-9 _ -')
+        return t
+    p = token_path()
+    for _ in range(20):
+        try:
+            with open(p, encoding='utf-8-sig') as f:
+                t = f.read().strip()
+            if TOKEN_RE.match(t):
+                return t
+            if t:
+                sys.exit(f'{p} does not hold a valid token: delete it and start Homeplot again')
+        except FileNotFoundError:
+            ai_config.make_home(os.path.dirname(p))
+            try:  # O_EXCL: two servers starting at once agree on one token
+                fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            except FileExistsError:
+                continue
+            t = secrets.token_urlsafe(32)
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                f.write(t + '\n')
+            try:
+                os.chmod(p, 0o600)
+            except OSError:
+                pass
+            return t
+        time.sleep(0.05)  # the other server is still writing it
+    sys.exit(f'{p}: cannot read the access token')
+
+
+def static_ok(path):
+    """Whether a GET/HEAD path (no query) is in the allow-list of static files."""
+    rel = urllib.parse.unquote(path)
+    if '\\' in rel or '\0' in rel or ':' in rel:
+        return False
+    parts = [x for x in rel.split('/') if x]
+    if any(x.startswith('.') for x in parts):
+        return False
+    if not parts:
+        return True  # / = index.html
+    if len(parts) == 1:
+        return parts[0] in OPEN_DIRS or os.path.splitext(parts[0])[1].lower() in ROOT_EXT
+    if parts[0] in OPEN_DIRS:
+        return True
+    if parts[0] == 'tools' and len(parts) == 2 and parts[1].endswith(('.mjs', '.js')):
+        return True  # tools/check-plan.mjs: the DXF import checks a plan in the browser before creating it
+    if parts[0] == 'notlar':
+        return 'private'  # the token is needed (parse_request asks for it; send_head checks again)
+    if parts[0] == 'projects' and PID.match(parts[1]):
+        if len(parts) == 3 and parts[2] == 'plan.json':
+            return True
+        if len(parts) == 4 and parts[2] == 'renders':
+            n = parts[3]
+            return bool(RENDER_FILE.match(f'/projects/{parts[1]}/renders/{n}') or
+                        (n.endswith('.json') and RENDER_FILE.match(f'/projects/{parts[1]}/renders/{n[:-5]}.jpg')))
+    return False
+
+
+BAD_NAME = re.compile(r'[<>\x00-\x1f\x7f-\x9f]')  # names end up in the page: no markup, no control characters
+
+
+def good_name(n):
+    return isinstance(n, str) and 0 < len(n) <= 80 and not BAD_NAME.search(n)
 
 
 def valid_plan(p):
     return isinstance(p, dict) and all(isinstance(p.get(k), t) and not isinstance(p.get(k), bool) for k, t in PLAN_KEYS.items()) \
-        and 0 < len(p['name']) <= 80 and 1 <= p['wallH'] <= 10
+        and good_name(p['name']) and 1 <= p['wallH'] <= 10 \
+        and all(isinstance(r, list) and r and good_name(r[0]) for r in p['rooms'])
 
 
 def dump_plan(p):
@@ -45,7 +176,7 @@ def project_list():
         if not (PID.match(e.name) and e.is_dir()):
             continue
         try:
-            with open(os.path.join(e.path, 'plan.json'), encoding='utf-8') as f:
+            with open(os.path.join(e.path, 'plan.json'), encoding='utf-8-sig') as f:  # -sig: Notepad's BOM
                 out.append({'id': e.name, 'name': str(json.load(f).get('name') or e.name)})
         except (OSError, ValueError, AttributeError):
             continue
@@ -101,7 +232,7 @@ def render_list(pid):
         if m:
             r = {'file': e.name, 'ts': int(m[3]), 'variant': m[4], 'w': int(m[5]), 'h': int(m[6])}
             try:  # camera sidecar <name>.json, written from the X-Cam header
-                with open(cam_path(pid, e.name), encoding='utf-8') as f:
+                with open(cam_path(pid, e.name), encoding='utf-8-sig') as f:
                     r['cam'] = json.load(f)
             except (OSError, ValueError):
                 pass
@@ -117,11 +248,66 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                       '.glb': 'model/gltf-binary', '.hdr': 'application/octet-stream', '.webp': 'image/webp', '.md': 'text/markdown; charset=utf-8'}
 
     def __init__(self, *a, **k):
+        self.csp = None
         super().__init__(*a, directory=ROOT, **k)
 
     def end_headers(self):
         self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Frame-Options', 'DENY')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Referrer-Policy', 'no-referrer')
+        self.send_header('Content-Security-Policy', self.csp or csp())
         super().end_headers()
+
+    def cookie_name(self):
+        return f'hp_token_{self.server.server_address[1]}'  # cookies ignore the port: one per server
+
+    def authed(self):
+        """The request carries the token (X-Homeplot-Token header or the hp_token_<port> cookie)."""
+        got = [self.headers.get('X-Homeplot-Token') or '']
+        for part in (self.headers.get('Cookie') or '').split(';'):
+            k, _, v = part.strip().partition('=')
+            if k == self.cookie_name():
+                got.append(v.strip().strip('"'))
+        return any(t and hmac.compare_digest(t.encode(), TOKEN.encode()) for t in got)
+
+    def send_head(self):
+        """Static files: only the allow-list; HTML gets its CSP with the hashes of its inline scripts."""
+        path = self.path.split('?', 1)[0].split('#', 1)[0]
+        ok = static_ok(path)
+        if not ok:
+            self.send_error(404, 'File not found')
+            return None
+        if ok == 'private' and not self.authed():
+            self.send_error(401, 'not connected')
+            return None
+        fs = self.translate_path(self.path)
+        real, root = os.path.realpath(fs), os.path.realpath(ROOT)
+        if real != root and not real.startswith(root + os.sep):
+            self.send_error(404, 'File not found')  # a symlink out of the folder
+            return None
+        page = os.path.join(fs, 'index.html') if os.path.isdir(fs) else fs
+        if page.endswith('.html') and os.path.isfile(page):
+            self.csp = csp(page)
+        return super().send_head()
+
+    def list_directory(self, path):
+        self.send_error(404, 'File not found')  # no folder listings
+        return None
+
+    def send_error(self, code, message=None, explain=None):
+        """API errors as JSON { error } so the app can show the reason; everything else keeps the default HTML page."""
+        if not (self.path or '').startswith('/api/') or code < 400:
+            return super().send_error(code, message, explain)
+        self.close_connection = True
+        body = json.dumps({'error': message or self.responses.get(code, ('',))[0]}, ensure_ascii=False).encode()
+        self.send_response(code)  # reason phrase stays ASCII; the message goes in the body
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Connection', 'close')
+        self.end_headers()
+        if self.command != 'HEAD':
+            self.wfile.write(body)
 
     def send_body(self, code, body, ctype='text/plain'):
         self.send_response(code)
@@ -130,7 +316,91 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def parse_request(self):
+        """Runs for every request (any method): Host must be this server; a writing request's Origin too."""
+        self.csp = None  # keep-alive: the last response's page CSP must not stick
+        if not super().parse_request():
+            return False
+        port = self.server.server_address[1]
+        hosts = {f'localhost:{port}', f'127.0.0.1:{port}'} | ({'localhost', '127.0.0.1'} if port == 80 else set())
+        if (self.headers.get('Host') or '').lower() not in hosts:
+            self.send_error(403, 'bad Host')
+            return False
+        origin = self.headers.get('Origin')
+        if self.command in ('PUT', 'POST', 'DELETE', 'PATCH') and origin is not None \
+                and origin.lower() not in (f'http://localhost:{port}', f'http://127.0.0.1:{port}'):
+            self.send_error(403, 'bad Origin')
+            return False
+        path = '/' + '/'.join(x for x in urllib.parse.unquote((self.path or '').split('?', 1)[0]).split('/') if x) + '/'
+        if (self.command not in ('GET', 'HEAD') or path.startswith(PRIVATE)) and not self.authed():
+            self.send_error(401, 'not connected to Homeplot: open it from its launcher or the link printed in the terminal '
+                                 '(scripts: header X-Homeplot-Token, from ~/.homeplot/token)')
+            return False
+        return True
+
+    def body_size(self, limit, empty=413):
+        """Content-Length as an int in 1..limit, or None after an error reply: 400 garbage, `empty` for none, 413 too big."""
+        raw = (self.headers.get('Content-Length') or '0').strip()
+        if not raw.isdigit():
+            self.send_error(400, 'bad Content-Length')
+            return None
+        size = int(raw)
+        if size <= 0 or size > limit:
+            self.send_error(413 if size > limit else empty, 'bad size')
+            return None
+        return size
+
+    def login(self, query):
+        """GET /?t=<token>: set the cookie (when the token is right) and redirect to the same URL without t."""
+        rest = '&'.join(x for x in query.split('&') if x and not x.startswith('t='))
+        ok = any(hmac.compare_digest(x[2:].encode(), TOKEN.encode()) for x in query.split('&') if x.startswith('t='))
+        self.send_response(303)
+        self.send_header('Location', self.path.split('?', 1)[0] + ('?' + rest if rest else ''))
+        if ok:
+            self.send_header('Set-Cookie', f'{self.cookie_name()}={TOKEN}; HttpOnly; SameSite=Strict; Path=/; Max-Age={COOKIE_AGE}')
+        self.send_header('Content-Length', '0')
+        self.end_headers()
+
+    def send_json(self, code, value):
+        return self.send_body(code, json.dumps(value, ensure_ascii=False).encode(), 'application/json')
+
+    def read_json(self, limit):
+        """The JSON body, or None after an error reply."""
+        size = self.body_size(limit, empty=400)
+        if size is None:
+            return None
+        try:
+            return json.loads(self.rfile.read(size).decode('utf-8'))
+        except (ValueError, UnicodeDecodeError):
+            self.send_error(400, 'bad json')
+            return None
+
+    def ai_status(self):
+        runners, c = JOBS.runners()
+        return {'runners': runners, 'config': ai_config.public(c)}
+
     def do_GET(self):
+        path, _, query = self.path.partition('?')
+        if re.search(r'(^|&)t=', query):
+            return self.login(query)
+        if path == '/__auth':  # 204 when this tab/script holds the token, else 401 (parse_request lets it through)
+            if not self.authed():
+                return self.send_error(401, 'not connected')
+            self.send_response(204)
+            self.end_headers()
+            return
+        if path == '/__homeplot':  # marker: a second start checks that the port is really Homeplot's
+            return self.send_json(200, {'app': 'homeplot'})
+        if path == '/api/ai':
+            return self.send_json(200, self.ai_status())
+        if path == '/api/jobs':
+            return self.send_json(200, JOBS.list())
+        m = JOB_PATH.match(path)
+        if m:
+            j = JOBS.get(m[1])
+            return self.send_json(200, j) if j else self.send_error(404, 'no such job')
+        if path.startswith('/api/'):
+            return self.send_error(404, 'unknown API path')
         if self.path == '/__projects':
             return self.send_body(200, json.dumps(project_list(), ensure_ascii=False).encode(), 'application/json')
         m = VERSION.match(self.path)
@@ -147,28 +417,32 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         super().do_GET()
 
     def put_plan(self, pid):
-        size = int(self.headers.get('Content-Length') or 0)
-        if size <= 0 or size > PLAN_MAX:
-            return self.send_error(413, 'bad size')
+        if ai_jobs.sandbox.reserved(pid):  # con, nul, com1…: a Windows device, never a folder
+            return self.send_error(400, 'reserved id')
+        size = self.body_size(PLAN_MAX)
+        if size is None:
+            return
         try:
-            plan = json.loads(self.rfile.read(size).decode('utf-8'))
+            plan = json.loads(self.rfile.read(size).decode('utf-8-sig'))
         except (ValueError, UnicodeDecodeError):
             return self.send_error(400, 'bad json')
         if not valid_plan(plan):
-            return self.send_error(400, 'bad plan')
+            return self.send_error(400, 'bad plan (needs name, wallH 1-10, faceWalls, openings, rooms, defaultItems; '
+                                        'names 1-80 characters without < > or control characters)')
+        create = (self.headers.get('If-None-Match') or '').strip() == '*'  # create-only: never replace another project
         folder = os.path.join(PROJECTS, pid)
-        os.makedirs(folder, exist_ok=True)
-        tmp = os.path.join(folder, '.plan.json.tmp')
-        with open(tmp, 'w', encoding='utf-8') as f:
-            f.write(dump_plan(plan))
-        os.replace(tmp, os.path.join(folder, 'plan.json'))  # atomic: a reader never sees half a plan
+        with lock_for(('project', pid)):
+            if create and os.path.exists(os.path.join(folder, 'plan.json')):
+                return self.send_error(412, 'project exists')
+            os.makedirs(folder, exist_ok=True)
+            write_atomic(os.path.join(folder, 'plan.json'), dump_plan(plan).encode('utf-8'))
         self.send_response(204)
         self.end_headers()
 
     def put_render(self, m):
-        size = int(self.headers.get('Content-Length') or 0)
-        if size <= 0 or size > MAX:
-            return self.send_error(413, 'bad size')
+        size = self.body_size(MAX)
+        if size is None:
+            return
         if not os.path.isfile(os.path.join(PROJECTS, m[1], 'plan.json')):
             return self.send_error(404, 'no such project')
         body = self.rfile.read(size)
@@ -183,20 +457,42 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if not isinstance(cam, dict):
                 return self.send_error(400, 'bad X-Cam')
         folder = os.path.join(PROJECTS, m[1], 'renders')
-        os.makedirs(folder, exist_ok=True)
-        tmp = os.path.join(folder, '.' + m[2] + '.tmp')
-        with open(tmp, 'wb') as f:
-            f.write(body)
-        os.replace(tmp, os.path.join(folder, m[2]))
-        if cam is not None:
-            with open(tmp, 'w', encoding='utf-8') as f:
-                json.dump(cam, f)
-            os.replace(tmp, cam_path(m[1], m[2]))
+        with lock_for(('project', m[1])):
+            os.makedirs(folder, exist_ok=True)
+            write_atomic(os.path.join(folder, m[2]), body)
+            if cam is not None:
+                write_atomic(cam_path(m[1], m[2]), json.dumps(cam).encode('utf-8'))
         self.send_response(204)
         self.end_headers()
 
     def do_POST(self):
-        m = COPY_FROM.match(self.path.split('?')[0])
+        path = self.path.split('?')[0]
+        if path == '/api/jobs':
+            body = self.read_json(JOBS_MAX)
+            if body is None:
+                return
+            try:
+                return self.send_json(202, {'id': JOBS.submit(body)})
+            except ai_jobs.BadInput as e:
+                return self.send_error(400, str(e))
+            except ai_jobs.Unavailable as e:
+                return self.send_error(409, str(e))
+        m = JOB_CANCEL.match(path)
+        if m:
+            if not JOBS.cancel(m[1]):
+                return self.send_error(404, 'no such job')
+            self.send_response(204)
+            self.end_headers()
+            return
+        m = JOB_UNDO.match(path)
+        if m:  # fix-notes: put the plan before the job back (only while the plan is still the job's result)
+            code, why = JOBS.undo(m[1])
+            if code != 204:
+                return self.send_error(code, why)
+            self.send_response(204)
+            self.end_headers()
+            return
+        m = COPY_FROM.match(path)
         if not m:
             return self.send_error(400, 'bad name')
         code = copy_renders(m[2], m[1])
@@ -233,6 +529,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
 
     def do_PUT(self):
+        if self.path.split('?')[0] == '/api/ai/config':
+            body = self.read_json(CONFIG_MAX)
+            if body is None:
+                return
+            try:
+                c, err, cleared = ai_config.update(body)
+            except ai_config.ConfigError as e:
+                return self.send_error(500, str(e))
+            if err:
+                return self.send_error(400, err)
+            return self.send_json(200, {**self.ai_status(), **({'keyCleared': True} if cleared else {})})
         m = RENDER_FILE.match(self.path.split('?')[0])
         if m:
             return self.put_render(m)
@@ -251,36 +558,62 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             folder, name = NOTES, path.removeprefix('/notlar/')
             if not path.startswith('/notlar/') or not NAME.match(name):
                 return self.send_error(400, 'bad name')
-        size = int(self.headers.get('Content-Length') or 0)
-        if size <= 0 or size > MAX:
-            return self.send_error(413, 'bad size')
+        size = self.body_size(MAX)
+        if size is None:
+            return
         if folder != NOTES and os.path.islink(folder):
             return self.send_error(400, 'bad folder')
-        os.makedirs(folder, exist_ok=True)
-        tmp = os.path.join(folder, '.' + name + '.tmp')
-        with open(tmp, 'wb') as f:
-            f.write(self.rfile.read(size))
-        os.replace(tmp, os.path.join(folder, name))  # atomic: a half-written photo never replaces a good one
+        body = self.rfile.read(size)
+        with lock_for(('notes', folder)):
+            os.makedirs(folder, exist_ok=True)
+            write_atomic(os.path.join(folder, name), body)  # atomic: a half-written photo never replaces a good one
         self.send_response(204)
         self.end_headers()
 
 
+class Server(http.server.ThreadingHTTPServer):
+    # Windows: SO_REUSEADDR lets a second server bind a port that is in use; exclusive use makes the second start fail
+    allow_reuse_address = os.name != 'nt'
+
+    def server_bind(self):
+        if os.name == 'nt' and hasattr(socket, 'SO_EXCLUSIVEADDRUSE'):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
+def is_homeplot(port):
+    """Whether the server on this port answers like Homeplot."""
+    try:
+        with urllib.request.urlopen(f'http://127.0.0.1:{port}/__homeplot', timeout=3) as r:
+            return json.loads(r.read().decode('utf-8')).get('app') == 'homeplot'
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def main(argv):
+    global JOBS, TOKEN
     args = [a for a in argv if not a.startswith('--')]
     port = int(args[0]) if args else 8780
+    TOKEN = load_token()
     url = f'http://localhost:{port}/'
+    link = f'{url}?t={TOKEN}'  # sets this browser's access cookie, then drops ?t from the address
     try:
-        srv = http.server.ThreadingHTTPServer(('127.0.0.1', port), Handler)
+        srv = Server(('127.0.0.1', port), Handler)
     except OSError as e:
         if e.errno in (errno.EADDRINUSE, getattr(errno, 'WSAEADDRINUSE', -1)) or getattr(e, 'winerror', None) == 10048:
-            print(f'Port {port} is in use (Homeplot already running?): {url}')
+            if not is_homeplot(port):
+                print(f'Port {port} is used by another program: close it or start Homeplot on another port (python3 serve.py 8781).')
+                return 1
+            print(f'Homeplot is already running on port {port}. Open: {link}')
             if '--open' in argv:
-                webbrowser.open(url)
+                webbrowser.open(link)
             return 0
         raise
+    JOBS = ai_jobs.Manager(ROOT, valid_plan, dump_plan)  # after the bind: a second start must not touch the first one's jobs
     print(f'Homeplot: {url}  (Ctrl+C to stop)')
+    print(f'Open this link once in each browser to connect it (it holds your access token, keep it private):\n  {link}')
     if '--open' in argv:
-        webbrowser.open(url)
+        webbrowser.open(link)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

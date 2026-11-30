@@ -17,16 +17,19 @@ Project page: https://nezirer.github.io/homeplot/
 
 ## Start
 
-1. Install [Python 3](https://www.python.org/downloads/) (Windows: tick *Add python.exe to PATH*).
+1. Install [Python 3.9 or newer](https://www.python.org/downloads/) (Windows: tick *Add python.exe to PATH*).
 2. Download this repository (green *Code* button → *Download ZIP*, then unzip; or `git clone`).
 3. Double-click:
    - **macOS:** `Homeplot.command` (first time: right-click → *Open*, because it is not from the App Store)
    - **Windows:** `Homeplot.bat`
 
-Your browser opens on http://localhost:8780. Close the terminal window to stop. Starting it again while it runs only
-opens the browser.
+Your browser opens Homeplot. Close the terminal window to stop. Starting it again while it runs only opens the browser.
 
 From a terminal: `python3 serve.py --open` (Windows: `py serve.py --open`).
+
+The browser is connected with a private link (`http://localhost:8780/?t=…`, printed in the terminal; the access token is
+in `~/.homeplot/token`). A tab opened without it, e.g. from a bookmark in another browser, can look at your plan but not
+change anything, and says so: open Homeplot from the launcher or the link in the terminal once in that browser.
 
 ## What it does
 
@@ -35,6 +38,9 @@ From a terminal: `python3 serve.py --open` (Windows: `py serve.py --open`).
   through a room splits it.
 - **Three views**: 2D plan (`1`), 3D dollhouse with lowered walls (`2`), first-person walk (`3`).
 - **Several homes**: a start screen with projects (open, rename, copy, delete).
+- **Import a CAD plan (DXF)**: pick a `.dxf` from AutoCAD, LibreCAD, ArchiCAD…; walls (double lines), doors, windows and
+  rooms are extracted from the layers you mark, shown over the drawing, and become a new project. DWG: convert to DXF
+  first (free ODA File Converter or LibreDWG `dwg2dxf`). Poor drawings can go to the AI with their exact scale.
 - **Furniture catalog**: search, filter by room, drag in; resize with handles or exact centimetres; rotate, duplicate,
   lock built-ins. Add any `.glb` model of your own.
 - **Walls and floors**: paint each wall face, pick a floor per room (CC0 textures from Poly Haven).

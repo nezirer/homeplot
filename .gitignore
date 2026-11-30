@@ -9,3 +9,5 @@ projects/*/renders/
 # throwaway test projects of agents (ids start with zz-)
 projects/zz-*/
 __pycache__/
+# AI job records and inputs (floor-plan photos)
+jobs/

@@ -1,0 +1,77 @@
+// Modal windows (⚙ Ayarlar, Yeni proje, Ürün listesi, istek, model…): when one opens, focus moves into it; Tab and
+// Shift+Tab stay inside; when it closes (Esc, ✕, a click outside: however its own code hides it), focus goes back to
+// the control that had it before. Works on the `hidden` attribute, so the windows' own open/close code stays as it is.
+// The Ölçek window (ai-ui.js) and the render modal keep their own handling; a handler that already moved focus calls
+// preventDefault, and trapTab then leaves the key alone (nested windows).
+const FOCUSABLE = 'button:not(:disabled), input:not(:disabled):not([type=hidden]), select:not(:disabled), textarea:not(:disabled), a[href], summary, [tabindex]:not([tabindex="-1"])';
+
+export const focusables = (el) => [...el.querySelectorAll(FOCUSABLE)].filter((n) => n.getClientRects().length && !n.closest('[hidden], [inert]'));
+
+// Keeps a Tab press inside `el`.
+export function trapTab(el, e) {
+  if (e.key !== 'Tab' || e.defaultPrevented) return;
+  const f = focusables(el);
+  if (!f.length) { e.preventDefault(); return; }
+  const i = f.indexOf(document.activeElement);
+  const n = i < 0 ? f[e.shiftKey ? f.length - 1 : 0] : f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length];
+  e.preventDefault(); n.focus();
+}
+
+let lastOutside = null; // the element that had focus before a window opened (focus can move in before we hear of the open)
+const open = new Set();
+addEventListener('focusin', (e) => { if (![...open].some((m) => m.contains(e.target))) lastOutside = e.target; }, true);
+
+// Wires one modal (its outer element, the one that gets `hidden`). Idempotent.
+export function modal(el) {
+  if (!el || el.dataset.modal) return;
+  el.dataset.modal = '1';
+  let back = null;
+  const sync = () => {
+    if (!el.hidden && !open.has(el)) {
+      open.add(el);
+      back = el.contains(document.activeElement) ? lastOutside : document.activeElement;
+      requestAnimationFrame(() => { // after the opener's own focus() call, if it made one
+        if (el.hidden || el.contains(document.activeElement)) return;
+        const box = el.querySelector('[role=dialog]') || el, f = focusables(box);
+        (f.find((n) => n.matches('[autofocus], [role=tab][aria-selected=true]')) || f[0] || box).focus({ preventScroll: true });
+      });
+    } else if (el.hidden && open.has(el)) {
+      open.delete(el);
+      const b = back; back = null;
+      const a = document.activeElement;
+      if (b?.isConnected && !b.closest('[hidden]') && (!a || a === document.body || el.contains(a))) b.focus({ preventScroll: true });
+    }
+  };
+  new MutationObserver(sync).observe(el, { attributes: true, attributeFilter: ['hidden'] });
+  el.addEventListener('keydown', (e) => trapTab(el, e));
+  sync();
+}
+export const modals = (...sel) => sel.forEach((s) => modal(document.querySelector(s)));
+
+// Shortcut labels: ⌘ on Apple devices, Ctrl elsewhere. kbd('Z') = "⌘Z" / "Ctrl+Z". Static markup marks a label with
+// data-kbd="<key>" (its text) or data-kbd-title="… {mod}+D …" (its title); kbdLabels() fills them in.
+export const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+export const MOD = IS_MAC ? '⌘' : 'Ctrl';
+export const kbd = (k) => (IS_MAC ? '⌘' + k : 'Ctrl+' + k);
+export function kbdLabels(root = document) {
+  root.querySelectorAll('[data-kbd]').forEach((n) => { n.textContent = kbd(n.dataset.kbd); });
+  root.querySelectorAll('[data-kbd-title]').forEach((n) => { n.title = n.dataset.kbdTitle.replaceAll('{mod}', MOD); });
+}
+kbdLabels();
+
+// Form validation in Turkish: the browser's own messages come in the browser's language. data-msg-missing on a field
+// overrides the empty-field text.
+export function validityText(el) {
+  const v = el.validity, n = (x) => String(x).replace('.', ',');
+  if (v.valueMissing) return el.dataset.msgMissing || (el.type === 'file' ? 'Bir dosya seç.' : 'Bu alanı doldur.');
+  if (v.badInput) return 'Bir sayı yaz.';
+  if (v.rangeUnderflow) return `En az ${n(el.min)} olmalı.`;
+  if (v.rangeOverflow) return `En çok ${n(el.max)} olmalı.`;
+  if (v.stepMismatch) return `${n(el.step)} ve katları olmalı.`;
+  if (v.tooLong) return `En çok ${el.maxLength} karakter.`;
+  if (v.typeMismatch) return el.type === 'url' ? 'Geçerli bir adres yaz (https://…).' : el.type === 'email' ? 'Geçerli bir e-posta yaz.' : 'Geçersiz değer.';
+  if (v.patternMismatch) return el.title || 'Biçim uygun değil.';
+  return '';
+}
+addEventListener('invalid', (e) => { const el = e.target; el.setCustomValidity(''); const t = validityText(el); if (t) el.setCustomValidity(t); }, true);
+addEventListener('input', (e) => { if (e.target.setCustomValidity && e.target.validationMessage) e.target.setCustomValidity(''); }, true);

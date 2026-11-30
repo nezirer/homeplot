@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { toCentreLines, trimOrphanEnds } from '../plan.js';
-import { keys, copyData, removeData, markOpened, readList, lastProject, slug, blankPlan, LIST } from '../projects.js';
+import { keys, copyData, removeData, markOpened, readList, lastProject, slug, blankPlan, LIST, cleanName } from '../projects.js';
 import { variantStore } from '../variants.js';
 import { project } from './helpers.mjs';
 
@@ -88,4 +88,11 @@ test('blank rectangle: four closed 20 cm walls around one room, the door sits in
   const [, x, y, , width] = p.openings[0], hosts = walls.filter((w) => { const q = project(w, x, y); return q.n < w[4] / 2 + 0.02 && q.s >= 0 && q.s <= q.L; });
   assert.equal(hosts.length, 1);
   assert.ok(hosts[0][1] < 0 && project(hosts[0], x, y).s > width / 2);
+});
+
+test('cleanName: no < >, no control characters, spaces collapsed, at most max characters', () => {
+  assert.equal(cleanName('  Salon <b>1</b>\n\tbüyük  '), 'Salon b1/b büyük');
+  assert.equal(cleanName('x'.repeat(90)).length, 80);
+  assert.equal(cleanName('abc def', 4), 'abc');
+  assert.equal(cleanName(null), '');
 });
