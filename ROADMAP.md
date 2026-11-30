@@ -25,7 +25,8 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - **Shopping list**: link, price, brand per item; totals by room; CSV; print.
 - **Design variants**: several designs per home, side-by-side compare.
 - **AI with Claude Code**: `CLAUDE.md`/`AGENTS.md` rules, `glb` workflow (photos → exact-size 3D model).
-- **Platform**: double-click launchers (macOS, Windows), local HTTP API, live reload, CI on Ubuntu/macOS/Windows.
+- **Platform**: macOS double-click launcher (`Homeplot.command`, finds or installs Python), local HTTP API, live reload,
+  CI on macOS (Python 3.9 / 3.12) plus a Linux dev check.
 
 - **DXF import**: new project "CAD dosyasından (DXF)": ASCII DXF reader (`dxf.js`), deterministic wall / door / window /
   room extraction (`dxf-plan.js`), preview with layer roles, AI fallback with the raster's exact scale. Extrusion
@@ -65,7 +66,9 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - Server-side storage (SQLite) for designs, photos and user models: one design across browsers, real backups.
 - Lamps as GLB models, a per-item light switch, window views in the normal 3D view.
 - Live side-by-side variant compare.
-- Packaged builds that need no Python (Windows `.exe`, macOS `.app`).
+- Windows and Linux builds: the branch `platform/windows-linux` (the state before the macOS MVP: `Homeplot.bat`,
+  Windows process/port/file handling, CI on all three), to be ported back after the macOS MVP.
+- Packaged builds that need no Python (a macOS `.app`; later the other platforms).
 
 ## Ideas (not planned yet)
 

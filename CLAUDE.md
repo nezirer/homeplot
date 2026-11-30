@@ -5,8 +5,10 @@
 Open-source, browser-based three.js app to design a home at its real measurements: plan (1), 3D dollhouse (2),
 walk (3). One **project** = one home (`projects/<id>/plan.json`); project `ev` is the default project, shipped as a
 made-up sample flat ("Örnek daire") that users replace with their own (Yapı tool, or ask an agent to build it).
-No build step: `index.html` + ES modules, three 0.165.0 from jsDelivr via the importmap. Runs on Windows, macOS and
-Linux (Python 3 standard library server + a browser). The UI is Turkish for now (i18n is on the roadmap);
+No build step: `index.html` + ES modules, three 0.165.0 from jsDelivr via the importmap. The first release supports
+**macOS only** (Python 3 standard library server + a browser); agents develop on Linux, so the code stays POSIX and
+`npm test` must pass on Linux too, but Linux is not advertised. Windows and Linux support lives on the branch
+`platform/windows-linux` (not maintained for now): add no Windows code paths on main. The UI is Turkish for now (i18n is on the roadmap);
 code, comments and commits are English.
 
 Architecture and the AI side (Claude Code subscription via workflows, or any model API): `ARCHITECTURE.md`.
@@ -15,11 +17,16 @@ the same commit (remove done items, add new ones).
 
 ## Run
 
-- Users double-click `Homeplot.command` (macOS) or `Homeplot.bat` (Windows): both run `serve.py 8780 --open`
+- Users double-click `Homeplot.command` (macOS): it finds a Python ≥ 3.9 (PATH, Homebrew, python.org, else Apple's
+  `/usr/bin/python3` only when `xcode-select -p` says the Command Line Tools are installed, because the stub would pop
+  up their installer; none = it starts `xcode-select --install` and explains) and runs `serve.py 8780 --open`
   (opens the browser on the token link; if Homeplot already runs on the port it only opens the browser, another program
-  there = an error). Python 3.9+ (checked at start). Terminal: `python3 serve.py` (Windows `py serve.py`)
-  → http://localhost:8780 (no-store cache, live reload, PUT into `notlar/`, project API below; fixed MIME types so
-  Windows serves `.js` as JavaScript). Agents: start it detached so it outlives the session:
+  there = an error); errors keep the window open. Python 3.9+ (checked at start; 3.9 is the Command Line Tools version,
+  so no 3.10+ syntax: no `X | Y` types, `match`, parenthesised `with`). Terminal: `python3 serve.py`
+  → http://localhost:8780 (no-store cache, live reload, PUT into `notlar/`, project API below; fixed MIME types).
+  macOS pitfalls (CI found them): the temp dir is a symlink (`/var` → `/private/var`), so every path given to Node's
+  permission model (allow-list AND command line) is a real path; `Server.server_bind` skips HTTPServer's
+  `getfqdn()` reverse lookup (30 s on macOS). Agents: start it detached so it outlives the session:
   `(nohup python3 serve.py 8780 >/dev/null 2>&1 &)`.
 - **Access token** (docs/API.md → Access token): `/api/*`, every PUT/POST/DELETE and `notlar/` need it (401 otherwise).
   Agents and scripts: header `X-Homeplot-Token: $(cat ~/.homeplot/token)` (`HOMEPLOT_HOME` / `HOMEPLOT_TOKEN` move or set it).
@@ -33,8 +40,8 @@ the same commit (remove done items, add new ones).
   `checkPlan`, `cleanName()` in projects.js for UI input and DXF names).
 - Live reload: the page polls `GET /__version?p=<id>` (newest mtime of .js/.html/.css/.json/.glb files in the repo root (so `package*.json` too) and in `models/`, plus only that project's `plan.json`, so another project's plan write does not reload it; the start screen and a bare `/__version` take every `projects/*/plan.json`)
   and reloads, except while an input has focus or `window.evHold` is set (a poll answer asked for before the last `evSyncVersion()` is ignored). A change to `serve.py` itself needs a server restart.
-- Tests: `npm test` (`tests/run.mjs`: node --test with `EV_PLAN` set, works in cmd/PowerShell/sh; CI runs it on
-  Ubuntu, macOS and Windows, `.github/workflows/test.yml`). `npm i` once for the dev dependency `three` (used by tests' imports
+- Tests: `npm test` (`tests/run.mjs`: node --test with `EV_PLAN` set; CI runs it on macOS with Apple's
+  `/usr/bin/python3`, Python 3.9 and 3.12, plus one Linux dev-environment job, `.github/workflows/test.yml`). `npm i` once for the dev dependency `three` (used by tests' imports
   and `models/export.mjs`).
 
 ## Files
@@ -278,7 +285,7 @@ Design: `ARCHITECTURE.md` → AI runners; HTTP: `docs/API.md` → AI jobs.
   source is imported) blocks every builtin but `BUILTINS_OK` (resolve hook via `module.registerHooks`, Node 22.15+, else no
   build; wrapped `process.getBuiltinModule`), replaces `process.kill` and the other process-wide calls with throwing ones,
   removes `fetch`/`WebSocket`, and refuses pipe stdio (parents pass files). The parent kills a build whose folder passes
-  64 MB (+ `RLIMIT_FSIZE` on POSIX) or 180 s. Not covered: CPU/memory within those limits. A new escape route gets a line in
+  64 MB (+ `RLIMIT_FSIZE`) or 180 s. Not covered: CPU/memory within those limits. A new escape route gets a line in
   `tests/fixtures/models/escape-probe.mjs`. The `MODEL_DENY` regex is only a first filter (see ARCHITECTURE.md).
 - Every AI plan passes `valid_plan()` and `node tools/check-plan.mjs` (`checkPlan()`; floors list must match app.js `FLOORS`,
   a test checks). Prompts: `ai/prompts/<kind>.md`, placeholders listed in each file's first comment; `{{SAMPLE_PLAN}}` = the fixed `ai/prompts/sample-plan.json` (never the user's own `projects/ev`).

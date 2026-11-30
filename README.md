@@ -8,7 +8,7 @@ render photoreal. The hard parts (building your flat from a floor plan, fixing w
 own furniture as exact-size 3D models) are done by an AI: **Claude Code on your Claude subscription** (workflows
 included), or, as the roadmap goes on, **any model through its API**.
 
-It runs on **Windows, macOS and Linux**: double-click to start, nothing to install but Python 3.
+It runs on **macOS**: double-click to start, nothing to install but Python 3 (which a Mac can install with one click).
 
 > **Early release.** The interface is in Turkish for now; English comes with the i18n work on the
 > [roadmap](ROADMAP.md). The project ships with a made-up sample flat ("Örnek daire") to try things on.
@@ -17,15 +17,24 @@ Project page: https://nezirer.github.io/homeplot/
 
 ## Start
 
-1. Install [Python 3.9 or newer](https://www.python.org/downloads/) (Windows: tick *Add python.exe to PATH*).
-2. Download this repository (green *Code* button → *Download ZIP*, then unzip; or `git clone`).
-3. Double-click:
-   - **macOS:** `Homeplot.command` (first time: right-click → *Open*, because it is not from the App Store)
-   - **Windows:** `Homeplot.bat`
+Homeplot's first release supports **macOS** only.
 
-Your browser opens Homeplot. Close the terminal window to stop. Starting it again while it runs only opens the browser.
+1. Download this repository (green *Code* button → *Download ZIP*, then unzip; or `git clone`).
+2. Double-click `Homeplot.command`. The first time, macOS may refuse it because it is not from an identified developer:
+   right-click (Control-click) it, choose *Open*, then *Open* again. macOS remembers that choice.
+3. Python 3.9 or newer is needed. If your Mac has none, the launcher says so and macOS offers to install Apple's
+   *Command Line Tools*, which include Python 3: click *Install*, wait, then double-click `Homeplot.command` again.
+   A Python from [python.org](https://www.python.org/downloads/macos/) or Homebrew works too.
 
-From a terminal: `python3 serve.py --open` (Windows: `py serve.py --open`).
+Your browser opens Homeplot. Close the Terminal window (or press Ctrl+C in it) to stop. Starting it again while it runs
+only opens the browser.
+
+From a terminal: `python3 serve.py --open`. [Node.js](https://nodejs.org/) 22.15 or newer is only needed to export
+furniture models (GLB) and to run the tests; the app runs without it.
+
+**Windows and Linux:** the code that ran there is kept on the branch
+[`platform/windows-linux`](https://github.com/nezirer/homeplot/tree/platform/windows-linux), not maintained for now.
+It will be ported back after the macOS release.
 
 The browser is connected with a private link (`http://localhost:8780/?t=…`, printed in the terminal; the access token is
 in `~/.homeplot/token`). A tab opened without it, e.g. from a bookmark in another browser, can look at your plan but not
@@ -85,7 +94,7 @@ materials: an architect's model, not a product photo. Your flat is as accurate a
 
 ```sh
 npm install   # three.js, for tests and model export
-npm test      # node --test; CI runs it on Ubuntu, macOS and Windows
+npm test      # node --test; CI runs it on macOS (Python 3.9 and 3.12) and, as the dev check, on Linux
 ```
 
 | Path | What |
@@ -99,7 +108,7 @@ npm test      # node --test; CI runs it on Ubuntu, macOS and Windows
 | `measure*.js`, `products.js`, `shoplist.js` | Measuring, product info and the shopping list |
 | `serve.py` | Local server (Python standard library only): static files, live reload, HTTP API |
 | `.claude/workflows/` | Claude Code workflows (`glb`) |
-| `Homeplot.command`, `Homeplot.bat` | Double-click launchers |
+| `Homeplot.command` | Double-click launcher (macOS) |
 | `tests/` | `npm test` |
 
 ## Privacy
