@@ -70,7 +70,7 @@ async function exportId(id) {
   try {
     mkdirSync(out); mkdirSync(logs);
     const env = { PATH: process.env.PATH || '' };
-    for (const k of ['SYSTEMROOT', 'SystemRoot', 'TEMP', 'TMP', 'LANG']) if (process.env[k]) env[k] = process.env[k];
+    for (const k of ['TMPDIR', 'LANG']) if (process.env[k]) env[k] = process.env[k];
     // stdout / stderr are files outside `out` (the child refuses pipes); the child writes them through its fds only
     const fo = openSync(path.join(logs, 'stdout'), 'w'), fe = openSync(path.join(logs, 'stderr'), 'w');
     let r;

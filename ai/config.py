@@ -23,7 +23,7 @@ def home():
 
 
 def make_home(d):
-    """Creates the folder user-only (0700 on POSIX; Windows ignores the mode)."""
+    """Creates the folder user-only (0700)."""
     if not os.path.isdir(d):
         os.makedirs(d, mode=0o700, exist_ok=True)
         try:
@@ -61,7 +61,7 @@ def save(c):
     p = path()
     make_home(os.path.dirname(os.path.abspath(p)))
     tmp = p + '.tmp'
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # created user-only (POSIX); Windows ignores the mode
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # created user-only
     with os.fdopen(fd, 'w', encoding='utf-8') as f:
         json.dump(c, f, indent=2)
     try:

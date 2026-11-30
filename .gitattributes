@@ -1,4 +1,3 @@
 tests/fixtures/dxf/*.dxf -text
 tests/fixtures/dxf/*.dwg -text
-*.bat text eol=crlf
 *.command text eol=lf

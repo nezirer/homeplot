@@ -1,5 +1,5 @@
 // Cross-platform `npm test`: runs node --test with EV_PLAN pointing at the frozen sample plan (plan.js reads it in
-// Node), so editing projects/ev/plan.json never breaks the tests. Works the same in cmd, PowerShell and sh.
+// Node), so editing projects/ev/plan.json never breaks the tests.
 import { spawnSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

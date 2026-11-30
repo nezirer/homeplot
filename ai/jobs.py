@@ -269,13 +269,12 @@ class Manager:
     # ---------- records ----------
     @staticmethod
     def mkdir(d):
-        """Job folders are user-only (0700 where the OS has modes): they hold the user's photos and plans."""
+        """Job folders are user-only (0700): they hold the user's photos and plans."""
         os.makedirs(d, mode=0o700, exist_ok=True)
-        if os.name != 'nt':
-            try:
-                os.chmod(d, 0o700)
-            except OSError:
-                pass
+        try:
+            os.chmod(d, 0o700)
+        except OSError:
+            pass
 
     def load(self):
         """Jobs from an earlier run, listed again; one that was queued or running then is marked failed, and what it
@@ -386,7 +385,7 @@ class Manager:
             raise BadInput('unknown kind')
         if not isinstance(inp, dict):
             raise BadInput('input must be an object')
-        if project is not None and (not isinstance(project, str) or not PID.match(project) or sandbox.reserved(project)
+        if project is not None and (not isinstance(project, str) or not PID.match(project)
                                     or not os.path.isfile(os.path.join(self.root, 'projects', project, 'plan.json'))):
             raise BadInput('no such project')
         if body.get('runner') not in (None, 'api', 'claude-code'):
@@ -711,11 +710,13 @@ class Manager:
             self.current_log(f'{what} check skipped: ' + ('Node.js not found' if not node else args[0] + ' missing'))
             return []
         flag = sandbox.permission_flag(node)
-        perm = [flag, f'--allow-fs-read={os.path.realpath(self.root)}', *(f'--allow-fs-read={os.path.realpath(a)}' for a in args[1:])] if flag else []
+        # Real paths both in the allow-list and on the command line: the permission model compares paths literally, so a
+        # file under a symlinked folder (macOS: /var -> /private/var, the temp dir) is denied by its own real path's grant.
+        root, files = os.path.realpath(self.root), [os.path.realpath(a) for a in args[1:]]
+        perm = [flag, f'--allow-fs-read={root}', *(f'--allow-fs-read={a}' for a in files)] if flag else []
         try:
-            r = subprocess.run([node, *perm, os.path.join(self.root, *args[0].split('/')), *args[1:]], cwd=self.root, capture_output=True,
-                               text=True, encoding='utf-8', errors='replace', timeout=120, stdin=subprocess.DEVNULL, env=sandbox.env(),
-                               creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            r = subprocess.run([node, *perm, os.path.join(root, *args[0].split('/')), *files], cwd=root, capture_output=True,
+                               text=True, encoding='utf-8', errors='replace', timeout=120, stdin=subprocess.DEVNULL, env=sandbox.env())
         except (OSError, subprocess.SubprocessError) as e:
             return [f'{what} check could not run: {e}']
         try:
@@ -820,7 +821,7 @@ class Manager:
         base = os.path.join(self.root, 'projects')
         os.makedirs(base, exist_ok=True)
         while True:
-            have = {n.lower() for n in os.listdir(base)}  # case-insensitive file systems (macOS, Windows): Ev = ev
+            have = {n.lower() for n in os.listdir(base)}  # case-insensitive file system (macOS APFS default): Ev = ev
             pid = slug(name, lambda i: i == 'ev' or i in have or os.path.lexists(os.path.join(base, i)), 'plan')
             try:
                 os.mkdir(os.path.join(base, pid))  # claims the id atomically: never an existing project

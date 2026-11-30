@@ -382,7 +382,7 @@ footer a { color: var(--ink-2); }
       <div class="num">04</div>
       <div>
         <h2 id="start-h"><span lang="en">Get started</span><span lang="tr">Başla</span></h2>
-        <p><span lang="en">Setup is aimed at people who are comfortable in a terminal. If <code>git clone</code> and <code>cd</code> look familiar, you'll be fine.</span><span lang="tr">Kurulum, terminalde rahat edenlere göre. <code>git clone</code> ve <code>cd</code> sana tanıdık geliyorsa sorun yok.</span></p>
+        <p><span lang="en">The first release runs on macOS. Download the code, double-click <code>Homeplot.command</code> (first time: right-click → Open), and your browser opens on it. Windows and Linux: branch <code>platform/windows-linux</code>, not maintained for now.</span><span lang="tr">İlk sürüm macOS'ta çalışır. Kodu indir, <code>Homeplot.command</code> dosyasına çift tıkla (ilk sefer: sağ tık → Aç), tarayıcın onu açar. Windows ve Linux: <code>platform/windows-linux</code> dalı, şimdilik bakımı yapılmıyor.</span></p>
       </div>
     </div>
     <div class="start">
@@ -390,8 +390,8 @@ footer a { color: var(--ink-2); }
         <h3><span lang="en">You'll need</span><span lang="tr">Gerekenler</span></h3>
         <ul class="req">
           <li><a href="https://claude.com/claude-code">Claude Code</a> <span lang="en">and a Claude subscription</span><span lang="tr">ve bir Claude aboneliği</span><small><span lang="en">For notes, plan changes and new models. The app itself runs without it.</span><span lang="tr">Notlar, plan değişiklikleri ve yeni modeller için. Uygulamanın kendisi onsuz da çalışır.</span></small></li>
-          <li>Python 3<small><span lang="en">Runs the small local server.</span><span lang="tr">Küçük yerel sunucuyu çalıştırır.</span></small></li>
-          <li>Node.js<small><span lang="en">Exports furniture models to GLB, and runs the tests.</span><span lang="tr">Mobilya modellerini GLB'ye aktarır, testleri çalıştırır.</span></small></li>
+          <li><span lang="en">A Mac with Python 3.9+</span><span lang="tr">Python 3.9+ olan bir Mac</span><small><span lang="en">Runs the small local server. Missing? The launcher offers Apple's Command Line Tools, which include it.</span><span lang="tr">Küçük yerel sunucuyu çalıştırır. Yoksa başlatıcı, onu içeren Apple Command Line Tools kurulumunu önerir.</span></small></li>
+          <li>Node.js 22.15+<small><span lang="en">Only to export furniture models to GLB and run the tests.</span><span lang="tr">Yalnızca mobilya modellerini GLB'ye aktarmak ve testleri çalıştırmak için.</span></small></li>
           <li><span lang="en">A modern desktop browser</span><span lang="tr">Güncel bir masaüstü tarayıcı</span><small><span lang="en">Chrome, Edge, Firefox or Safari with WebGL 2.</span><span lang="tr">WebGL 2 destekli Chrome, Edge, Firefox ya da Safari.</span></small></li>
         </ul>
         <p class="note"><span lang="en">No account, no cloud database. Your design lives in your browser; notes and photos are also written to a folder in the project on your own disk.</span><span lang="tr">Hesap yok, bulut veritabanı yok. Tasarımın tarayıcında durur; notlar ve fotoğraflar ayrıca kendi diskindeki proje klasörüne yazılır.</span></p>
@@ -405,7 +405,7 @@ npm install</code></pre>
           <button class="copy" type="button"><span lang="en">Copy</span><span lang="tr">Kopyala</span></button>
         </div>
         <div class="cmd">
-          <span class="lbl"><span lang="en">2 · Start the app (your browser opens on it)</span><span lang="tr">2 · Uygulamayı başlat (tarayıcın onu açar)</span></span>
+          <span class="lbl"><span lang="en">2 · Start the app (or double-click Homeplot.command; your browser opens on it)</span><span lang="tr">2 · Uygulamayı başlat (ya da Homeplot.command'a çift tıkla; tarayıcın onu açar)</span></span>
 <pre><code>python3 serve.py --open</code></pre>
           <button class="copy" type="button"><span lang="en">Copy</span><span lang="tr">Kopyala</span></button>
         </div>

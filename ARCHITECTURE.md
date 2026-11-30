@@ -25,7 +25,13 @@ except the AI provider the user picks.
   validators before it lands.
 - **Double-click, no install.** Python 3 standard library only on the server; no build step for the page. Node.js is a
   developer dependency (tests, GLB export).
-- **Cross-platform.** Windows, macOS, Linux; CI runs the tests on all three.
+- **macOS first.** The first release supports macOS: `Homeplot.command`, Python 3.9+ (Apple's Command Line Tools
+  version or newer), Node 22.15+ for the model sandbox; CI runs the tests there with Python 3.9 and 3.12. The code is
+  POSIX (no Windows paths), and the suite also runs on Linux, where agents develop (a CI job checks it), but Linux is
+  not a supported platform. Windows and Linux support lives on the branch `platform/windows-linux`, to be ported back
+  after the macOS MVP. macOS specifics: the temp dir is a symlink (`/var` → `/private/var`), so every path handed to
+  Node's permission model is a real path; the default file system is case-insensitive (new ids are compared
+  lowercased); `serve.py` does no reverse DNS lookup at start (`Server.server_bind`).
 
 ## Data
 

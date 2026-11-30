@@ -9,7 +9,7 @@ const ID = /^[a-z0-9-]{2,40}$/;
 export const PROJECT = (() => { const p = globalThis.location && new URLSearchParams(location.search).get('p'); return p && ID.test(p) ? p : 'ev'; })();
 export const PLAN = globalThis.location
   ? await fetch(`projects/${PROJECT}/plan.json`).then((r) => { if (!r.ok) throw new Error(`plan ${PROJECT}: HTTP ${r.status}`); return r.json(); })
-  : JSON.parse((await import('node:fs')).readFileSync(process.env.EV_PLAN || new URL(`./projects/${PROJECT}/plan.json`, import.meta.url), 'utf8').replace(/^\uFEFF/, '')); // a BOM (Windows editors) is not JSON
+  : JSON.parse((await import('node:fs')).readFileSync(process.env.EV_PLAN || new URL(`./projects/${PROJECT}/plan.json`, import.meta.url), 'utf8').replace(/^\uFEFF/, '')); // a BOM (some editors write one) is not JSON
 
 export const WALL_H = PLAN.wallH;
 // faceWalls: [x1, y1, x2, y2, thickness, height?] face lines (body on the left), converted to centre lines in plan-geo.js.
