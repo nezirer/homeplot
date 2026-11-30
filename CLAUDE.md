@@ -341,5 +341,9 @@ wrote, then commit and push `models/`.
 
 - Plan coords: metres, +y up on the plan; three.js uses (x, height, −y). `WALL_H` = plan `wallH` (2.7 m for the sample).
 - Shortcuts carry a `shortcut: <limit>, <when to upgrade>` comment.
+- The main view draws on demand (app.js loop): input events, camera moves, canvas size changes, `measure.update()` returning
+  true and `buildItem`/`buildWalls`/`rebuildStructure`/`resize` trigger a frame, plus a 1 s heartbeat. Code that changes the
+  scene later on its own (a timer, a fetch, an IndexedDB read) calls `invalidate()`. Rebuilds free what they drop:
+  `dropItemObj` (items), `freeGroup` (walls, rooms, ceilings; per-build materials carry `userData.own`).
 - Public repo (nezirer/homeplot): work on a branch, open a pull request; CI must be green.
 - Never commit personal data: `notlar/`, renders and users' own plans stay out of git (`.gitignore`).
