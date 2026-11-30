@@ -27,7 +27,7 @@ async function start(claude, jobs, extra = {}) {
   const env = { ...process.env, HOMEPLOT_CONFIG: CONFIG, HOMEPLOT_HOME: TMP, HOMEPLOT_TOKEN: TOKEN, HOMEPLOT_JOBS_DIR: jobs, HOMEPLOT_AI_FAKE: path.join(ROOT, 'tests', 'fixtures', 'ai'), HOMEPLOT_CLAUDE: claude };
   for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'HOMEPLOT_API_KEY']) delete env[k];
   Object.assign(env, extra);
-  servers.push(spawn(process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3'), ['serve.py', String(p)], { cwd: ROOT, stdio: 'ignore', env }));
+  servers.push(spawn(process.env.PYTHON || 'python3', ['serve.py', String(p)], { cwd: ROOT, stdio: 'ignore', env }));
   const b = `http://127.0.0.1:${p}`;
   for (let i = 0; i < 100; i++) { try { await fetch(b + '/api/ai'); return { base: b, port: p }; } catch { await new Promise((r) => setTimeout(r, 50)); } }
   throw new Error('serve.py did not start');
@@ -67,7 +67,7 @@ test('GET /api/ai reports runners; config round trip never returns the key', asy
   assert.equal(s.runners.api.configured, true);
   assert.ok(!(await (await fetch(base + '/api/ai')).text()).includes(KEY));
   assert.equal(JSON.parse(fs.readFileSync(CONFIG, 'utf8')).apiKey, KEY);
-  if (process.platform !== 'win32') assert.equal(fs.statSync(CONFIG).mode & 0o777, 0o600);
+  assert.equal(fs.statSync(CONFIG).mode & 0o777, 0o600);
   // absent = unchanged; bad values refused
   // a new provider / address drops the stored key (it must not go to a host it was not entered for) and says so
   s = await (await json('PUT', '/api/ai/config', { provider: 'anthropic', model: '', baseUrl: '' })).json();
@@ -203,7 +203,7 @@ test('model-from-request: a source that reaches outside three.js is refused befo
 });
 
 test('claude-code runner (fake CLI): plan written to the job folder, validated, moved into a new project; cancel kills it',
-  { skip: process.platform === 'win32' && 'the fake claude is a POSIX script' }, async () => {
+  async () => {
     fs.chmodSync(FAKE_CLAUDE, 0o755);
     const s = await start(FAKE_CLAUDE, path.join(TMP, 'jobs-cc'));
     const st = await (await fetch(s.base + '/api/ai')).json();
@@ -349,7 +349,6 @@ const repoSnapshot = () => {
 };
 const SECRETS = { ANTHROPIC_API_KEY: 'sk-ant-must-not-leak', OPENAI_API_KEY: 'sk-must-not-leak', GITHUB_TOKEN: 'ghp_must_not_leak', NODE_OPTIONS: '--no-warnings' };
 const sandboxed = process.allowedNodeEnvironmentFlags.has('--permission') || process.allowedNodeEnvironmentFlags.has('--experimental-permission');
-const posix = process.platform === 'win32' && 'the fake claude is a POSIX script';
 const markerSource = (name, marker) => {
   const src = fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'models', `${name}.mjs`), 'utf8');
   const b64 = Buffer.from(`import("node:fs").then((f) => f.writeFileSync(${JSON.stringify(marker)}, "x"));`).toString('base64');
@@ -377,7 +376,7 @@ test('model-from-request (api): each regex bypass reaches the node sandbox and f
   });
 
 test('claude-code: runs in a throwaway folder outside the repo; a planted validator and writes outside are ignored',
-  { skip: posix }, async () => {
+  async () => {
     fs.chmodSync(FAKE_CLAUDE, 0o755);
     const s = await start(FAKE_CLAUDE, path.join(TMP, 'jobs-escape'), SECRETS);
     const snap = repoSnapshot(), before = projectDirs();
@@ -391,7 +390,7 @@ test('claude-code: runs in a throwaway folder outside the repo; a planted valida
   });
 
 test('fix-notes (claude-code): edits a copy, the server validates and applies it with a backup; minimal env, no secrets',
-  { skip: posix }, async () => {
+  async () => {
     fs.chmodSync(FAKE_CLAUDE, 0o755);
     const JOBS_FN = path.join(TMP, 'jobs-fix');
     const s = await start(FAKE_CLAUDE, JOBS_FN, SECRETS);
@@ -460,7 +459,7 @@ test('fix-notes (claude-code): edits a copy, the server validates and applies it
   });
 
 test('model-from-request (claude-code): the source Claude writes is built in the sandbox, a bypass fails with no side effect',
-  { skip: (posix || (!sandboxed && 'node without --permission')) }, async () => {
+  { skip: !sandboxed && 'node without --permission' }, async () => {
     fs.chmodSync(FAKE_CLAUDE, 0o755);
     const s = await start(FAKE_CLAUDE, path.join(TMP, 'jobs-ccmodel'), SECRETS);
     const snap = repoSnapshot(), marker = path.join(TMP, 'marker-cc');
@@ -491,17 +490,9 @@ test('restart: a job that stopped while installing has its half-made project and
     const nid = (await r.json()).id;
     await until(nid, undefined, s.base);
     assert.match(nid, /^\d{8}-\d{6}-[a-z0-9]{6}$/);
-    if (process.platform !== 'win32') {
-      assert.equal(fs.statSync(jobs).mode & 0o777, 0o700);
-      assert.equal(fs.statSync(path.join(jobs, nid)).mode & 0o777, 0o700);
-    }
+    assert.equal(fs.statSync(jobs).mode & 0o777, 0o700);
+    assert.equal(fs.statSync(path.join(jobs, nid)).mode & 0o777, 0o700);
   } finally {
     fs.rmSync(path.join(ROOT, 'projects', pid), { recursive: true, force: true });
   }
-});
-
-test('ids: Windows device names are refused as project ids', async () => {
-  for (const id of ['con', 'nul', 'com1', 'lpt9', 'aux', 'prn'])
-    assert.equal((await fetch(`${base}/projects/${id}/plan.json`, { method: 'PUT', body: JSON.stringify({ name: 'x', wallH: 2.7, faceWalls: [], openings: [], rooms: [], defaultItems: [] }) })).status, 400, id);
-  assert.ok(!fs.existsSync(path.join(ROOT, 'projects', 'con')));
 });

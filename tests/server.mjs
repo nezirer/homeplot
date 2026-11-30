@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 export const ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const TOKEN = 'test-' + randomBytes(16).toString('hex');
-export const PYTHON = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+export const PYTHON = process.env.PYTHON || 'python3';
 export const authed = (o = {}) => ({ ...o, headers: { 'X-Homeplot-Token': TOKEN, ...o.headers } });
 export const freePort = () => new Promise((ok) => { const s = createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => ok(p)); }); });
 

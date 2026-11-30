@@ -4,7 +4,7 @@
 # POST /projects/<new>/copy-from/<src> (copies the renders of src into new), and the render API:
 # GET /projects/<id>/renders (list), PUT /projects/<id>/renders/<ms>-<variant>-<w>x<h>.jpg|png (image, optional X-Cam
 # pose header, stored with a .json beside it), DELETE the same path. Run: python3 serve.py [port] [--open]
-# (Windows: py serve.py). Homeplot.command / Homeplot.bat start it with --open: the browser opens on the app, and a second
+# Homeplot.command (macOS) starts it with --open: the browser opens on the app, and a second
 # start while one is running only opens the browser.
 # AI: GET /api/ai, PUT /api/ai/config, POST/GET /api/jobs, GET /api/jobs/<id>, POST /api/jobs/<id>/cancel (package ai/).
 # Every request must carry Host localhost:<port> or 127.0.0.1:<port> (DNS rebinding), and a PUT/POST/DELETE with an
@@ -19,7 +19,7 @@ import sys
 if sys.version_info < (3, 9):
     sys.exit('Homeplot needs Python 3.9 or newer (this is %d.%d): https://www.python.org/downloads/' % sys.version_info[:2])
 
-import base64, errno, hashlib, hmac, http.server, json, os, re, secrets, shutil, socket, socketserver, tempfile, threading, time
+import base64, errno, hashlib, hmac, http.server, json, os, re, secrets, shutil, socketserver, tempfile, threading, time
 import urllib.parse, urllib.request, webbrowser
 
 from ai import config as ai_config, jobs as ai_jobs
@@ -241,8 +241,8 @@ def render_list(pid):
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
-    # Fixed types: on Windows the guessed ones come from the registry, where .js is often text/plain and ES modules
-    # then refuse to load.
+    # Fixed types, not the OS's guesses (mimetypes reads system files that may map .js or .mjs to something else, and ES
+    # modules then refuse to load).
     extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, '.js': 'text/javascript', '.mjs': 'text/javascript',
                       '.json': 'application/json', '.css': 'text/css', '.html': 'text/html', '.svg': 'image/svg+xml',
                       '.glb': 'model/gltf-binary', '.hdr': 'application/octet-stream', '.webp': 'image/webp', '.md': 'text/markdown; charset=utf-8'}
@@ -417,8 +417,6 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         super().do_GET()
 
     def put_plan(self, pid):
-        if ai_jobs.sandbox.reserved(pid):  # con, nul, com1…: a Windows device, never a folder
-            return self.send_error(400, 'reserved id')
         size = self.body_size(PLAN_MAX)
         if size is None:
             return
@@ -572,12 +570,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 
 class Server(http.server.ThreadingHTTPServer):
-    # Windows: SO_REUSEADDR lets a second server bind a port that is in use; exclusive use makes the second start fail
-    allow_reuse_address = os.name != 'nt'
+    allow_reuse_address = True  # POSIX: a restart may bind at once over TIME_WAIT; a port in use still fails (EADDRINUSE)
 
     def server_bind(self):
-        if os.name == 'nt' and hasattr(socket, 'SO_EXCLUSIVEADDRUSE'):
-            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         # Not HTTPServer.server_bind: it calls socket.getfqdn(host), a reverse DNS lookup that can take 30 s on macOS
         # (mDNSResponder), between bind() and listen(). macOS drops SYNs to a bound socket that does not listen yet, so
         # every client hung until a SYN retransmit after the lookup. server_name is only used in CGI variables.
@@ -604,7 +599,7 @@ def main(argv):
     try:
         srv = Server(('127.0.0.1', port), Handler)
     except OSError as e:
-        if e.errno in (errno.EADDRINUSE, getattr(errno, 'WSAEADDRINUSE', -1)) or getattr(e, 'winerror', None) == 10048:
+        if e.errno == errno.EADDRINUSE:
             if not is_homeplot(port):
                 print(f'Port {port} is used by another program: close it or start Homeplot on another port (python3 serve.py 8781).')
                 return 1

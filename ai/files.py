@@ -1,7 +1,7 @@
 # File helpers shared by serve.py and ai/jobs.py: one registry of per-key locks (a plan PUT and an AI job that checks
 # and writes the same plan.json take the same lock, so neither can slip a write between the other's check and write)
 # and an atomic write through a unique temp file in the target's folder.
-import os, tempfile, threading, time
+import os, tempfile, threading
 
 _locks, _locks_lock = {}, threading.Lock()
 try:
@@ -23,8 +23,7 @@ def project_lock(pid):
 
 def write_atomic(final, data):
     """Writes data (bytes, or str as UTF-8) to final via a unique temp file in the same folder, so parallel writers
-    never share a temp file and a reader never sees half a file. Windows: os.replace fails while the target is open
-    elsewhere, so retry."""
+    never share a temp file and a reader never sees half a file."""
     if isinstance(data, str):
         data = data.encode('utf-8')
     folder, name = os.path.split(final)
@@ -36,14 +35,7 @@ def write_atomic(final, data):
             os.chmod(tmp, 0o666 & ~_UMASK)  # mkstemp makes it 0600; keep the usual mode
         except OSError:
             pass
-        for i in range(20):
-            try:
-                os.replace(tmp, final)
-                return
-            except PermissionError:
-                if i == 19:
-                    raise
-                time.sleep(0.05)
+        os.replace(tmp, final)
     finally:
         if os.path.exists(tmp):
             os.remove(tmp)

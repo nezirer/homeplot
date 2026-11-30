@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'homeplot-lock-')));
-const PY = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+const PY = process.env.PYTHON || 'python3';
 after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
 const SCRIPT = String.raw`

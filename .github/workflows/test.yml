@@ -1,24 +1,44 @@
 name: test
 on: [push, pull_request]
 jobs:
-  test:
+  # macOS is the supported platform (README). Windows and Linux builds live on the branch platform/windows-linux.
+  macos:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-        python: ['3.12']
-        include:
-          - os: ubuntu-latest
-            python: '3.9'  # the oldest Python serve.py supports (README)
-    runs-on: ${{ matrix.os }}
+        # system = Apple's /usr/bin/python3 (Command Line Tools / Xcode), what Homeplot.command uses on a plain Mac;
+        # 3.9 = the oldest Python serve.py supports; 3.12 = a current python.org / Homebrew one.
+        python: ['system', '3.9', '3.12']
+    runs-on: macos-latest
+    name: macOS (Python ${{ matrix.python }})
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
-          node-version: 22
-      - uses: actions/setup-python@v5
+          node-version: 22  # the model sandbox needs Node 22.15+ (module.registerHooks); 22 resolves to the latest 22.x
+      - uses: actions/setup-python@v6
+        if: matrix.python != 'system'
         with:
           python-version: ${{ matrix.python }}
+      - name: Pick Python
+        run: |
+          if [ "${{ matrix.python }}" = system ]; then echo "PYTHON=/usr/bin/python3" >> "$GITHUB_ENV"; else echo "PYTHON=python" >> "$GITHUB_ENV"; fi
+      - run: node --version && "$PYTHON" --version
+      - run: npm ci
+      - run: npm test
+
+  # Not a supported platform: agents and contributors develop on Linux, so the suite must stay green there too.
+  linux-dev:
+    runs-on: ubuntu-latest
+    name: Linux (dev environment check)
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
       - run: npm ci
       - run: npm test
         env:

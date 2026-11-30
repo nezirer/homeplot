@@ -14,7 +14,7 @@ import { slug } from '../projects.js';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const FIX = path.join(ROOT, 'tests', 'fixtures', 'models');
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'homeplot-sbx-')));
-const PY = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+const PY = process.env.PYTHON || 'python3';
 after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
 const py = (args, input) => {
@@ -146,14 +146,12 @@ test('meta whitelist: models/meta.mjs and ai/sandbox.py agree on every fixture',
   assert.equal(cases.filter((c) => metaErrors(c).length === 0).length, 6);
 });
 
-test('slug: projects.js and ai/sandbox.py give the same id (non-ASCII, Turkish, Windows device names)', () => {
+test('slug: projects.js and ai/sandbox.py give the same id (non-ASCII, Turkish)', () => {
   const names = ['Café Müller', 'Yazlık Ev', 'İSTANBUL Şişli', 'Crème brûlée', 'Ğüşiöç ĞÜŞİÖÇ', 'ﬁne ﬂat', 'Straße 5', 'Ærø', '日本の家',
     'con', 'NUL', 'com1', 'lpt9', 'aux', 'com0', 'console', '  --a--  ', 'x', 'Ev  #2 (kopya)', 'a'.repeat(50), 'São Paulo 1/2', 'Ελλάδα'];
   const js = names.map((n) => slug(n));
   assert.deepEqual(py(['slug'], JSON.stringify(names)), js);
   assert.equal(slug('Café Müller'), 'cafe-muller');
   assert.equal(slug('Crème brûlée'), 'creme-brulee');
-  assert.equal(slug('con'), 'con-2');
-  assert.equal(slug('NUL'), 'nul-2');
   assert.equal(slug('console'), 'console');
 });

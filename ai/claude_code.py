@@ -2,7 +2,7 @@
 # It never runs in the repository: jobs.py gives it a throwaway folder holding only the job's inputs and read-only
 # references, and the server validates the file it leaves there with its own validators before anything is moved into
 # the repository. The CLI is locked down as far as its flags allow (see ARGS); a `claude` without them is refused.
-# The prompt goes in on stdin (no command-line length limit on Windows).
+# The prompt goes in on stdin (no command-line length limit).
 # HOMEPLOT_CLAUDE overrides the executable (tests: a path that does not exist = runner unavailable).
 import atexit, json, os, shutil, subprocess, threading, time
 
@@ -27,8 +27,7 @@ def executable():
 
 def _run(exe, *a):
     return subprocess.run([exe, *a], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=15,
-                          stdin=subprocess.DEVNULL, env=sandbox.claude_env(),
-                          creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)).stdout
+                          stdin=subprocess.DEVNULL, env=sandbox.claude_env()).stdout
 
 
 def status():
@@ -69,12 +68,9 @@ def args(exe, optional):
 
 
 def kill(p):
-    """Stops the process and its children (on Windows `claude` is a .cmd wrapper around node: kill the tree)."""
+    """Stops the process."""
     if p.poll() is not None:
         return
-    if os.name == 'nt':
-        subprocess.run(['taskkill', '/T', '/F', '/PID', str(p.pid)], capture_output=True, stdin=subprocess.DEVNULL,
-                       creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     try:
         p.kill()
     except OSError:
@@ -85,38 +81,6 @@ def kill(p):
 def _kill_all():
     for p in list(_live):
         kill(p)
-
-
-def _windows_job(p):
-    """Windows: puts the process in a Job Object that kills its whole tree when the server's handle closes (the server
-    exits or is killed). Best effort: without it, atexit and cancel still use taskkill."""
-    if os.name != 'nt':
-        return
-    try:
-        import ctypes
-        from ctypes import wintypes
-        k32 = ctypes.WinDLL('kernel32', use_last_error=True)
-        k32.CreateJobObjectW.restype = wintypes.HANDLE
-        k32.OpenProcess.restype = wintypes.HANDLE
-        job = k32.CreateJobObjectW(None, None)
-
-        class Limits(ctypes.Structure):  # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
-            _fields_ = [('PerProcessUserTimeLimit', ctypes.c_int64), ('PerJobUserTimeLimit', ctypes.c_int64),
-                        ('LimitFlags', wintypes.DWORD), ('MinimumWorkingSetSize', ctypes.c_size_t),
-                        ('MaximumWorkingSetSize', ctypes.c_size_t), ('ActiveProcessLimit', wintypes.DWORD),
-                        ('Affinity', ctypes.c_size_t), ('PriorityClass', wintypes.DWORD), ('SchedulingClass', wintypes.DWORD),
-                        ('IoInfo', ctypes.c_uint64 * 6), ('ProcessMemoryLimit', ctypes.c_size_t),
-                        ('JobMemoryLimit', ctypes.c_size_t), ('PeakProcessMemoryUsed', ctypes.c_size_t),
-                        ('PeakJobMemoryUsed', ctypes.c_size_t)]
-        info = Limits()
-        info.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-        k32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info))  # 9 = ExtendedLimitInformation
-        h = k32.OpenProcess(0x0001 | 0x0100, False, p.pid)  # PROCESS_TERMINATE | PROCESS_SET_QUOTA
-        k32.AssignProcessToJobObject(job, h)
-        k32.CloseHandle(h)
-        p._homeplot_job = job  # the handle stays open while the server runs
-    except Exception:
-        pass
 
 
 def run(prompt, cwd, cancelled, log, limit=1800, started=None):
@@ -130,11 +94,9 @@ def run(prompt, cwd, cancelled, log, limit=1800, started=None):
         raise RuntimeError('this Claude Code is too old to run jobs safely (no ' + ', '.join(missing) + '); update it with `claude update`')
     a = args(exe, optional)
     log('claude -p in a work folder (tools: ' + ', '.join(TOOLS) + '; no Bash, web or MCP)')
-    flags_ = getattr(subprocess, 'CREATE_NO_WINDOW', 0) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)
     p = subprocess.Popen(a, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=sandbox.claude_env(),
-                         text=True, encoding='utf-8', errors='replace', creationflags=flags_)
+                         text=True, encoding='utf-8', errors='replace')
     _live.add(p)
-    _windows_job(p)
     try:
         if started:
             started(p)  # lets a cancel kill the process at once

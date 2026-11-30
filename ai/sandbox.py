@@ -9,17 +9,12 @@
 # module.registerHooks resolve hook and a wrapped process.getBuiltinModule), replaces process.kill and the other
 # process-wide calls with throwing ones, removes fetch / WebSocket, and refuses pipe or socket stdio (so stdout here is
 # a file). This parent adds the limits node has none for: a timeout (180 s), the output folder's size (BUILD_MAX, checked
-# while it runs, plus RLIMIT_FSIZE per file on POSIX) and a minimal environment. Not covered: CPU and memory use within
+# while it runs, plus RLIMIT_FSIZE per file) and a minimal environment. Not covered: CPU and memory use within
 # those limits (--max-old-space-size=1024). The regex scan in jobs.py (model_errors) only rejects obvious mistakes
 # early; it is NOT a boundary.
 import json, os, re, shutil, signal, subprocess, sys, tempfile, threading, time, unicodedata
 
-try:
-    import resource
-except ImportError:  # Windows: only the periodic size check
-    resource = None
-
-RESERVED = re.compile(r'^(con|prn|aux|nul|com[1-9]|lpt[1-9])$')  # Windows device names: never a folder or file name
+import resource
 CATS = ('Salon', 'Hol', 'Yatak odası', 'Mutfak', 'Banyo')
 SIZE = (0.01, 6.0)
 META_KEYS = ('name', 'cat', 'w', 'd', 'h', 'color', 'wall', 'req', 'light', 'link', 'price', 'brand')
@@ -28,28 +23,24 @@ GLB_MAX = 30 * 1024 * 1024
 BUILD_MAX = 64 * 1024 * 1024  # the build folder (source, log, output) may not grow past this (= export.mjs OUT_MAX)
 
 # Environment variables a child may see. Everything else (API keys, tokens, NODE_OPTIONS, …) is dropped.
-BASE_ENV = ('PATH', 'PATHEXT', 'SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'COMSPEC', 'TEMP', 'TMP', 'TMPDIR', 'LANG', 'LC_ALL', 'LC_CTYPE')
+BASE_ENV = ('PATH', 'TMPDIR', 'LANG', 'LC_ALL', 'LC_CTYPE')
 # `claude` also needs its home (its login lives in ~/.claude or the OS keychain) and the network settings to reach
 # Anthropic. CLAUDE_CODE_OAUTH_TOKEN is the subscription login of `claude setup-token`. ANTHROPIC_API_KEY is never
 # passed: with it, Claude Code would bill that API key instead of the user's subscription.
-CLAUDE_ENV = ('HOME', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA', 'USER', 'USERNAME', 'LOGNAME',
+CLAUDE_ENV = ('HOME', 'USER', 'LOGNAME',
               'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_RUNTIME_DIR', 'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_OAUTH_TOKEN',
               'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'https_proxy', 'http_proxy', 'no_proxy', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE')
 
 
 def env(keep=BASE_ENV, environ=None):
-    """A minimal environment: only the names in `keep` (case-insensitive on Windows)."""
+    """A minimal environment: only the names in `keep`."""
     src = os.environ if environ is None else environ
-    want = {k.upper() for k in keep} if os.name == 'nt' else set(keep)
-    return {k: v for k, v in src.items() if (k.upper() if os.name == 'nt' else k) in want}
+    want = set(keep)
+    return {k: v for k, v in src.items() if k in want}
 
 
 def claude_env(environ=None):
     return env(BASE_ENV + CLAUDE_ENV, environ)
-
-
-def reserved(i):
-    return bool(RESERVED.match(str(i).lower()))
 
 
 def slug_base(name):
@@ -60,12 +51,12 @@ def slug_base(name):
 
 
 def slug(name, taken, fallback):
-    """Same rule as projects.js slug(); `taken(id)` is asked for every candidate. Windows device names count as taken."""
+    """Same rule as projects.js slug(); `taken(id)` is asked for every candidate."""
     base = slug_base(name)
     if len(base) < 2:
         base = fallback
     cid, n = base, 2
-    while taken(cid) or reserved(cid):
+    while taken(cid):
         cid, n = f'{base}-{n}', n + 1
     return cid
 
@@ -132,7 +123,7 @@ def permission_flag(node):
         for flag in ('--permission', '--experimental-permission'):
             try:
                 r = subprocess.run([node, flag, '-e', probe], capture_output=True, timeout=30, stdin=subprocess.DEVNULL,
-                                   env=env(), cwd=tempfile.gettempdir(), creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+                                   env=env(), cwd=tempfile.gettempdir())
             except (OSError, subprocess.SubprocessError):
                 continue
             if r.returncode == 0:
@@ -166,7 +157,7 @@ def dir_size(d, stop=None):
     return n
 
 
-def _limit_file_size():  # POSIX child, before exec: no single file (output or log) past BUILD_MAX (SIGXFSZ kills it)
+def _limit_file_size():  # in the child, before exec: no single file (output or log) past BUILD_MAX (SIGXFSZ kills it)
     resource.setrlimit(resource.RLIMIT_FSIZE, (BUILD_MAX, BUILD_MAX))
 
 
@@ -191,8 +182,8 @@ def build_model(root, src_text, work, started=None, timeout=180, limit=BUILD_MAX
     with open(log, 'w+b') as lf:
         # stdout is a file, never a pipe: the sandboxed child refuses pipe / socket stdio (export.mjs lockdown)
         p = subprocess.Popen([node, *sandbox_args(flag, root, src, out)], cwd=out, env=env(), stdin=subprocess.DEVNULL,
-                             stdout=lf, stderr=subprocess.STDOUT, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
-                             preexec_fn=_limit_file_size if resource and os.name != 'nt' else None)
+                             stdout=lf, stderr=subprocess.STDOUT,
+                             preexec_fn=_limit_file_size)
         if started:
             started(p)
         rc, too_big, end = None, False, time.monotonic() + timeout
