@@ -571,6 +571,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 class Server(http.server.ThreadingHTTPServer):
     allow_reuse_address = True  # POSIX: a restart may bind at once over TIME_WAIT; a port in use still fails (EADDRINUSE)
+    # listen() backlog. socketserver's default is 5: macOS refuses connections past it (a page loading its ~30 ES modules
+    # at once, parallel plan PUTs: "fetch failed"), where Linux quietly lets them wait.
+    request_queue_size = 128
 
     def server_bind(self):
         # Not HTTPServer.server_bind: it calls socket.getfqdn(host), a reverse DNS lookup that can take 30 s on macOS
