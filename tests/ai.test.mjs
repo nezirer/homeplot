@@ -188,7 +188,9 @@ test('cancel: a running job is abandoned and its result discarded', async () => 
   assert.equal(j.state, 'cancelled');
   await new Promise((r) => setTimeout(r, 3500)); // the fake call returns; nothing may be written
   assert.equal((await (await fetch(`${base}/api/jobs/${id}`)).json()).state, 'cancelled');
-  assert.deepEqual(projectDirs(), before);
+  // only this job's project id counts: other test files create zz- projects in parallel
+  const mine = (l) => l.filter((n) => n.startsWith('zz-ai-cancel'));
+  assert.deepEqual(mine(projectDirs()), mine(before));
   assert.equal((await json('POST', `/api/jobs/${id}/cancel`)).status, 204); // idempotent
 });
 
