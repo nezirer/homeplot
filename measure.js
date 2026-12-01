@@ -77,15 +77,16 @@ export function down(e) {
   done.push([pending, p]); pending = cursor = null;
 }
 
-// Called every frame; rebuilds only what changed.
+// Called every frame; rebuilds only what changed. Returns true when the overlays changed (the view must be drawn).
 export function update() {
-  const mode = A.mode(), pt = A.ptOn(), sel = A.selected();
-  root.visible = mode !== 3 && !pt;
-  if (!root.visible) { badge.hidden = true; return; }
+  const mode = A.mode(), pt = A.ptOn(), sel = A.selected(), vis = mode !== 3 && !pt;
+  let changed = root.visible !== vis;
+  root.visible = vis;
+  if (!root.visible) { badge.hidden = true; return changed; }
 
   const mk = JSON.stringify([done, pending, cursor]);
   if (mk !== measKey) {
-    measKey = mk; clear(measG);
+    measKey = mk; clear(measG); changed = true;
     for (const [p, q] of done) dimLine(measG, p, q, MEAS);
     if (pending && cursor) dimLine(measG, pending, cursor, MEAS, ' live');
   }
@@ -93,7 +94,7 @@ export function update() {
   const p = sel && A.props(sel);
   const sk = mode === 1 && A.tool() === 'move' && sel ? [sel.x, sel.z, p.w, p.d, sel.rot].join() : '';
   if (sk !== selKey) {
-    selKey = sk; clear(selG);
+    selKey = sk; clear(selG); changed = true;
     if (sk) {
       const { ex, ez } = itemAxes(sel.rot || 0), c = [sel.x, -sel.z];
       for (const [dir, half] of [[ex, p.w / 2], [ez, p.d / 2], [ex.map((v) => -v), p.w / 2], [ez.map((v) => -v), p.d / 2]]) {
@@ -106,7 +107,7 @@ export function update() {
   const on = document.querySelector('#clearance').checked;
   const ck = on ? A.version() + sk + mode : '';
   if (ck !== clrKey) {
-    clrKey = ck; clear(clrG); found = [];
+    clrKey = ck; clear(clrG); found = []; changed = true;
     if (on) {
       const swings = A.doorSwings.map((s) => {
         const room = roomAt(A.ROOMS, s.hx + s.ox * 0.4, s.hy + s.oy * 0.4) || 'Oda';
@@ -128,4 +129,5 @@ export function update() {
     badge.title = found.map(({ item, zone }) => `${item.name} ↔ ${zone.name}`).join('\n');
   }
   badge.hidden = !found.length;
+  return changed;
 }

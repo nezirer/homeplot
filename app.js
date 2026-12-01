@@ -105,6 +105,16 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 view.appendChild(renderer.domElement);
+// Render on demand: the loop below draws only while something can change the picture (an input event or a scene rebuild
+// in the last DRAW_HOT ms, a moving camera, a resized canvas, the Ölç overlays changing), plus one heartbeat frame a
+// second as a safety net for async changes nothing announced. An idle view used to redraw (with GTAO in 3D) every frame.
+const DRAW_HOT = 500, DRAW_BEAT = 1000;
+let drawUntil = 0;
+function invalidate(ms = DRAW_HOT) { drawUntil = Math.max(drawUntil, performance.now() + ms); }
+for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'wheel', 'keydown', 'keyup', 'input', 'change', 'click',
+  'dragenter', 'dragover', 'dragleave', 'drop', 'resize', 'focus', 'blur', 'storage', 'visibilitychange', 'touchstart', 'touchmove'])
+  addEventListener(ev, () => invalidate(), { capture: true, passive: true });
+THREE.DefaultLoadingManager.onProgress = () => invalidate(); // textures and GLBs finished loading
 const labelR = new CSS2DRenderer();
 labelR.domElement.className = 'labels';
 view.appendChild(labelR.domElement);
@@ -285,8 +295,17 @@ function glazing(w, t, s, e, y0, y1, half) {
 const RAIL_GLASS = new THREE.MeshStandardMaterial({ color: '#5d6a70', transparent: true, opacity: 0.45, roughness: 0.1, depthWrite: false });
 
 let builtLow = false; // walls are built cut at LOW_H (closed tops) while the low-walls section view is on
+// Free what a rebuild throws away: every geometry (GPU buffers) and the materials made for that build only
+// (userData.own: tile strips with their cloned map, door handles). Shared/cached materials stay. Before this, every
+// buildWalls (each Plan <-> 3D switch with low walls, paint, wall colour) leaked ~1400 GL buffers.
+function freeGroup(g) {
+  g.traverse((o) => {
+    o.geometry?.dispose();
+    for (const m of [].concat(o.material || [])) if (m.userData.own) { m.map?.dispose(); m.dispose(); }
+  });
+}
 function buildWalls() {
-  wallGroup.clear();
+  freeGroup(wallGroup); wallGroup.clear(); invalidate();
   builtLow = isLow();
   const cut = builtLow ? LOW_H : Infinity;
   colliders = []; doorSwings.length = 0;
@@ -421,7 +440,7 @@ function addEntrancePanels(w, c, f) { // three raised panels + horizontal bar ha
       const m = boxAlongWall(w, 0.006, c.s + f + 0.12, c.e - f - 0.12, p0, p1, PANEL_MAT);
       offsetNormal(m, w, off); wallGroup.add(m);
     }
-    const hnd = boxAlongWall(w, 0.02, c.s + f + W * 0.25, c.s + f + W * 0.6, 1.02, 1.04, new THREE.MeshStandardMaterial({ color: '#c9c9c9', metalness: 0.8, roughness: 0.3 }));
+    const hnd = boxAlongWall(w, 0.02, c.s + f + W * 0.25, c.s + f + W * 0.6, 1.02, 1.04, Object.assign(new THREE.MeshStandardMaterial({ color: '#c9c9c9', metalness: 0.8, roughness: 0.3 }), { userData: { own: true } }));
     offsetNormal(hnd, w, off * 1.8); wallGroup.add(hnd);
   }
 }
@@ -477,7 +496,7 @@ function wallTileMat(name, len) { // tiles keep their real size: marble 120x60 l
   const base = floorTexture(name), tex = base.map.clone(), marble = FLOORS[name].k === 'marble';
   tex.needsUpdate = true;
   tex.repeat.set(len / (marble ? 2.4 : FLOORS[name].len || 1), WALL_H / (marble ? 1.2 : 1));
-  return new THREE.MeshStandardMaterial({ map: tex, roughness: marble ? 0.2 : 0.6 });
+  return Object.assign(new THREE.MeshStandardMaterial({ map: tex, roughness: marble ? 0.2 : 0.6 }), { userData: { own: true } });
 }
 function clipSpans(spans, a, b) {
   return spans.map(([s, t]) => [Math.max(s, a), Math.min(t, b)]).filter(([s, t]) => t - s > 0.02);
@@ -646,10 +665,18 @@ const props = (it) => {
   const d = CATALOG[it.type];
   return { w: it.w ?? d.w, d: it.d ?? d.d, h: it.h ?? d.h, y: it.y ?? d.y ?? 0, color: it.color ?? d.color, drawers: it.drawers };
 };
+// Free a removed item's geometries (GPU buffers too). Materials come from catalog.js's shared cache and GLB clones share
+// geometry with the loaded model, so those stay. Before this, every rebuild (resize drag, colour, undo, variant) leaked them.
+function dropItemObj(uid) {
+  const o = itemObjs.get(uid);
+  if (!o) return;
+  o.removeFromParent(); itemObjs.delete(uid);
+  if (o.userData.ownGeo) o.traverse((x) => x.geometry?.dispose());
+}
 function buildItem(it) {
   const def = CATALOG[it.type];
   if (!def) return;
-  itemObjs.get(it.uid)?.removeFromParent();
+  dropItemObj(it.uid); invalidate();
   const g = new THREE.Group(), p = props(it);
   if (DETAIL.hq) def.build(g, p);
   else { // simple detail: one box per item, see-through for tall fixtures you look past (shower, curtain)
@@ -658,12 +685,13 @@ function buildItem(it) {
   }
   g.position.set(it.x, p.y, it.z);
   g.rotation.y = (it.rot || 0) * DEG;
-  g.userData.uid = it.uid;
+  g.userData.uid = it.uid; g.userData.ownGeo = !(DETAIL.hq && def.glb); // a GLB clone shares the loaded model's geometry
   itemGroup.add(g);
   itemObjs.set(it.uid, g);
 }
 function rebuildItems() {
-  itemGroup.clear(); itemObjs.clear();
+  for (const uid of [...itemObjs.keys()]) dropItemObj(uid);
+  itemGroup.clear();
   state.items.forEach(buildItem);
   select(findItem(selected?.uid) ? selected.uid : null);
 }
@@ -782,6 +810,7 @@ function resize() {
   const vh = VIEW, a = w / h;
   Object.assign(ortho, { left: (-vh * a) / 2, right: (vh * a) / 2, top: vh / 2, bottom: -vh / 2 });
   ortho.updateProjectionMatrix();
+  invalidate();
 }
 addEventListener('resize', resize);
 // Free area of #view for the plan: below the toolbar, above the hint, left of the map controls and the render panel (--rr).
@@ -1043,7 +1072,7 @@ function lockedMsg(what) { if (!isLocked(selected)) return false; flash(`Sabit e
 function rotateSel(deg) { if (!selected || lockedMsg('döndürmek')) return; selected.rot = (((selected.rot || 0) + deg) % 360 + 360) % 360; refreshSelected(); save(); renderSelPanel(); }
 function nudge(dx, dz) { if (lockedMsg('taşımak')) return; selected.x = snap(selected.x + dx); selected.z = snap(selected.z + dz); refreshSelected(); save(); }
 function dupSel() { const c = newItem({ ...selected, uid: uidSeq++, lock: undefined, fitted: undefined, x: mm(selected.x + 0.3), z: mm(selected.z + 0.3) }); state.items.push(c); buildItem(c); select(c.uid); save(); }
-function delSel() { if (!selected || lockedMsg('silmek')) return; state.items = state.items.filter((i) => i !== selected); itemObjs.get(selected.uid)?.removeFromParent(); select(null); save(); }
+function delSel() { if (!selected || lockedMsg('silmek')) return; state.items = state.items.filter((i) => i !== selected); dropItemObj(selected.uid); select(null); save(); }
 function restore(from, to) {
   flushShift();
   if (!from.length) return;
@@ -1082,12 +1111,12 @@ function remapPaint(fn, only, field = 'paint') {
   return old;
 }
 function rebuildStructure() { // WALLS / OPENINGS / ROOMS were edited in place (Yapı): redo everything built from them
-  for (const g of [wallGroup, roomGroup, ceilGroup]) g.traverse((o) => o.geometry?.dispose());
+  for (const g of [wallGroup, roomGroup, ceilGroup]) freeGroup(g);
   roomGroup.clear(); ceilGroup.clear(); roomMeshes.length = 0;
   buildWalls(); buildRooms();
   BOX.splice(0, 4, ...wallBox()); // Görünümü sıfırla fits the edited walls
   measure.refresh();
-  stopPT(); R.sync();
+  stopPT(); R.sync(); invalidate();
 }
 
 // ---------- walk ----------
@@ -1380,8 +1409,11 @@ function renderSelPanel() {
 const ITEM_SWATCHES = ['#f4f3ef', '#e8e2d8', '#d8c3a5', '#b88a5a', '#8a6545', '#5a3e2b', '#2b2b2b', '#111111', '#7d8a8f',
   '#9fb4c7', '#5d7287', '#2f3e46', '#8fa89a', '#3f5e4a', '#c98a6b', '#a8574a', '#e2c290', '#6b5b95'];
 let catFilter = 'Tümü', dragType = null, ghost = null;
-// Catalog thumbnails: each model rendered once into a data URL by a small offscreen renderer.
-const thumbs = new Map();
+// Catalog thumbnails: each model rendered once by a small offscreen renderer, one per task (queued, so the first load
+// and typing in the search box are not blocked by all of them at once), the PNG encoded off the main thread (toBlob
+// snapshots the canvas at the call, so the next thumbnail can reuse it). Resolves with an object URL kept for the page's
+// life (cached). Rendering + toDataURL of the 17 cards in one go used to block the first load for ~2 s.
+const thumbs = new Map(), thumbQueue = [];
 let thumbKit = null;
 // Free a throwaway model's geometries. Materials come from catalog.js's shared cache and GLB clones share geometry with the
 // loaded scene, so those stay.
@@ -1389,7 +1421,16 @@ const disposeModel = (g, d) => { if (!d.glb) g.traverse((o) => o.geometry?.dispo
 // view = camera direction from the model centre (x, y, z), scaled by the model size; the default is the catalog 3/4 view.
 function thumb(id, view = [0.85, 0.6, 1.7]) {
   const key = id + view;
-  if (thumbs.has(key)) return thumbs.get(key);
+  if (!thumbs.has(key)) thumbs.set(key, new Promise((ok, fail) => { if (thumbQueue.push({ id, view, ok, fail }) === 1) setTimeout(thumbNext); }));
+  return thumbs.get(key);
+}
+function thumbNext() {
+  const job = thumbQueue[0];
+  try { job.ok(thumbDraw(job.id, job.view)); } catch (err) { job.fail(err); }
+  thumbQueue.shift();
+  if (thumbQueue.length) setTimeout(thumbNext);
+}
+function thumbDraw(id, view) {
   if (!thumbKit) {
     const r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     r.setSize(240, 180, false); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.95;
@@ -1405,9 +1446,8 @@ function thumb(id, view = [0.85, 0.6, 1.7]) {
   cam.up.set(0, 1, 0); if (!view[0] && !view[2]) cam.up.set(0, 0, -1); // straight down: keep the front at the bottom
   cam.lookAt(c);
   r.render(sc, cam);
-  const url = r.domElement.toDataURL('image/png');
+  const url = new Promise((ok) => r.domElement.toBlob((b) => ok(b ? URL.createObjectURL(b) : '')));
   sc.remove(g); disposeModel(g, d);
-  thumbs.set(key, url);
   return url;
 }
 const VIEWS = { '3/4': [0.85, 0.6, 1.7], 'Ön': [0, 0.15, 2], 'Yan': [2, 0.15, 0], 'Arka': [-0.85, 0.6, -1.7], 'Üst': [0, 2, 0] };
@@ -1418,7 +1458,7 @@ function showModel(id) { // double-clicked catalog card: the model from every si
   const grid = box.querySelector('.mv'); grid.innerHTML = '';
   for (const [n, v] of Object.entries(VIEWS)) {
     const f = document.createElement('figure'), img = new Image(), c = document.createElement('figcaption');
-    img.src = thumb(id, v); img.alt = `${d.name} ${n}`; img.onclick = () => openViewer(id, v); c.textContent = n;
+    thumb(id, v).then((u) => { img.src = u; }, () => {}); img.alt = `${d.name} ${n}`; img.onclick = () => openViewer(id, v); c.textContent = n;
     f.append(img, c); grid.append(f);
   }
   const r = d.req && reqs().find((q) => q.id === d.req);
@@ -1477,7 +1517,7 @@ function renderCatalog() {
       const b = document.createElement('button'); b.className = 'card'; b.draggable = true;
       b.innerHTML = `<img alt="" draggable="false"><b></b><span>${Math.round(d.w * 100)} × ${Math.round(d.d * 100)} × ${Math.round(d.h * 100)} cm</span>`;
       b.querySelector('b').append(d.name);
-      const img = b.querySelector('img'); if (d.glb) loadGlb(d.glb).then(() => (img.src = thumb(id)), () => {}); else img.src = thumb(id);
+      const img = b.querySelector('img'); (d.glb ? loadGlb(d.glb).then(() => thumb(id)) : thumb(id)).then((u) => { img.src = u; }, () => {});
       let clickT; // single click adds, double click opens the detail view instead
       b.onclick = (e) => { if (e.detail < 2) clickT = setTimeout(() => addItem(id), 250); };
       b.ondblclick = () => { clearTimeout(clickT); showModel(id); };
@@ -1569,7 +1609,7 @@ function onDrop(e) {
 function dropGhost() {
   view.classList.remove('dropping');
   if (!ghost) return;
-  itemObjs.get(ghost.uid)?.removeFromParent(); itemObjs.delete(ghost.uid); ghost = null;
+  dropItemObj(ghost.uid); ghost = null;
 }
 function roomOf(it) {
   const r = ROOMS.find(([, , pts]) => pointInPoly(it.x, -it.z, pts));
@@ -1937,11 +1977,24 @@ function renderFrame() {
   else { renderPass.camera = gtao.camera = cam; composer.render(); }
 }
 const clock = new THREE.Clock();
+const lastDraw = { cam: null, m: new Float32Array(32), w: 0, h: 0, t: 0 };
+function camMoved(cam) { // camera pose or projection differs from the last drawn frame (controls, damping, walking, fits)
+  cam.updateMatrixWorld();
+  const a = cam.matrixWorld.elements, b = cam.projectionMatrix.elements, m = lastDraw.m;
+  let moved = lastDraw.cam !== cam;
+  for (let i = 0; i < 16; i++) if (m[i] !== Math.fround(a[i]) || m[16 + i] !== Math.fround(b[i])) { moved = true; m[i] = a[i]; m[16 + i] = b[i]; }
+  lastDraw.cam = cam;
+  return moved;
+}
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
   if (mode === 3) updateWalk(dt);
   activeCtl()?.update();
-  measure.update();
+  const changed = measure.update(), now = performance.now(), cv = renderer.domElement;
+  const moved = camMoved(activeCam()), sized = cv.width !== lastDraw.w || cv.height !== lastDraw.h;
+  if (!(moved || sized || changed || now < drawUntil || now - lastDraw.t >= DRAW_BEAT)) return;
+  lastDraw.w = cv.width; lastDraw.h = cv.height;
   renderFrame();
   if (!R.on) { labelR.render(scene, activeCam()); declutterLabels(); }
+  lastDraw.t = performance.now(); // the heartbeat counts from the end of a draw, so a slow GPU is not kept busy by it
 });
