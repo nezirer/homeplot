@@ -1,3 +1,4 @@
+import { ask } from './dialogs.js';
 // Header variant switcher (▾ menu) and the Karşılaştır overlay (before/after slider, side by side).
 // api = { store (variants.js), save(), design() -> active JSON, fresh() -> fresh-plan JSON, switchTo(id), capture(ids, viewMode 1|2|3) -> { urls, w, h }, mode() -> the app's current mode, flash(msg) }
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
@@ -12,10 +13,10 @@ export function initVariants(api) {
   const sync = () => { btn.textContent = nameOf(store.active()) + ' ▾'; };
   const close = () => (menu.hidden = true);
   const nextName = () => { const n = store.index().list.map((v) => v.name); let i = n.length + 1; while (n.includes('Tasarım ' + i)) i++; return 'Tasarım ' + i; };
-  const guard = (fn) => () => { close(); try { fn(); } catch (err) { console.error(err); flash('Varyant kaydedilemedi: ' + (err.message || err)); } };
+  const guard = (fn) => async () => { close(); try { await fn(); } catch (err) { console.error(err); flash('Varyant kaydedilemedi: ' + (err.message || err)); } };
 
-  const make = (json) => {
-    const name = prompt('Yeni varyantın adı', nextName())?.trim();
+  const make = async (json) => {
+    const name = (await ask('Yeni varyantın adı', { value: nextName() }))?.trim();
     if (!name) return;
     api.save();
     const id = store.create(name, json());
@@ -25,14 +26,14 @@ export function initVariants(api) {
   const actions = [
     ['Yeni varyant (kopya)', () => make(api.design)],
     ['Yeni varyant (boş başlangıç planı)', () => make(api.fresh)],
-    ['Yeniden adlandır', () => {
-      const id = store.active(), name = prompt('Varyantın yeni adı', nameOf(id))?.trim();
+    ['Yeniden adlandır', async () => {
+      const id = store.active(), name = (await ask('Varyantın yeni adı', { value: nameOf(id) }))?.trim();
       if (name) { store.rename(id, name); sync(); }
     }],
-    ['Sil', () => {
+    ['Sil', async () => {
       const id = store.active(), name = nameOf(id);
       if (store.index().list.length < 2) return flash('Son varyant silinemez.');
-      if (!confirm(`"${name}" varyantı silinsin mi? Bu geri alınamaz. Notlar ve istekler korunur.`)) return;
+      if (!await ask(`"${name}" varyantı silinsin mi? Bu geri alınamaz. Notlar ve istekler korunur.`)) return;
       api.save(); store.remove(id); api.switchTo(null, false); sync(); // no save after remove: it would write the deleted design over the new active one
       flash(`"${name}" silindi, "${nameOf(store.active())}" açıldı. Geri al geçmişi temizlendi.`);
     }],

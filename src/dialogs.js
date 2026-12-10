@@ -75,3 +75,26 @@ export function validityText(el) {
 }
 addEventListener('invalid', (e) => { const el = e.target; el.setCustomValidity(''); const t = validityText(el); if (t) el.setCustomValidity(t); }, true);
 addEventListener('input', (e) => { if (e.target.setCustomValidity && e.target.validationMessage) e.target.setCustomValidity(''); }, true);
+
+// Keep application-level shortcuts from affecting the window underneath this dialog.
+addEventListener('keydown', (e) => { if (document.querySelector('.ask-dialog[open]')) e.stopImmediatePropagation(); }, true);
+
+// Small confirmation and text-entry dialogs, including when another modal is already open.
+export function ask(message, { value, confirmLabel = 'Onayla' } = {}) {
+  return new Promise((resolve) => {
+    const dialog = document.createElement('dialog'), form = document.createElement('form');
+    dialog.className = 'ask-dialog'; dialog.setAttribute('aria-label', message); form.method = 'dialog';
+    const text = document.createElement('p'); text.textContent = message; form.append(text);
+    let input;
+    if (value !== undefined) { input = document.createElement('input'); input.value = value; input.setAttribute('aria-label', message); input.maxLength = 80; form.append(input); }
+    const row = document.createElement('div'); row.className = 'row';
+    const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = 'Vazgeç';
+    const ok = document.createElement('button'); ok.type = 'submit'; ok.className = 'on'; ok.textContent = confirmLabel;
+    row.append(cancel, ok); form.append(row); dialog.append(form); document.body.append(dialog);
+    const finish = (result) => { dialog.close(); dialog.remove(); resolve(result); };
+    cancel.onclick = () => finish(value === undefined ? false : null);
+    form.onsubmit = (e) => { e.preventDefault(); finish(input ? input.value : true); };
+    dialog.addEventListener('cancel', (e) => { e.preventDefault(); finish(value === undefined ? false : null); });
+    dialog.showModal(); (input || cancel).focus(); if (input) input.select();
+  });
+}

@@ -7,6 +7,7 @@ import { KINDS, STATES, RUNNERS, BASE_HINT, MAX_IMAGES, isActive, runnerStatus, 
   SCALE_MAX, SCALE_MIN_PX, segPx, mpp, toImage, toScreen, fitView, zoomAt, pinchView, clampPt, parseLength, trNum, mppText, pctText,
   scaleReport, scaleWarning, scaleInput, dropImage } from './ai-ui-logic.js';
 import { cleanName } from './projects.js';
+import { ask } from './dialogs.js';
 
 const $ = (s) => document.querySelector(s);
 const ls = (() => { try { return localStorage; } catch { return null; } })();
@@ -87,7 +88,7 @@ function initSettings() {
   const key = $('#aiKey');
   key.onchange = async () => { const v = key.value.trim(); if (!v) return; if (await put({ apiKey: v }, 'Anahtar kaydedildi.')) key.value = ''; };
   key.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); key.dispatchEvent(new Event('change')); } };
-  $('#aiKeyDel').onclick = () => { if (confirm('Kayıtlı API anahtarı bu bilgisayardan silinsin mi?')) put({ apiKey: '' }, 'Anahtar silindi.'); };
+  $('#aiKeyDel').onclick = async () => { if (await ask('Kayıtlı API anahtarı bu bilgisayardan silinsin mi?')) put({ apiKey: '' }, 'Anahtar silindi.'); };
   // own reset (capture: runs before app.js's generic data-def reset, which would not know the server); keeps the key
   pane.addEventListener('click', (e) => {
     if (e.target.id !== 'aiReset') return;
@@ -260,7 +261,7 @@ export const openDock = () => { setDockOpen(true); renderDock(); };
 export const onRetry = (f) => { retryHook = f; renderDock(); };
 // fix-notes: POST /api/jobs/<id>/undo puts the plan before the job back (only while the plan is still the job's result).
 async function undoJob(j, btn) {
-  if (!confirm(`"${j.title || j.project}" planı, notlar işinden önceki haline dönsün mü? İşin plana yaptığı değişiklikler geri alınır.`)) return;
+  if (!await ask(`"${j.title || j.project}" planı, notlar işinden önceki haline dönsün mü? İşin plana yaptığı değişiklikler geri alınır.`)) return;
   btn.disabled = true;
   const r = await fetch(`/api/jobs/${encodeURIComponent(j.id)}/undo`, { method: 'POST' }).catch(() => null);
   if (!r?.ok) {
@@ -280,7 +281,7 @@ function initAppHooks() {
   if (fix) fix.onclick = async () => {
     const inp = notesInput ? await notesInput().catch(() => null) : null;
     if (inp && !inp.open) { flash('Açık not yok: önce Not aracıyla plana not bırak.'); return; }
-    if (!confirm('Açık notlar Claude Code\'a verilsin mi? Notlara göre planı değiştirebilir. Sonucu beğenmezsen işin kartındaki "Önceki plana dön" eski planı geri getirir.')) return;
+    if (!await ask('Açık notlar Claude Code\'a verilsin mi? Notlara göre planı değiştirebilir. Sonucu beğenmezsen işin kartındaki "Önceki plana dön" eski planı geri getirir.')) return;
     fix.disabled = true; const label = fix.textContent; fix.textContent = 'Gönderiliyor…';
     try { await startJob('fix-notes', inp ? { notes: inp.notes, ...(inp.photos?.length ? { photos: inp.photos } : {}) } : {}, { runner: 'claude-code' }); flash('Notları uygulama işi başladı (Yapay zekâ işleri).'); }
     catch (e) { flash(e.message); }

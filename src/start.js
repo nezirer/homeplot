@@ -4,7 +4,7 @@ import { ID, HOME, keys, copyData, removeData, markOpened, readList, lastProject
 import { initAI, initNewPhoto, openSettings, onRetry } from './ai-ui.js';
 import * as aiUi from './ai-ui.js'; // planJobs / openDock: guarded until they exist
 import { initNewDxf } from './dxf-ui.js';
-import { modals } from './dialogs.js';
+import { modals, ask } from './dialogs.js';
 
 const $ = (s) => document.querySelector(s);
 // Access token (serve.py): a tab opened without the launcher's ?t= link has no token cookie. Viewing still works; every
@@ -104,6 +104,7 @@ async function showStart(msg = '') {
     dxf = initNewDxf($('#newBox'), { list: serverList, put: putPlan, go });
     $('#startSet').onclick = () => openSettings();
     wireNew();
+    initStartCatalog();
     addEventListener('ai-job', (e) => { if (e.detail.kind === 'plan-from-image' && e.detail.state === 'done') showStart(); });
     addEventListener('ai-jobs', ghosts);
     onRetry((inp) => { openNew(); photo.restore(inp); showStep(2); }); // a failed plan job: the same images, hint and scale
@@ -129,12 +130,12 @@ async function showStart(msg = '') {
     planOf(p.id).then((plan) => { const s = thumb(plan); s.onclick = () => go(p.id); card.prepend(s); }, () => {});
     card.querySelector('[data-a=open]').onclick = () => go(p.id);
     card.querySelector('[data-a=rename]').onclick = () => act(async () => {
-      const name = cleanName(prompt('Projenin yeni adı', p.name));
+      const name = cleanName(await ask('Projenin yeni adı', { value: p.name }));
       if (!name || name === p.name) return;
       await putPlan(p.id, { ...(await planOf(p.id)), name });
     });
     card.querySelector('[data-a=copy]').onclick = () => act(async () => {
-      const name = cleanName(prompt('Kopyanın adı (proje kimliği bu addan oluşur)', cleanName(`${p.name} (kopya)`)));
+      const name = cleanName(await ask('Kopyanın adı (proje kimliği bu addan oluşur)', { value: cleanName(`${p.name} (kopya)`) }));
       if (!name) return; // cancelled
       const id = slug(name, list.map((x) => x.id));
       await putPlan(id, { ...(await planOf(p.id)), name }, { create: true });
@@ -144,7 +145,7 @@ async function showStart(msg = '') {
       if (!r?.ok) return 'Proje kopyalandı ama renderlar kopyalanamadı' + (r ? ` (HTTP ${r.status}).` : '.');
     });
     del.onclick = () => p.id !== HOME && act(async () => {
-      if (!confirm(`"${p.name}" projesi silinsin mi? Planı, renderları ve bu tarayıcıdaki tasarımı, varyantları, notları silinir. Bu geri alınamaz.`)) return;
+      if (!await ask(`"${p.name}" projesi silinsin mi? Planı, renderları ve bu tarayıcıdaki tasarımı, varyantları, notları silinir. Bu geri alınamaz.`)) return;
       const r = await fetch(`projects/${p.id}`, { method: 'DELETE' }).catch(() => null);
       if (!r?.ok) throw new Error('Proje klasörü silinemedi' + (r ? ` (HTTP ${r.status})` : ''));
       try { removeData(ls, p.id); } catch {}
@@ -260,4 +261,35 @@ function openNew() {
       go(id);
     } catch (er) { err.textContent = er.message; go_.disabled = false; }
   };
+}
+
+// Browse models without opening a project. Render only cards near the viewport.
+async function initStartCatalog() {
+  const grid = $('#startCatGrid'), search = $('#startCatSearch');
+  try {
+    const { CATALOG, loadModels, loadGlb } = await import('./catalog.js');
+    const { thumb } = await import('./catalog-thumbs.js');
+    await loadModels();
+    let observer;
+    const render = () => {
+      observer?.disconnect(); grid.replaceChildren();
+      observer = new IntersectionObserver((entries) => entries.forEach(({ target, isIntersecting }) => {
+        if (!isIntersecting) return; observer.unobserve(target);
+        const { id, glb } = target.dataset;
+        (glb ? loadGlb(glb) : Promise.resolve()).then(() => thumb(id)).then((url) => { target.src = url; }).catch(console.error);
+      }), { rootMargin: '200px' });
+      const q = search.value.trim().toLocaleLowerCase('tr');
+      for (const [id, d] of Object.entries(CATALOG)) {
+        if (q && !(d.name + ' ' + d.cat).toLocaleLowerCase('tr').includes(q)) continue;
+        const card = document.createElement('div'); card.className = 'card';
+        const img = document.createElement('img'); img.alt = ''; img.dataset.id = id; if (d.glb) img.dataset.glb = d.glb;
+        const name = document.createElement('b'); name.textContent = d.name;
+        const category = document.createElement('span'); category.textContent = d.cat;
+        const size = document.createElement('span'); size.textContent = `${Math.round(d.w * 100)} × ${Math.round(d.d * 100)} × ${Math.round(d.h * 100)} cm`;
+        card.append(img, name, category, size); grid.append(card); observer.observe(img);
+      }
+      if (!grid.children.length) grid.textContent = 'Sonuç yok.';
+    };
+    search.addEventListener('input', render); render();
+  } catch (err) { console.error(err); grid.textContent = 'Katalog yüklenemedi.'; }
 }

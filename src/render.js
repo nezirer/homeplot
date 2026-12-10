@@ -1,6 +1,7 @@
 // Render studio: full-screen overlay (gallery, camera views, light, window view); Yeni render runs the path tracer (three-gpu-pathtracer, loaded on first use) in a modal with its own renderer, saved viewpoints
 // (state.views) and daylight from the real sun position (state.site). Wired up by initRender() from app.js.
 import * as THREE from 'three';
+import { ask } from './dialogs.js';
 import { sunPosition, sunVector, ISTANBUL } from './sun.js';
 import { SKIES, PHOTO, PHOTO_KEY, skyThumb, skyOf, setSky, isEvening, isPanorama, photoLayout } from './skies.js';
 import { lampPoints } from './lamps.js';
@@ -302,7 +303,7 @@ export function initRender(ctx) {
   $('#rpViewX').onclick = closeRender;
   $('#rpAgain').onclick = () => { const c = shown?.cam; if (!c) return; closeRender(); goView(c); startPT(); };
   $('#rpDel').onclick = async () => {
-    if (!shown || !confirm('Bu render silinsin mi?')) return;
+    if (!shown || !await ask('Bu render silinsin mi?')) return;
     const ok = (await fetch(RURL + shown.file, { method: 'DELETE' }).catch(() => ({}))).ok;
     if (!ok) return flash('Silinemedi.');
     closeRender(); loadGallery();
@@ -349,13 +350,18 @@ export function initRender(ctx) {
     if (!cameraMenu.hidden) $('#cameraRender').focus();
   };
   $('#cameraRender').onclick = () => {
-    closeCamera();
+    closeCamera(); cameraButton.focus();
     if (getMode() === 1) setMode(2);
     openStudio(true);
   };
   $('#shot').addEventListener('click', closeCamera);
   document.addEventListener('pointerdown', (e) => { if (!cameraMenu.contains(e.target) && e.target !== cameraButton) closeCamera(); });
-  cameraMenu.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeCamera(); cameraButton.focus(); } });
+  cameraMenu.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.stopPropagation(); closeCamera(); cameraButton.focus(); return; }
+    const items = [...cameraMenu.querySelectorAll('[role=menuitem]')], i = items.indexOf(document.activeElement);
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : e.key === 'ArrowDown' ? (i + 1) % items.length : e.key === 'ArrowUp' ? (i - 1 + items.length) % items.length : -1;
+    if (next >= 0) { e.preventDefault(); items[next].focus(); }
+  });
   studio.addEventListener('click', (e) => { if (e.target === studio) openStudio(false); });
   $('#rsClose').onclick = () => openStudio(false);
   $('#rpStart').onclick = startPT;

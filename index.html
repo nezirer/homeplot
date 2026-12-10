@@ -95,8 +95,7 @@
   #reqThumbs button { position: absolute; top: -4px; right: -4px; padding: 0 5px; border-radius: 50%; }
   #reqErr { color: #e5484d; }
   /* selection panel */
-  /* Overlays in #view: one layout. Top row (12 px): #clearBadge left, #tools centred, #mapCtl right. Panels start below the
-     toolbar (--ot) in the right column left of #mapCtl. */
+  /* View controls: tools and map controls on the right; their panels open beside them. */
   #view { --ot: 60px; }
   #selPanel { position: absolute; top: var(--ot); right: 108px; z-index: 2; width: 300px; max-width: calc(100% - 72px); max-height: calc(100% - var(--ot) - 56px); overflow-y: auto; background: #fff; padding: 12px; border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.15); }
   /* Katalog handle: a tab on the view's left edge (= the sidebar's right edge when open), vertical text; always shows its label */
@@ -192,12 +191,13 @@
     .setpanes { min-height: 0; }
   }
   /* start screen (start.js): project cards */
-  body.start > :not(#start, #newModal, #setModal, #aiJobs, script) { display: none !important; }
+  body.start > :not(#start, #newModal, #setModal, #aiJobs, .ask-dialog, script) { display: none !important; }
   body.start { display: block; overflow: auto; }
   #start[hidden] { display: none; }
   #start > header .brand { flex: 1; }
   #startMsg { margin: 14px 18px 0; color: #b3261e; } #startMsg:empty { display: none; }
   #projGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; padding: 18px; }
+  #startCatalog { padding: 0 18px 24px; } #startCatalog h2 { margin: 0 0 12px; } #startCatSearch { display: block; width: min(360px, 100%); margin: 6px 0 14px; } #startCatGrid .card { cursor: default; } #startCatGrid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
   .proj { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
   .proj svg { width: 100%; aspect-ratio: 4 / 3; background: var(--soft); border-radius: 8px; cursor: pointer; }
   .proj svg .wall { stroke: var(--ink); stroke-linecap: square; fill: none; } .proj svg .room { fill: #e9e2d6; }
@@ -346,6 +346,8 @@
   /* render studio (render.js): full-screen overlay (z 40; the viewer is 41, the path tracer 45): gallery left, settings right */
   #rpStudio { position: fixed; inset: 0; z-index: 40; background: rgba(15,17,20,.45); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 20px; }
   .rs-window { width: min(1200px, 100%); height: min(850px, 100%); min-height: 0; display: flex; flex-direction: column; background: var(--bg); border-radius: 14px; overflow: hidden; box-shadow: 0 12px 48px rgba(0,0,0,.28); }
+  .ask-dialog { max-width: min(440px, calc(100vw - 32px)); border: 1px solid var(--line); border-radius: 12px; padding: 20px; background: var(--panel); color: var(--ink); box-shadow: 0 12px 48px rgba(0,0,0,.28); }
+  .ask-dialog::backdrop { background: rgba(15,17,20,.5); } .ask-dialog p { margin: 0 0 16px; white-space: pre-wrap; } .ask-dialog input { width: 100%; margin-bottom: 16px; } .ask-dialog .row { justify-content: flex-end; }
   #cameraMenu { position: absolute; right: 0; bottom: calc(100% + 8px); min-width: 160px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 4px 16px rgba(0,0,0,.16); }
   #cameraMenu[hidden] { display: none; } #cameraMenu button { display: block; width: 100%; text-align: left; border: 0; box-shadow: none; }
   #rpStudio[hidden], #rpStudio [hidden][hidden] { display: none; } /* doubled: beats the display rules below */
@@ -725,6 +727,7 @@
   <header><h1 class="brand">Homeplot · Projeler</h1><button id="startSet" title="Yapay zekâ ayarları: Claude Code ya da API anahtarı">Ayarlar</button><button id="newProj" class="on">Yeni proje</button></header>
   <p id="startMsg" role="alert"></p>
   <div id="projGrid" aria-label="Projeler"></div>
+  <section id="startCatalog"><h2>Katalog</h2><label for="startCatSearch">Model ara</label><input id="startCatSearch" type="search" placeholder="Model veya kategori"><div id="startCatGrid" class="cat-grid"></div></section>
 </div>
 <div id="newModal" hidden><form id="newBox" role="dialog" aria-modal="true" aria-labelledby="newTitle" data-step="1" data-kind="rect">
   <header><button type="button" class="linkb" id="newBack" hidden>← Geri</button><h2 id="newTitle">Yeni proje</h2><button type="button" class="x" aria-label="Kapat">✕</button></header>
