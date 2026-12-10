@@ -58,7 +58,7 @@
   input[type=color] { width: 36px; height: 28px; border: 1px solid var(--line); border-radius: 6px; padding: 2px; background: #fff; }
   body[data-tool="floor"] #floorOpts { display: grid; grid-template-columns: repeat(2, 148px); gap: 3px; }
   /* Zemin: the list docks at the view's left edge (not over the middle of the plan), full names */
-  @media (min-width: 761px) { body[data-tool="floor"] #toolOpts { left: 12px; transform: none; max-height: calc(100% - var(--ot) - 56px); overflow-y: auto; } }
+  @media (min-width: 761px) { body[data-tool="floor"] #toolOpts { left: 44px; transform: none; max-height: calc(100% - var(--ot) - 56px); overflow-y: auto; } }
   #floorOpts button { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 3px 6px; font-size: 12px; text-align: left; border-radius: 6px; }
   #floorOpts button span { overflow-wrap: anywhere; line-height: 1.2; }
   #floorOpts button::before { content: ""; flex: none; width: 14px; height: 14px; border-radius: 4px; background: var(--sw); border: 1px solid rgba(0,0,0,.15); }
@@ -98,8 +98,12 @@
   #view { --ot: 60px; --rr: 0px; }
   body.rp #view { --rr: 312px; }
   #selPanel { position: absolute; top: var(--ot); right: calc(60px + var(--rr)); z-index: 2; width: 300px; max-width: calc(100% - 72px - var(--rr)); max-height: calc(100% - var(--ot) - 56px); overflow-y: auto; background: #fff; padding: 12px; border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.15); }
+  /* Katalog handle: a tab on the view's left edge (= the sidebar's right edge when open), vertical text; always shows its label */
+  #sideToggle { position: absolute; left: 0; top: 50%; transform: translateY(-50%); z-index: 3; flex-direction: column; padding: 10px 6px; border-left: 0; border-radius: 0 10px 10px 0; box-shadow: 0 2px 10px rgba(0,0,0,.15); }
+  #sideToggle .lbl { display: inline !important; writing-mode: vertical-rl; }
+  body[data-tool="floor"] #toolOpts, #selPanel.left { left: 44px; }
   #selPanel[hidden] { display: none; }
-  #selPanel.left { right: auto; left: 12px; } /* item under the right column: the panel moves to the other side */
+  #selPanel.left { right: auto; } /* item under the right column: the panel moves to the other side */
   #selPanel h2 { justify-content: space-between; margin-bottom: 2px; }
   #selRoom { color: var(--mute); font-size: 13px; margin-bottom: 8px; }
   .sw { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; flex: 1; }
@@ -370,7 +374,7 @@
   /* small/touch screens: the mouse hint would cover the plan; only short flash messages show */
   @media (max-width: 760px) { #hint:not(.flash) { display: none; } }
   @media (max-width: 760px) { main { grid-template-columns: 1fr; grid-template-rows: 55% 45%; } aside { order: 2; border-right: 0; border-top: 1px solid var(--line); }
-    body.noside main { grid-template-rows: 1fr; } /* ☰ closed: the view takes the whole height */ }
+    body.noside main { grid-template-rows: 1fr; } /* Katalog closed: the view takes the whole height */ }
   /* phone: panels dock as a bottom sheet over the sidebar half, so the plan stays visible */
   @media (max-width: 760px) {
     body.rp #view { --rr: 0px; }
@@ -451,7 +455,6 @@
 <a class="skip" id="skipTools" href="#tools">Görünüm araçlarına geç</a>
 <header>
   <button id="projBtn" title="Tüm projeler (evler): aç, kopyala, yeni proje">Projeler</button>
-  <button id="sideToggle" title="Sol menüyü aç/kapa" aria-label="Sol menüyü aç/kapa"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" style="display:block"><path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
   <h1 class="brand" id="brand">Homeplot</h1>
   <nav class="tabs" aria-label="Görünüm">
     <button data-mode="1">1 · Plan</button>
@@ -489,7 +492,7 @@
   <div class="cmp-stage"></div>
 </div>
 <main>
-  <aside>
+  <aside id="side">
     <section>
       <h2>Katalog istekleri <small id="reqCount"></small></h2>
       <div id="reqList"></div>
@@ -525,6 +528,7 @@
     </section>
   </aside>
   <div id="view">
+    <button id="sideToggle" class="ib" title="Katalog panelini aç/kapa (Katalog istekleri + Katalog)" aria-expanded="true" aria-controls="side"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11V8a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v3M3 13a2 2 0 0 1 4 0v2h10v-2a2 2 0 0 1 4 0v5H3zM6 18v2M18 18v2"/></svg><span class="lbl">Katalog</span></button>
     <button id="lowBtn" aria-pressed="true" title="Duvarları alçalt / tam yükseklik (H)">Yarım duvar <small>H</small></button>
     <button id="notesBtn" aria-expanded="false" aria-controls="notesPanel">Notlar</button>
     <div id="notesPanel" hidden>
