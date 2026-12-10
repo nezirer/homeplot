@@ -127,6 +127,9 @@
   .pin.cur { outline: 3px solid var(--sel); }
   #noteBox { position: absolute; bottom: 48px; right: calc(12px + var(--rr)); z-index: 3; width: 300px; max-width: calc(100% - 24px); background: #fff; padding: 12px; border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.15); }
   #notesBtn { position: absolute; bottom: 12px; right: calc(12px + var(--rr)); z-index: 4; box-shadow: 0 2px 10px rgba(0,0,0,.15); }
+  #lowBtn { position: absolute; bottom: 52px; right: calc(12px + var(--rr)); z-index: 4; box-shadow: 0 2px 10px rgba(0,0,0,.15); }
+  #lowBtn[aria-pressed="true"] { background: #2b2b2b; color: #fff; }
+  body:not([data-mode="2"]) #lowBtn, #view:has(#notesPanel:not([hidden])) #lowBtn { display: none; }
   #notesPanel { position: absolute; bottom: 48px; right: calc(12px + var(--rr)); z-index: 3; width: 300px; max-width: calc(100% - 24px); max-height: calc(100% - var(--ot) - 56px); overflow-y: auto; background: #fff; padding: 12px; border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.15); }
   #notesPanel[hidden] { display: none; }
   #notesPanel h2 { justify-content: space-between; align-items: center; }
@@ -522,6 +525,7 @@
     </section>
   </aside>
   <div id="view">
+    <button id="lowBtn" aria-pressed="true" title="Duvarları alçalt / tam yükseklik (H)">Yarım duvar <small>H</small></button>
     <button id="notesBtn" aria-expanded="false" aria-controls="notesPanel">Notlar</button>
     <div id="notesPanel" hidden>
       <h2>Notlar <small id="noteCount"></small><button class="x" id="notesClose" aria-label="Kapat">✕</button></h2>

@@ -11,3 +11,6 @@ projects/zz-*/
 __pycache__/
 # AI job records and inputs (floor-plan photos)
 jobs/
+# the owner's real flat: project, photos and notes (personal data, never committed)
+projects/evim/
+ozel/
