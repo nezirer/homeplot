@@ -89,6 +89,9 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - Tool bar to the right: move `#tools` (Taşı, Duvar boya, Zemin, Not, Ölç, Yapı) from the top centre to the right
   edge, as a vertical bar next to the view controls (`#mapCtl`: reset, zoom, labels); tool popovers and the Yapı
   panel then open beside it instead of over the top of the plan.
+- Marble: ready-made marble surfaces for walls and floors (e.g. Carrara, Calacatta, Emperador, Nero Marquina,
+  travertine; CC0 photo textures instead of today's sparse drawn veins) and marble details: slab / tile size, grout
+  width and colour, vein direction and scale, polished vs honed finish, bookmatched slabs.
 - Rooms by hand: select a room in the plan and name it, and add the next room yourself; today a room only comes from
   closed walls (Duvar çiz / "Odaları duvarlardan oluştur"), so after one manual room there is no way to add another.
 - UI polish: dialogs instead of `prompt`/`confirm`, keyboard access to file pickers, phone layout of Liste.
