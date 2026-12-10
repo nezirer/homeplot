@@ -328,7 +328,7 @@ function buildWalls() {
     for (const c of cuts) {
       if (c.s > cur) pieces.push([cur, c.s, 0, wallH]);
       if (c.z0 > 0.01) pieces.push([c.s, c.e, 0, c.z0]);
-      if (c.z1 < wallH - 0.01) pieces.push([c.s, c.e, c.z1, wallH]);
+      if (c.z1 < wallH - 0.01) pieces.push([c.s, c.e, c.z1, wallH, c.kind !== 'W' && c.kind !== 'G']); // over a door: hidden in plan, which reads as a cut
       if (c.kind === 'W') {
         addAll(glazing(w, t, c.s, c.e, c.z0, c.z1).meshes);
         addWindowSill(w, t, c);
@@ -339,7 +339,7 @@ function buildWalls() {
       } else {
         const fd = t + 0.03, f = 0.05; // door casing
         addAll([boxAlongWall(w, fd, c.s, c.s + f, 0, c.z1, DOORFRAME_MAT), boxAlongWall(w, fd, c.e - f, c.e, 0, c.z1, DOORFRAME_MAT),
-          boxAlongWall(w, fd, c.s, c.e, c.z1 - f, c.z1, DOORFRAME_MAT)]);
+          planHide(boxAlongWall(w, fd, c.s, c.e, c.z1 - f, c.z1, DOORFRAME_MAT))]);
         if (c.kind === 'E') { const d = boxAlongWall(w, 0.06, c.s + f, c.e - f, 0, c.z1 - f, DOOR_MAT); wallGroup.add(d); colliders.push(rectOf(d)); addEntrancePanels(w, c, f); }
         if (c.kind === 'D') addDoorLeaf(w, t, c, f);
       }
@@ -355,11 +355,12 @@ function buildWalls() {
       wallGroup.add(boxAlongWall(w, 0.05, 0, len, WALL_H - 0.05, WALL_H, FRAME_MAT));
       const g = boxAlongWall(w, 0.012, 0, len, wallH, WALL_H - 0.05, GLASS_MAT); g.castShadow = false; wallGroup.add(g);
     }
-    for (let [s, e, y0, y1p] of pieces) {
+    for (let [s, e, y0, y1p, overDoor] of pieces) {
       if (y0 >= cut) continue;
       y1p = Math.min(y1p, cut); // section cut: a real top face instead of squashing the wall (doors and windows keep their size)
       const m = boxAlongWall(w, t, s, e, y0, y1p, mats);
       m.userData.wall = wi;
+      if (overDoor) planHide(m);
       wallGroup.add(m);
       if (y0 < 0.5) colliders.push(rectOf(m));
     }
@@ -393,6 +394,9 @@ function addWindowSill(w, t, c) {
 }
 const HANDLE_MAT = new THREE.MeshStandardMaterial({ color: '#1a1a1a', roughness: 0.4, metalness: 0.4 });
 const PANEL_MAT = new THREE.MeshStandardMaterial({ color: '#fbfbf9', roughness: 0.45 });
+// plan view = a cut below the lintels, so door openings read as gaps (setMode toggles userData.plan objects)
+const planHide = (o) => { o.userData.plan = 'hide'; o.visible = mode !== 1; return o; };
+const SWING_MAT = new THREE.LineBasicMaterial({ color: '#4a4a48' });
 function addDoorLeaf(w, t, c, f) {
   const [x1, y1, x2, y2] = w, L = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1) / L, uy = (y2 - y1) / L;
   const mid = (c.s + c.e) / 2, cx = x1 + ux * mid, cy = y1 + uy * mid;
@@ -430,6 +434,12 @@ function addDoorLeaf(w, t, c, f) {
   g.rotation.y = Math.atan2(best.ny, best.nx);
   wallGroup.add(g);
   doorSwings.push({ hx, hy, ox: best.nx, oy: best.ny, cx: dir * ux, cy: dir * uy, r: W });
+  // plan symbol: quarter arc from the closed leaf's tip to the open leaf's tip (plan mode only, see setMode)
+  const a0 = Math.atan2(dir * uy, dir * ux), da = Math.atan2(best.ny, best.nx) - a0, step = Math.atan2(Math.sin(da), Math.cos(da)) / 24;
+  const arc = new THREE.Line(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 25 }, (_, i) =>
+    new THREE.Vector3(hx + W * Math.cos(a0 + i * step), 0.02, -(hy + W * Math.sin(a0 + i * step))))), SWING_MAT);
+  arc.userData.plan = 'only'; arc.visible = mode === 1;
+  wallGroup.add(arc);
   g.updateMatrixWorld(true);
   colliders.push(rectOf(g));
 }
@@ -759,6 +769,7 @@ function setMode(m) {
   if (m !== 3 && plc.isLocked) plc.unlock();
   planCtl.enabled = m === 1; orbit.enabled = m === 2;
   ceilGroup.visible = m === 3;
+  for (const o of wallGroup.children) if (o.userData.plan) o.visible = (o.userData.plan === 'only') === (m === 1);
   renderer.toneMappingExposure = m === 3 ? 1.05 : 0.9; // env map adds light; 1.45 washed out
   labelR.domElement.style.display = m === 3 ? 'none' : '';
   syncSel();
@@ -774,6 +785,7 @@ function setMode(m) {
   paintMarks();
 }
 const LOW_H = WALL_H * 0.42, LOW_CUT = [new THREE.Plane(new THREE.Vector3(0, -1, 0), LOW_H + 0.01)];
+function toggleLow() { const c = $('#lowWalls'); c.checked = !c.checked; c.dispatchEvent(new Event('change')); }
 const isLow = () => mode === 2 && $('#lowWalls').checked;
 function applyWallHeight() { // low walls = dollhouse section: walls are rebuilt cut at LOW_H; the plane cuts doors, windows and tall built-ins at the same height
   if (isLow() !== builtLow) return buildWalls(); // buildWalls calls back here
@@ -1056,6 +1068,7 @@ addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.code === 'KeyZ') { e.preventDefault(); return e.shiftKey ? redo() : undo(); }
   if ((e.metaKey || e.ctrlKey) && e.code === 'KeyY') { e.preventDefault(); return redo(); }
   if ((e.metaKey || e.ctrlKey) && e.code === 'KeyD' && selected && mode !== 3) { e.preventDefault(); return dupSel(); }
+  if (e.code === 'KeyH' && mode === 2 && !(e.metaKey || e.ctrlKey || e.altKey)) return toggleLow();
   if (mode === 3 || !selected) return;
   const step = e.shiftKey ? 0.01 : 0.05;
   const act = {
@@ -1218,7 +1231,8 @@ function buildUI() {
     b.onclick = () => { currentFloor = n; fo.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); };
     fo.appendChild(b);
   });
-  $('#lowWalls').onchange = (e) => { try { localStorage.setItem('ev-lowwalls', e.target.checked ? '1' : '0'); } catch {} applyWallHeight(); };
+  $('#lowWalls').onchange = (e) => { try { localStorage.setItem('ev-lowwalls', e.target.checked ? '1' : '0'); } catch {} $('#lowBtn').setAttribute('aria-pressed', String(e.target.checked)); applyWallHeight(); };
+  $('#lowBtn').onclick = toggleLow;
   const setSide = (hide) => { document.body.classList.toggle('noside', hide); $('#sideToggle').setAttribute('aria-expanded', String(!hide)); resize(); try { localStorage.setItem('ev-noside', hide ? '1' : ''); } catch {} };
   $('#sideToggle').onclick = () => setSide(!document.body.classList.contains('noside'));
   try { if (localStorage.getItem('ev-noside')) setSide(true); } catch {}
@@ -1245,6 +1259,7 @@ function buildUI() {
   $('#setModal').onclick = (e) => { if (e.target.id === 'setModal' || e.target.classList.contains('x')) $('#setModal').hidden = true; };
   addEventListener('keydown', (e) => { if (e.code === 'Escape') $('#setModal').hidden = true; });
   $('#lowWalls').checked = pref('ev-lowwalls', '1') === '1';
+  $('#lowBtn').setAttribute('aria-pressed', String($('#lowWalls').checked));
   $('#snapStep').value = String(SNAP.step = +pref('ev-snap', '0.02') || 0.02);
   $('#snapStep').onchange = (e) => { SNAP.step = +e.target.value; setPref('ev-snap', e.target.value); };
   // simple on/off preferences: [checkbox id, key, body class that is set when OFF, default on]

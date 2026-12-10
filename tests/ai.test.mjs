@@ -176,7 +176,9 @@ test('invalid model output: the job fails with the validator errors after one re
   assert.match(j.error, /rooms/);
   assert.equal(j.log.filter((l) => l.includes('output rejected')).length, 2);
   assert.ok(fs.existsSync(path.join(JOBS, j.id, 'answer-2.txt')));
-  assert.deepEqual(projectDirs(), before);
+  // only this job's project id counts: other test files create zz- projects in parallel
+  const mine = (l) => l.filter((n) => n.startsWith('zz-ai-bad'));
+  assert.deepEqual(mine(projectDirs()), mine(before));
 });
 
 test('cancel: a running job is abandoned and its result discarded', async () => {
