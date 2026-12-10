@@ -36,6 +36,22 @@ test('HATCH reads closed straight polyline and edge paths, and skips unsupported
   assert.equal(parseDXF(doc({ ents: [multiple] })).segments.length, 8);
   const open = [...poly]; open[open.indexOf('73') + 1] = 0;
   assert.deepEqual(parseDXF(doc({ ents: [open] })).warnings, ['1 × HATCH boundary skipped']);
+  const blank = [...poly]; blank[blank.indexOf('10') + 1] = '';
+  const blankEdge = [...edge]; blankEdge[blankEdge.indexOf('11') + 1] = ' ';
+  const flat = ['0', 'HATCH', '8', 'W', '91', 1, '92', 2, '72', 0, '73', 1, '93', 3,
+    '10', 0, '20', 0, '10', 1, '20', 0, '10', 2, '20', 0, '97', 0];
+  const bad = parseDXF(doc({ ents: [blank, blankEdge, flat] }));
+  assert.equal(bad.segments.length, 0);
+  assert.deepEqual(bad.warnings, ['3 × HATCH boundary skipped']);
+});
+
+test('MINSERT hatch work is bounded even if every transformed edge collapses', () => {
+  const vertices = Array.from({ length: 32 }, (_, i) => ['10', Math.cos(i * Math.PI / 16), '20', Math.sin(i * Math.PI / 16)]).flat();
+  const hatch = ['0', 'HATCH', '8', '0', '91', 1, '92', 2, '72', 0, '73', 1, '93', 32, ...vertices, '97', 0];
+  const make = (cols, rows, scale) => doc({ blocks: [['0', 'BLOCK', '2', 'B', '10', 0, '20', 0, ...hatch, '0', 'ENDBLK']],
+    ents: [['0', 'INSERT', '8', 'W', '2', 'B', '10', 10, '20', 10, '41', scale, '42', scale, '70', cols, '71', rows, '44', 1, '45', 1]] });
+  assert.equal(parseDXF(make(2, 3, 1)).segments.length, 192);
+  assert.throws(() => parseDXF(make(100, 100, 1e-320)), (e) => e instanceof DxfError && e.code === 'toobig');
 });
 
 test('DWG and binary DXF are detected, not parsed', () => {

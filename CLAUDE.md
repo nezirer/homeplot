@@ -239,11 +239,11 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
   (nested, rotated, scaled, mirrored, MINSERT; block layer `0` takes the insert's layer), TEXT / MTEXT (formatting
   stripped, `\U+XXXX`), DIMENSION (group 42 measured value). OCS: LWPOLYLINE, 2D POLYLINE, ARC, CIRCLE, INSERT and TEXT go
   through their extrusion (210/220/230, arbitrary axis algorithm, `ocsMatrix`; (0, 0, -1) = mirrored x), ELLIPSE's minor axis too. Closed straight HATCH polyline/line-edge boundaries are read on their layer and participate only in paired-wall extraction; curved/bulged, open or malformed HATCH paths are skipped with a parser warning. Hatch fill strokes and SOLID entities are not read. Non-finite
-  coordinates are dropped. More than `MAX_SEGS` (200 000) segments + texts, or 2 M entity visits (nested MINSERT arrays), throws `DxfError` `toobig`. Paper space is skipped. Out: segments in metres with layer and
+  coordinates are dropped. More than `MAX_SEGS` (200 000) attempted segments + texts (including collapsed segments), or 2 M entity visits (nested MINSERT arrays), throws `DxfError` `toobig`. Paper space is skipped. Out: segments in metres with layer and
   top-level insert index. DWG (magic `AC10xx`) and binary DXF throw `DxfError` codes `dwg` / `binary`; the UI explains
   converting (ODA File Converter, LibreDWG `dwg2dxf`). No conversion code.
 - `extractPlan(dxf, { walls, doors, windows, name, singleWidth? })` (pure, deterministic): steps in the file's header comment.
-  The optional 0.05–0.60 m `singleWidth` treats selected wall-layer lines and arc chords as centre lines of that thickness; it is opt-in in the DXF UI and does not mix with paired-wall extraction. Chords under 10 cm are dropped.
+  The optional 0.05–0.60 m `singleWidth` treats selected wall-layer lines and arc chords as centre lines of that thickness; it is opt-in in the DXF UI and does not mix with paired-wall extraction. Chords under 10 cm are dropped. Door-swing arcs must be on a separately selected door layer: an arc on a selected wall layer becomes wall chords. Hatch-only layers with uninformative names may require manual selection as walls.
   Wall layers → parallel lines 5-60 cm apart → walls (directions cluster across 0°/180°; per stretch between line ends a DP
   pairs the lines present: most pairs, fewest lines left alone (a pair ≤ 40 cm may enclose lines: insulation, glass), then
   nearest; a pair whose lines carry on from next door wins over a shorter local pairing, so a niche back, sill or glass
