@@ -24,7 +24,6 @@ export const ERRORS = {
 
 const CSS = `
 #newBox.wide { width: min(980px, calc(100vw - 32px)); }
-#newBox.dxf .set:has(> input[name=w]), #newBox.dxf .set:has(> input[name=d]) { display: none; }
 #dxfFields[hidden] { display: none; }
 #dxfDrop.bad { border-color: #b3261e; background: #fdecea; } #dxfErr { margin: -2px 0 6px; }
 #dxfFields .dxfhead { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; color: var(--mute); margin: 2px 0 6px; }
@@ -43,7 +42,17 @@ const CSS = `
 #dxfLayers .lrow select { padding: 1px 2px; font-size: 12px; }
 #dxfFields .dxfbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
 #dxfStats { color: var(--mute); }
-#dxfPoor { margin: 6px 0 0; color: #8a4b00; } #dxfPoor:empty { display: none; }
+#dxfSteps { display: flex; flex-wrap: wrap; gap: 4px 14px; list-style: none; margin: 0 0 8px; padding: 0; color: var(--mute); font-size: 13px; counter-reset: st; }
+#dxfSteps[hidden] { display: none; }
+#dxfSteps li { counter-increment: st; display: flex; align-items: center; gap: 6px; }
+#dxfSteps li::before { content: counter(st); width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line); display: grid; place-items: center; font-size: 12px; }
+#dxfSteps li[aria-current=step] { color: var(--ink); font-weight: 600; }
+#dxfSteps li[aria-current=step]::before { background: var(--acc); border-color: var(--acc); color: #fff; }
+#dxfSteps li.done::before { content: '✓'; border-color: var(--acc); color: var(--acc); }
+#dxfDrop svg { width: 40px; height: 40px; }
+#dxfPoor { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; background: #fdf0e6; color: #8a4b00; } #dxfPoor[hidden] { display: none; }
+#dxfPoor .dxfbar { margin-top: 6px; }
+#dxfAiMore { margin-top: 8px; color: var(--mute); } #dxfAiMore[hidden] { display: none; } #dxfAiMore summary { cursor: pointer; }
 #dxfCheck { margin: 6px 0 0; font-size: 12px; } #dxfCheck[hidden] { display: none; }
 #dxfCheck b { font-weight: 600; } #dxfCheck.bad b { color: #b00020; } #dxfCheck.warn b { color: #8a4b00; }
 #dxfCheck ul { margin: 2px 0 0; padding-left: 18px; max-height: 120px; overflow: auto; color: var(--mute); }
@@ -51,14 +60,15 @@ const CSS = `
 `;
 
 const HTML = `
-<label class="drop" id="dxfDrop" tabindex="0">DXF dosyası seç <small>AutoCAD, LibreCAD, ArchiCAD… çizimi · tıkla ya da sürükle · DWG ise önce DXF'e çevir</small><input type="file" id="dxfFile" accept=".dxf,.dwg,application/dxf,image/vnd.dxf" hidden></label>
+<ol id="dxfSteps" aria-label="Adımlar" hidden><li aria-current="step">Katmanları kontrol et</li><li>Duvarları çıkar</li><li>Oluştur ve aç</li></ol>
+<label class="drop big" id="dxfDrop" tabindex="0"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 27V8M13 14l7-7 7 7M6 26v6h28v-6"/></svg><b>DXF dosyası seç</b><small>Tıkla ya da sürükle · DWG ise önce DXF'e çevir (ODA File Converter, ücretsiz)</small><input type="file" id="dxfFile" accept=".dxf,.dwg,application/dxf,image/vnd.dxf" hidden></label>
 <small id="dxfErr" class="err" role="alert"></small>
 <div class="dxfhead" id="dxfHead" hidden><span id="dxfName"></span><label>Birim <select id="dxfUnits"></select></label><small id="dxfUnitSrc"></small><span id="dxfSize"></span></div>
 <div class="dxfwrap" id="dxfWrap" hidden><canvas id="dxfCanvas" aria-label="DXF çizimi önizleme (tekerlek: yakınlaştır, sürükle: kaydır)"></canvas><div id="dxfLayers" aria-label="Katmanlar"></div></div>
 <div class="dxfbar" id="dxfBar" hidden><button type="button" class="on" id="dxfExtract">Duvarları çıkar</button><label class="chk" style="margin:0"><input type="checkbox" id="dxfShowPlan" checked disabled> Çıkarılan planı göster</label><button type="button" id="dxfFit">Sığdır</button><span id="dxfStats" role="status"></span></div>
-<p id="dxfPoor"></p>
+<div id="dxfPoor" hidden><span id="dxfPoorTxt"></span></div>
 <div id="dxfCheck" role="status" hidden></div>
-<div class="dxfbar" id="dxfAiBar" hidden><button type="button" id="dxfAI" title="Görünen katmanları görsel olarak yapay zekâya gönderir; ölçek çizimden bilinir">Yapay zekâya gönder</button><small style="color:var(--mute)">Çıkarma zayıfsa: görünen katmanlar ölçekli bir görsel olarak gider.</small></div>
+<details id="dxfAiMore" hidden><summary>Sonuç kötüyse: yapay zekâya gönder</summary><div class="dxfbar" id="dxfAiBar"><button type="button" id="dxfAI" title="Görünen katmanları görsel olarak yapay zekâya gönderir; ölçek çizimden bilinir">Yapay zekâya gönder</button><small style="color:var(--mute)">Çıkarma zayıfsa: görünen katmanlar ölçekli bir görsel olarak gider.</small></div></details>
 `;
 
 // Readable stroke for a layer colour on the light canvas (white / yellow / cyan layers are darkened).
@@ -75,6 +85,13 @@ export function initNewDxf(form, { list, put, go }) {
   const file = $('#dxfFile'), drop = $('#dxfDrop'), cv = $('#dxfCanvas'), err = (t) => { $('#dxfErr').textContent = t || ''; };
   let bytes = null, fname = '', dxf = null, roles = new Map(), hidden = new Set(), res = null, view = null, unitsOver = null;
 
+  // current step of the strip; the AI bar sits in the red callout when the result is poor, else folded in a details
+  const setStep = (n) => [...$('#dxfSteps').children].forEach((li, i) => { li.classList.toggle('done', i + 1 < n); if (i + 1 === n) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current'); });
+  function setPoor(t) {
+    $('#dxfPoorTxt').textContent = t; $('#dxfPoor').hidden = !t;
+    (t ? $('#dxfPoor') : $('#dxfAiMore')).append($('#dxfAiBar'));
+    $('#dxfAiMore').hidden = !!t || !dxf; if (t) $('#dxfAiMore').open = false;
+  }
   const on = () => form.elements.kind.value === 'dxf';
   const sync = () => {
     const d = on(); box.hidden = !d; form.classList.toggle('dxf', d); form.classList.toggle('wide', d && !!dxf); if (d && dxf) requestAnimationFrame(draw);
@@ -86,7 +103,7 @@ export function initNewDxf(form, { list, put, go }) {
   // ---- file ----
   async function load(f) {
     if (!f) return;
-    err(''); drop.classList.remove('bad'); res = null; $('#dxfPoor').textContent = '';
+    err(''); drop.classList.remove('bad'); res = null; setPoor('');
     if (f.size > MAX_BYTES) return err(`Dosya çok büyük (${fmt(f.size / 1048576)} MB; en çok 40 MB).`);
     fname = f.name || 'çizim.dxf';
     try { bytes = new Uint8Array(await f.arrayBuffer()); } catch { return err('Dosya okunamadı.'); }
@@ -97,7 +114,7 @@ export function initNewDxf(form, { list, put, go }) {
   function parse(fresh) {
     try { dxf = parseDXF(bytes, unitsOver ? { units: unitsOver } : {}); }
     catch (e) {
-      dxf = null; ['#dxfHead', '#dxfWrap', '#dxfBar', '#dxfAiBar'].forEach((s) => { $(s).hidden = true; }); form.classList.remove('wide'); sync();
+      dxf = null; ['#dxfHead', '#dxfWrap', '#dxfBar', '#dxfAiMore', '#dxfSteps'].forEach((s) => { $(s).hidden = true; }); form.classList.remove('wide'); sync();
       err(ERRORS[e.code] || 'DXF okunamadı: ' + e.message); drop.classList.add('bad'); return false; // DWG / binary: said at the drop zone
     }
     if (!dxf.segments.length) { err('Çizimde okunabilen çizgi yok (yalnız model alanı okunur).'); }
@@ -112,9 +129,9 @@ export function initNewDxf(form, { list, put, go }) {
     $('#dxfUnitSrc').textContent = { header: '(dosyadan)', guess: '(dosyada yok: boyuttan tahmin)', user: '(senin seçimin)' }[dxf.units.source];
     const bb = dxf.bbox;
     $('#dxfSize').textContent = bb ? `Çizim ${fmt(bb[2] - bb[0])} × ${fmt(bb[3] - bb[1])} m` : '';
-    ['#dxfHead', '#dxfWrap', '#dxfBar', '#dxfAiBar'].forEach((s) => { $(s).hidden = false; });
+    ['#dxfHead', '#dxfWrap', '#dxfBar', '#dxfAiMore', '#dxfSteps'].forEach((s) => { $(s).hidden = false; });
     $('#dxfShowPlan').disabled = true;
-    layersList(); sync(); view = null; requestAnimationFrame(draw);
+    layersList(); sync(); view = null; if (!res) setStep(1); requestAnimationFrame(draw);
     if (res) extract();
     return true;
   }
@@ -170,10 +187,10 @@ export function initNewDxf(form, { list, put, go }) {
     const s = res.stats;
     $('#dxfStats').textContent = res.plan ? `${s.walls} duvar · ${s.doors} kapı · ${s.windows} pencere${s.passages ? ` · ${s.passages} geçiş` : ''} · ${s.rooms} oda` : 'Duvar bulunamadı.';
     const poor = res.plan ? poorResult(s) : (pick('walls').length ? 'Seçilen katmanlarda çift çizgili duvar yok.' : 'Önce en az bir katmanı "Duvar" yap.');
-    $('#dxfPoor').textContent = poor ? `Sonuç zayıf: ${poor} Katmanları değiştir ya da yapay zekâya gönder.` : '';
+    setPoor(poor ? `Sonuç zayıf: ${poor} Katmanları değiştir ya da yapay zekâya gönder.` : '');
     $('#dxfAI').classList.toggle('on', !!poor);
     $('#dxfShowPlan').disabled = !res.plan; $('#dxfShowPlan').checked = true;
-    showCheck(res.plan ? checkPlan(res.plan, { types: null }) : null);
+    const chk = res.plan ? checkPlan(res.plan, { types: null }) : null; showCheck(chk); setStep(chk?.ok ? 3 : 2);
     draw();
   }
   $('#dxfExtract').onclick = extract;
@@ -302,8 +319,8 @@ export function initNewDxf(form, { list, put, go }) {
   };
 
   return {
-    reset() { bytes = dxf = res = null; fname = ''; roles = new Map(); hidden = new Set(); err(''); drop.classList.remove('bad'); $('#dxfPoor').textContent = ''; $('#dxfStats').textContent = ''; showCheck(null);
-      ['#dxfHead', '#dxfWrap', '#dxfBar', '#dxfAiBar'].forEach((s) => { $(s).hidden = true; }); sync(); },
+    reset() { bytes = dxf = res = null; fname = ''; roles = new Map(); hidden = new Set(); err(''); drop.classList.remove('bad'); setPoor(''); setStep(1); $('#dxfStats').textContent = ''; showCheck(null);
+      ['#dxfHead', '#dxfWrap', '#dxfBar', '#dxfAiMore', '#dxfSteps'].forEach((s) => { $(s).hidden = true; }); sync(); },
     // Oluştur: writes the extracted plan as a new project and opens it. Errors stay in the dialog.
     async submit(name) {
       err('');
