@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { snapElectrical } from '../src/electrical.js';
+import { snapElectrical, electricalThicknessMoves } from '../src/electrical.js';
 import { listRows } from '../src/shoplist.js';
 
 const plan = { faceWalls: [[0, 0, 4, 0, 0.2]], openings: [['D', 2, 0.1, 0, 0.9, 2, 0]] };
@@ -20,4 +20,15 @@ test('fittings are counted by type and room in the shopping list', () => {
   const rooms = [['Oda', '', [0, 0, 4, 0, 4, 4, 0, 4]]];
   const rows = listRows([{ uid: 1, type: 'socket1', x: 1, z: -1 }, { uid: 2, type: 'socket1', x: 2, z: -1 }], catalog, rooms);
   assert.equal(rows[0].room, 'Oda'); assert.equal(rows[0].qty, 2);
+});
+
+test('thickness moves only fittings on the far face, and the delta can be reversed', () => {
+  const polys = [
+    { uid: 1, poly: [[0.96, -0.02], [1.04, -0.02], [1.04, -0.005], [0.96, -0.005]] },
+    { uid: 2, poly: [[0.96, 0.205], [1.04, 0.205], [1.04, 0.22], [0.96, 0.22]] },
+  ];
+  const moves = electricalThicknessMoves(plan, 0, polys, 0.3);
+  assert.equal(moves.length, 1); assert.equal(moves[0][0], 2);
+  assert.ok(Math.abs(moves[0][1]) < 1e-9); assert.ok(Math.abs(moves[0][2] + 0.1) < 1e-9);
+  assert.ok(Math.abs(-moves[0][2] - 0.1) < 1e-9);
 });

@@ -8,6 +8,7 @@ import { shiftDefaults, moveWall, setThickness, moveOpening, pick, frame, clone,
 import { pendingKey, planHash, readPending, resolvePending, cleanName } from './projects.js';
 import { roomsAfterDraw, addMissingRooms } from './rooms-geo.js';
 import * as D from './structure-draw.js';
+import { electricalThicknessMoves } from './electrical.js';
 import { DOOR_STYLES, WINDOW_STYLES, COLOURS, GLASS, HANDLES } from './opening-style.js';
 
 let A; // deps from app.js
@@ -74,6 +75,20 @@ function roomPanel() { // selected room: rename it
   inp.onchange = () => { const v = cleanName(inp.value); if (v && v !== r[0]) { const p = clone(plan()); p.rooms[sel.room][0] = v; commit(p); } else inp.value = r[0]; };
 }
 
+// Existing electrical items use geometric attachment; preserve them across structure edits.
+function electricalOn(wi, source = plan()) {
+  const all = A.electricalPolys(); if (!all) return null;
+  return { active: itemsOnWall(source, wi, all.active), inactive: itemsOnWall(source, wi, all.inactive), polys: all.active };
+}
+function electricalBlocked() { A.flash('Bu duvardaki elektrik elemanlarını önce başka bir duvara taşıyın'); }
+function changeThickness(wi, t) {
+  const before = plan(), found = electricalOn(wi, before);
+  if (!found || found.inactive.length) { electricalBlocked(); showPanel(); return; }
+  const moving = electricalThicknessMoves(before, wi, found.polys, t);
+  commit(setThickness(before, wi, t), moving);
+  if (moving.length) A.shiftItems(moving);
+}
+
 function showPanel() {
   panel.hidden = !A.active();
   if (panel.hidden) return;
@@ -99,7 +114,7 @@ function showPanel() {
     const w = A.PLAN.faceWalls[sel.wall], f = frame(w);
     const n = chainOf(sel).length;
     panel.insertAdjacentHTML('beforeend', `<span>Duvar · <b>${f.L.toFixed(2)} m</b></span><label>kalınlık <input type="number" min="3" max="60" step="1" value="${Math.round(f.t * 100)}"> cm</label><button type="button" data-a="del">Sil</button>${n > 1 ? `<span class="info">Aynı hizada ${n} duvar birlikte taşınır (Shift = yalnız bu)</span>` : ''}`);
-    panel.querySelector('input').onchange = (e) => { const v = +e.target.value; if (v >= 3 && v <= 60) commit(setThickness(plan(), sel.wall, v / 100)); };
+    panel.querySelector('input').onchange = (e) => { const v = +e.target.value; if (v >= 3 && v <= 60) changeThickness(sel.wall, v / 100); };
   } else if (sel?.opening != null) {
     openingPanel(A.OPENINGS[sel.opening]);
   }
@@ -223,14 +238,19 @@ let saveNote = ''; // what the last edit did, repeated by the save's flash so "Y
 function deleted(what) { saveNote = `${what} silindi · Geri al (${UNDO_KEY})`; A.flash(saveNote); }
 function delSel() {
   if (sel?.opening != null) { const k = KIND[A.OPENINGS[sel.opening]?.[0]] || 'Açıklık', p = clone(plan()); p.openings.splice(sel.opening, 1); sel = null; commit(p); deleted(k); }
-  else if (sel?.wall != null) { const wi = sel.wall, p = deleteWall(plan(), wi); sel = null; commit(p, [], { del: wi, paint: A.paintDelete(wi) }); deleted('Duvar'); }
+  else if (sel?.wall != null) { const wi = sel.wall, found = electricalOn(wi); if (!found || found.active.length || found.inactive.length) return electricalBlocked(); const p = deleteWall(plan(), wi); sel = null; commit(p, [], { del: wi, paint: A.paintDelete(wi) }); deleted('Duvar'); }
 }
 export function undo() { step(undoS, redoS, -1); }
 export function redo() { step(redoS, undoS, 1); }
 function step(from, to, sign) { // items keep deltas, not positions, so later Taşı moves of them are not undone
   if (!from.length) return;
   saveNote = '';
-  const e = from.pop(), next = JSON.parse(e.p);
+  const e = from[from.length - 1], next = JSON.parse(e.p), current = plan();
+  const removed = next.faceWalls.length < current.faceWalls.length;
+  const affected = removed ? [e.del ?? next.faceWalls.length] : current.faceWalls.map((w, i) => next.faceWalls[i] && JSON.stringify(w) !== JSON.stringify(next.faceWalls[i]) ? i : -1).filter((i) => i >= 0);
+  const carried = new Set((e.items || []).map(([uid]) => uid));
+  if (affected.some((wi) => { const found = electricalOn(wi, current); return !found || found.inactive.length || found.active.some((uid) => removed || !carried.has(uid)); })) return electricalBlocked();
+  from.pop();
   // walls/rooms this step removes (an undone Duvar çiz / room split): their paint/floor keys leave every design, so a
   // later wall or room with the same index starts clean; they come back when the step is redone
   const cut = e.del == null ? dropRemoved(next) : null;
@@ -349,6 +369,7 @@ export function down(e) {
   if (sel?.wall != null || sel?.opening != null) {
     const base = clone(plan()), walls = sel.wall == null ? [] : e.shiftKey ? [sel.wall] : collinearChain(base, sel.wall);
     const on = (polys) => [...new Set(walls.flatMap((wi) => itemsOnWall(base, wi, polys)))];
+    if (walls.some((wi) => { const found = electricalOn(wi, base); return !found || found.inactive.length; })) { electricalBlocked(); refresh(); return; }
     drag = { base, p0: p, moved: false, last: 0, applied: [0, 0], walls: sel.wall != null ? walls : null, carry: on(A.itemPolys()), carryDef: on(A.defaultPolys()) };
   }
   refresh();

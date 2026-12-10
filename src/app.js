@@ -2176,6 +2176,14 @@ structure.init({ scene, renderer, PLAN, PROJECT, WALLS, OPENINGS, WALL_H, applyP
   floorPoint: (e) => { setRay(e); return ray.ray.intersectPlane(floorPlane, hitP); }, step: () => SNAP.step, flash, syncUndo,
   itemPolys: () => state.items.filter((it) => CATALOG[it.type]).map((it) => ({ uid: it.uid, poly: footprint({ ...props(it), x: it.x, z: it.z, rot: it.rot }) })),
   defaultPolys: () => (PLAN.defaultItems || []).map((d, uid) => ({ uid, d })).filter(({ d }) => CATALOG[d.type]).map(({ uid, d }) => ({ uid, poly: footprint({ ...props(d), x: d.x, z: d.z, rot: d.rot || 0 }) })),
+  electricalPolys: () => {
+    const poly = (items) => (items || []).filter((it) => CATALOG[it.type]?.electrical).map((it) => ({ uid: it.uid, poly: footprint({ ...props(it), x: it.x, z: it.z, rot: it.rot || 0 }) }));
+    const active = poly(state.items), inactive = poly(PLAN.defaultItems);
+    try {
+      for (const { id } of variants.index().list) if (id !== variants.active()) inactive.push(...poly(variants.read(id)?.items));
+    } catch { return null; } // unknown variant data must never be silently disregarded
+    return { active, inactive };
+  },
   paintDelete: (wi) => remapPaint((p) => renumberPaint(p, wi)), paintRestore: (snap) => remapPaint((_, id) => snap[id], snap),
   // keys of index >= n leave state[field] of every variant ({ variantId: removed keys }); designAdd puts them back
   designCut: (field, n) => { const gone = {}; remapPaint((m, id) => { const c = cutIndexed(m, n); gone[id] = c.gone; return c.keep; }, null, field); return gone; },
