@@ -1,3 +1,4 @@
+import { snapElectrical } from './electrical.js';
 import { COLOUR_HEX, HANDLE_HEX } from './opening-style.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -976,6 +977,7 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
     return;
   }
   const hh = handles.visible && ray.intersectObject(handles, true).find((x) => x.object.visible);
+  if (hh && CATALOG[selected?.type]?.electrical) { flash('Elektrik elemanının boyutu sabittir'); return; }
   if (hh) { // resize from a handle; start values are kept so the fixed corner never drifts
     const p = props(selected);
     drag = { resize: hh.object.userData.handle, x: selected.x, z: selected.z, w: p.w, d: p.d, h: p.h, y: p.y, moved: false };
@@ -1002,7 +1004,7 @@ renderer.domElement.addEventListener('pointermove', (e) => {
   if (drag.resize) return resizeDrag(drag, e.shiftKey);
   if (!ray.ray.intersectPlane(floorPlane, hitP)) return;
   selected.x = snap(hitP.x + drag.ox); selected.z = snap(hitP.z + drag.oz);
-  if (!e.altKey) wallSnap(selected);
+  if (!e.altKey || CATALOG[selected.type]?.electrical) wallSnap(selected);
   placeObj(selected);
   syncSel();
   drag.moved = true;
@@ -1084,6 +1086,11 @@ const isLocked = (it) => !!it && (it.lock ?? !!it.fitted);
 function wallSnap(it) {
   const def = CATALOG[it.type];
   if (!def?.wall) return false;
+  if (def.electrical) {
+    const p = props(it), target = snapElectrical(PLAN, it, p.w, p.d);
+    if (!target) return false;
+    it.x = mm(target.x); it.z = mm(target.z); it.rot = target.rot; return true;
+  }
   const d = props(it).d;
   let best = null;
   for (const [x1, y1, x2, y2, t] of WALLS) {
@@ -1146,9 +1153,9 @@ function toggleLock() { // lock: true only for normal items; a fitted built-in i
   else if (selected.fitted) delete selected.lock; else selected.lock = true;
   refreshSelected(); save(); renderSelPanel();
 }
-function rotateSel(deg) { if (!selected || lockedMsg('döndürmek')) return; selected.rot = (((selected.rot || 0) + deg) % 360 + 360) % 360; refreshSelected(); save(); renderSelPanel(); }
-function nudge(dx, dz) { if (lockedMsg('taşımak')) return; selected.x = snap(selected.x + dx); selected.z = snap(selected.z + dz); refreshSelected(); save(); }
-function dupSel() { const c = newItem({ ...selected, uid: uidSeq++, lock: undefined, fitted: undefined, x: mm(selected.x + 0.3), z: mm(selected.z + 0.3) }); state.items.push(c); buildItem(c); select(c.uid); save(); }
+function rotateSel(deg) { if (!selected || lockedMsg('döndürmek')) return; if (CATALOG[selected.type]?.electrical) return flash('Elektrik elemanı duvara bakar'); selected.rot = (((selected.rot || 0) + deg) % 360 + 360) % 360; refreshSelected(); save(); renderSelPanel(); }
+function nudge(dx, dz) { if (lockedMsg('taşımak')) return; selected.x = snap(selected.x + dx); selected.z = snap(selected.z + dz); if (CATALOG[selected.type]?.electrical) wallSnap(selected); refreshSelected(); save(); }
+function dupSel() { const c = newItem({ ...selected, uid: uidSeq++, lock: undefined, fitted: undefined, x: mm(selected.x + 0.3), z: mm(selected.z + 0.3) }); if (CATALOG[c.type]?.electrical) wallSnap(c); state.items.push(c); buildItem(c); select(c.uid); save(); }
 function delSel() { if (!selected || lockedMsg('silmek')) return; state.items = state.items.filter((i) => i !== selected); dropItemObj(selected.uid); select(null); save(); }
 function restore(from, to) {
   flushShift();
@@ -1400,7 +1407,8 @@ function buildUI() {
     const v = parseFloat(e.target.value);
     if (!selected || !Number.isFinite(v)) return;
     if (lockedMsg(k === 'y' ? 'yüksekliği değiştirmek' : 'boyutu değiştirmek')) { renderSelPanel(); return; }
-    selected[k] = mm(Math.max(k === 'y' ? 0 : 1, Math.min(800, v)) / 100);
+    const max = CATALOG[selected.type]?.electrical && k === 'y' ? Math.max(0, (WALL_H - props(selected).h) * 100) : 800;
+    selected[k] = mm(Math.max(k === 'y' ? 0 : 1, Math.min(max, v)) / 100);
     refreshSelected(); save();
   };
   $('#sel-color').oninput = (e) => { if (selected) { selected.color = e.target.value; refreshSelected(); } };
@@ -1466,7 +1474,7 @@ function addItem(type) {
   others.push(...passageZones(WALLS, OPENINGS, ROOMS).map((z) => z.poly)); // and not in front of a door
   const spot = freeSpot({ x: it.x, z: it.z, ...props(it), rot: 0 }, { rooms: ROOMS, walls: WALLS, items: others });
   if (spot) { it.x = snap(spot.x); it.z = snap(spot.z); }
-  wallSnap(it);
+  if (!wallSnap(it) && CATALOG[it.type]?.electrical) return flash('Önce bir duvar çiz');
   state.items.push(it); buildItem(it); select(it.uid); save();
   if (tool !== 'move') $('#tools [data-tool=move]').click();
 }
@@ -1484,7 +1492,7 @@ function renderSelPanel() {
   const d = CATALOG[selected.type], pr = props(selected);
   $('#selName').textContent = d.name;
   $('#sel-color').value = '#' + new THREE.Color(pr.color).getHexString();
-  for (const k of ['w', 'd', 'h', 'y']) $(`#sel-${k}`).value = Math.round(pr[k] * 100);
+  for (const k of ['w', 'd', 'h', 'y']) { $(`#sel-${k}`).value = Math.round(pr[k] * 100); $(`#sel-${k}`).disabled = !!d.electrical && k !== 'y'; }
   $('#sel-rot').textContent = `${Math.round(selected.rot || 0)}°`;
   const r = roomOf(selected);
   $('#selRoom').textContent = `${r} · ${Math.round(pr.w * 100)} × ${Math.round(pr.d * 100)} cm`; // also selSub()
@@ -1702,12 +1710,13 @@ function onDragOver(e) { // live ghost under the cursor while dragging a catalog
   if (!ray.ray.intersectPlane(floorPlane, hitP)) return;
   if (!ghost) { ghost = newItem({ type: dragType, x: hitP.x, z: hitP.z }); buildItem(ghost); }
   ghost.x = snap(hitP.x); ghost.z = snap(hitP.z); ghost.rot = 0;
-  if (!e.altKey) wallSnap(ghost);
+  if (!e.altKey || CATALOG[ghost.type]?.electrical) wallSnap(ghost);
   placeObj(ghost);
 }
 function onDrop(e) {
   e.preventDefault(); view.classList.remove('dropping');
   if (!ghost) return;
+  if (CATALOG[ghost.type]?.electrical && !wallSnap(ghost)) { dropGhost(); dragType = null; return flash('Önce bir duvar çiz'); }
   const it = ghost; ghost = null; dragType = null;
   if (tool !== 'move') $('#tools [data-tool=move]').click();
   state.items.push(it); select(it.uid); save();

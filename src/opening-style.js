@@ -9,5 +9,5 @@ export const HANDLE_HEX = { black: '#202124', silver: '#c3c6c8', brass: '#bb9651
 export function validOpeningStyle(style) {
   if (!style || typeof style !== 'object' || Array.isArray(style)) return false;
   const allowed = { door: DOOR_STYLES, window: WINDOW_STYLES, colour: COLOURS, frame: COLOURS, glass: GLASS, handle: HANDLES };
-  return Object.entries(style).every(([key, value]) => allowed[key] && Object.hasOwn(allowed[key], value));
+  return Object.entries(style).every(([key, value]) => Object.hasOwn(allowed, key) && typeof value === 'string' && Object.hasOwn(allowed[key], value));
 }

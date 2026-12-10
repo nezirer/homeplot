@@ -74,6 +74,7 @@ test('opening appearance validates while old openings remain valid', () => {
   assert.equal(checkPlan(p).ok, true);
   p.openings[0][7].glass = 'unknown'; hasError(p, /^opening 0 has invalid appearance/);
   p.openings[0][7] = { colour: '<script>' }; hasError(p, /^opening 0 has invalid appearance/);
+  p.openings[0][7] = JSON.parse('{"constructor":"name"}'); hasError(p, /^opening 0 has invalid appearance/);
 });
 
 test('openings: shape and host wall', () => {
