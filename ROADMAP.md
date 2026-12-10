@@ -66,6 +66,11 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 
 ## Later (v0.3+)
 
+- Inspiration map (ilham haritası): an overview of the home where every photo and idea is a pin at its place on the
+  plan: what was photographed where (own photos of the flat), which reference image or product inspired a corner
+  ("bu köşe şu fotoğraftan"), with source link and note. One screen to browse them all: plan with pins, click = the
+  photos and notes of that spot, filter by room / kind (own photo, inspiration, product). Builds on note pins and
+  catalog requests, which already carry photos and a place; needs a pin kind, a source field and a gallery view.
 - Texture library: own floor/wall textures (name, real size, maps) and textures from photos.
 - Server-side storage (SQLite) for designs, photos and user models: one design across browsers, real backups.
 - Lamps as GLB models, a per-item light switch, window views in the normal 3D view.
