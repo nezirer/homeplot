@@ -425,13 +425,41 @@
   .job button { padding: 2px 8px; font-size: 12px; } .job > button { padding: 0 6px; }
   .req .ai { grid-column: 1 / -1; justify-self: start; padding: 2px 8px; font-size: 12px; }
   #newBox .set[hidden] { display: none; }
-  #photoFields { padding: 4px 0 6px; border-top: 1px solid var(--line); } #photoFields[hidden] { display: none; }
+  #photoFields { padding: 4px 0 6px; } #photoFields[hidden], #rectFields[hidden], #drawFields[hidden], #newStep1[hidden], #newStep2[hidden], #newBack[hidden] { display: none; }
   .drop { display: block; margin: 8px 0 6px; padding: 14px 10px; text-align: center; border: 1px dashed #c9c5bd; border-radius: 10px; cursor: pointer; background: var(--soft); }
   .drop small { display: block; color: var(--mute); } .drop.over { border-color: var(--acc); background: #fdf0e6; } .drop:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
   .pthumbs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; } .pthumbs:empty { display: none; }
   .stack { display: grid; gap: 4px; margin-top: 8px; } .stack small { color: var(--mute); }
   .stack textarea { width: 100%; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); resize: vertical; }
   .runline { margin: 8px 0 0; color: var(--mute); } .runline .bad { color: #b3261e; }
+  /* Yeni proje: two steps (#newBox[data-step]), the kind in data-kind */
+  #newBox[data-step="1"] { width: min(680px, calc(100vw - 32px)); }
+  #newBox[data-step="2"][data-kind=rect], #newBox[data-step="2"][data-kind=draw] { width: min(460px, calc(100vw - 32px)); }
+  #newBox[data-step="2"][data-kind=photo], #newBox[data-step="2"][data-kind=dxf]:not(.wide) { width: min(560px, calc(100vw - 32px)); }
+  #newBox .np-lead { margin: 4px 0 12px; font-size: 15px; }
+  .np-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .np-kind { position: relative; display: grid; grid-template-columns: 64px 1fr; gap: 2px 12px; align-content: start; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--soft); cursor: pointer; }
+  .np-kind:hover { border-color: var(--acc); }
+  .np-kind:has(input:checked) { border-color: var(--acc); background: #fdf0e6; }
+  .np-kind:has(input:focus-visible) { outline: 2px solid var(--acc); outline-offset: 2px; }
+  .np-kind:has(input:disabled) { opacity: .5; cursor: not-allowed; }
+  .np-kind input { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+  .np-ill { grid-row: 1 / span 3; width: 64px; height: 64px; color: var(--ink); }
+  .np-t { font-weight: 600; } .np-kind small { color: var(--mute); } .np-tag { font-size: 12px; color: var(--acc); }
+  #newBox header { min-height: 32px; } #newBack { margin-right: 4px; text-decoration: none; }
+  #newBox .stack input[type=text], #newBox .stack input[type=number] { font: inherit; width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
+  .np-wd { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .np-area { margin: 6px 0 0; font-weight: 600; } .np-help, .np-how { margin: 8px 0; color: var(--mute); }
+  .drop.big { padding: 22px 12px; } .drop.big b { display: block; } .np-up { width: 32px; height: 32px; color: var(--acc); }
+  #newBox .foot .err { margin-right: auto; align-self: center; }
+  .proj.ghost { border-style: dashed; } .proj.ghost .np-wait { aspect-ratio: 4 / 3; border-radius: 8px; background: var(--soft); display: grid; place-items: center; color: var(--mute); animation: np-pulse 1.6s ease-in-out infinite; }
+  .proj.ghost .np-wait svg { width: 40%; height: auto; aspect-ratio: auto; background: none; cursor: default; }
+  @keyframes np-pulse { 50% { opacity: .45; } } @media (prefers-reduced-motion: reduce) { .proj.ghost .np-wait { animation: none; } }
+  @media (max-width: 760px) {
+    #newModal { place-items: end center; }
+    #newBox, #newBox[data-step] { width: 100vw; max-height: 92vh; border-radius: 12px 12px 0 0; box-sizing: border-box; }
+  }
+  @media (max-width: 520px) { .np-kinds { grid-template-columns: 1fr; } .np-kind { grid-template-columns: 40px 1fr; } .np-ill { width: 40px; height: 40px; } }
   .linkb { border: 0; background: none; padding: 0; color: var(--acc); text-decoration: underline; }
   .err { display: block; color: #b3261e; } .err:empty { display: none; }
   @media (max-width: 760px) { #aiJobs, body.noside #aiJobs { left: 8px; bottom: 8px; z-index: 5; } /* under the bottom sheets (6) */
@@ -641,24 +669,48 @@
   <p id="startMsg" role="alert"></p>
   <div id="projGrid" aria-label="Projeler"></div>
 </div>
-<div id="newModal" hidden><form id="newBox" role="dialog" aria-label="Yeni proje"><header><h2>Yeni proje</h2><button type="button" class="x" aria-label="Kapat">✕</button></header>
-  <label class="set">Ad<input type="text" name="name" required maxlength="80" placeholder="Örn. Yazlık ev" data-msg-missing="Projeye bir ad ver."></label>
-  <h3>Nasıl başlasın?</h3>
-  <label class="set"><span><input type="radio" name="kind" value="rect" checked> Boş dikdörtgen<small>Tek oda, 20 cm duvarlar, ön duvarda bir kapı</small></span></label>
-  <label class="set">En (cm)<input type="number" name="w" value="400" min="100" max="3000" step="10" required></label>
-  <label class="set">Derinlik (cm)<input type="number" name="d" value="300" min="100" max="3000" step="10" required></label>
-  <label class="set"><span><input type="radio" name="kind" value="draw"> Duvarları kendin çiz<small>Boş planda dış duvarları tıklayarak çiz; odalar duvarlardan oluşur</small></span></label>
-  <label class="set"><span><input type="radio" name="kind" value="photo" id="kindPhoto"> Kat planı fotoğrafından<small id="photoWhy">Yapay zekâ duvarları, kapıları ve odaları fotoğraftan çıkarır</small></span></label>
-  <div id="photoFields" hidden>
-    <label class="drop" id="planDrop" tabindex="0">Kat planı fotoğrafı ekle <small>1–4 görsel · tıkla, sürükle ya da yapıştır (<span data-kbd="V">⌘V</span>)</small><input type="file" id="planFiles" accept="image/*" multiple hidden></label>
-    <div id="planThumbs" class="pthumbs" aria-label="Seçilen görseller"></div>
-    <label class="stack" for="planHint"><span>İpucu <small>(isteğe bağlı)</small></span><textarea id="planHint" name="hint" rows="2" maxlength="500" placeholder="Bilinen ölçüler, örn. giriş kapısı 90 cm"></textarea></label>
-    <p class="runline"><span id="planRunner"></span> <button type="button" class="linkb" id="planSet">Ayarlar</button></p>
-    <small id="planErr" class="err" role="alert"></small>
+<div id="newModal" hidden><form id="newBox" role="dialog" aria-modal="true" aria-labelledby="newTitle" data-step="1" data-kind="rect">
+  <header><button type="button" class="linkb" id="newBack" hidden>← Geri</button><h2 id="newTitle">Yeni proje</h2><button type="button" class="x" aria-label="Kapat">✕</button></header>
+  <div id="newStep1">
+    <p class="np-lead">Evini nasıl çizmeye başlamak istersin?</p>
+    <div class="np-kinds" role="radiogroup" aria-label="Başlangıç yolu">
+      <label class="np-kind"><input type="radio" name="kind" value="photo" id="kindPhoto">
+        <svg class="np-ill" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="6" y="14" width="34" height="38" rx="3"/><path d="M12 28h8v-8h14M12 40h12v12" /><circle cx="46" cy="22" r="2" stroke="var(--acc)"/><path d="M50 36l2.5 6 6 2.5-6 2.5-2.5 6-2.5-6-6-2.5 6-2.5z" stroke="var(--acc)" fill="var(--acc)" fill-opacity=".2"/></svg>
+        <span class="np-t">Kat planı fotoğrafından</span><small id="photoWhy">Fotoğraf ya da ekran görüntüsü yükle; yapay zekâ duvarları, kapıları ve odaları çıkarır.</small><span class="np-tag">Yapay zekâ · birkaç dakika</span></label>
+      <label class="np-kind"><input type="radio" name="kind" value="dxf">
+        <svg class="np-ill" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 6h26l12 12v40H14z"/><path d="M40 6v12h12"/><path d="M22 30h20v18H22zM22 39h20" stroke="var(--acc)"/></svg>
+        <span class="np-t">CAD dosyasından (DXF)</span><small>AutoCAD, LibreCAD, ArchiCAD çizimin varsa: duvarlar katmanlardan okunur.</small></label>
+      <label class="np-kind"><input type="radio" name="kind" value="draw">
+        <svg class="np-ill" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10 54V12h30" stroke-width="5" stroke-linecap="square"/><path d="M40 12h14v42H10" stroke="var(--acc)" stroke-width="5" stroke-dasharray="3 6" stroke-linecap="square"/><path d="M46 46l10-10 4 4-10 10-6 2z" fill="var(--panel)"/></svg>
+        <span class="np-t">Duvarları kendin çiz</span><small>Boş planda dış duvarları tıklayarak çiz; odalar kendiliğinden oluşur.</small></label>
+      <label class="np-kind"><input type="radio" name="kind" value="rect" checked>
+        <svg class="np-ill" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="8" y="14" width="48" height="36" stroke-width="5"/><path d="M26 50h14" stroke="var(--panel)" stroke-width="5"/><path d="M8 58h48M8 55v6M56 55v6" stroke="var(--acc)"/></svg>
+        <span class="np-t">Boş dikdörtgen</span><small>Tek oda, ölçüsünü sen ver. En hızlı başlangıç.</small></label>
+    </div>
+    <div class="foot"><button type="button" class="x">İptal</button></div>
   </div>
-  <label class="set"><span><input type="radio" name="kind" value="dxf"> CAD dosyasından (DXF)<small>AutoCAD / LibreCAD çizimi: duvarlar, kapılar, pencereler ve odalar katmanlardan çıkarılır</small></span></label>
-  <div id="dxfFields" hidden></div><!-- filled by dxf-ui.js -->
-  <div class="foot"><button type="button" class="x">İptal</button><button type="submit" class="on" id="newGo">Oluştur ve aç</button></div>
+  <div id="newStep2" hidden>
+    <label class="stack np-name" for="newName"><span>Proje adı</span><input type="text" id="newName" name="name" required maxlength="80" placeholder="Örn. Yazlık ev" data-msg-missing="Projeye bir ad ver."></label>
+    <div id="rectFields">
+      <div class="np-wd"><label class="stack">En (cm)<input type="number" name="w" value="400" min="100" max="3000" step="10" required></label>
+        <label class="stack">Derinlik (cm)<input type="number" name="d" value="300" min="100" max="3000" step="10" required></label></div>
+      <p class="np-area" id="rectArea" aria-live="polite"></p>
+      <p class="np-help">20 cm duvarlar, ön duvarda 90 cm bir kapı. Sonra Yapı aracıyla değiştirebilirsin.</p>
+    </div>
+    <div id="drawFields" hidden><p class="np-help">Plan boş açılır ve Duvar çiz hazır olur: köşelere tıkla, uzunluğu yazıp Enter'a bas, başlangıç noktasına tıklayınca dış duvar kapanır. İç duvarları sonra çizersin.</p></div>
+    <div id="photoFields" hidden>
+      <p class="np-how">Planın fotoğrafını ya da ekran görüntüsünü ekle. Yapay zekâ duvarları, kapıları, pencereleri ve odaları çıkarır; proje birkaç dakika içinde listede belirir.</p>
+      <label class="drop big" id="planDrop" tabindex="0"><svg class="np-up" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M16 22V6M9 13l7-7 7 7M5 26h22"/></svg><b>Kat planı görseli ekle</b><small>Tıkla, sürükle ya da yapıştır (<span data-kbd="V">⌘V</span>) · en çok 4 görsel</small><input type="file" id="planFiles" accept="image/*" multiple hidden></label>
+      <div id="planThumbs" class="pthumbs" aria-label="Seçilen görseller"></div>
+      <details id="planMore"><summary>Yapay zekâya not ekle <small>(isteğe bağlı)</small></summary>
+        <label class="stack" for="planHint"><span>Not</span><textarea id="planHint" name="hint" rows="2" maxlength="500" placeholder="Örn. giriş kapısı 90 cm, salon 4,20 m"></textarea></label>
+      </details>
+      <p class="runline" id="planRunLine"><span id="planRunner"></span> <button type="button" class="linkb" id="planSet">Değiştir</button></p>
+      <small id="planErr" class="err" role="alert"></small>
+    </div>
+    <div id="dxfFields" hidden></div><!-- filled by dxf-ui.js -->
+    <div class="foot"><small id="newErr" class="err" role="alert"></small><button type="button" class="x">İptal</button><button type="submit" class="on" id="newGo">Oluştur ve aç</button></div>
+  </div>
 </form></div>
 <div id="aiJobs" hidden></div>
 <script type="module" src="./start.js"></script>

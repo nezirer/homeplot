@@ -2,6 +2,7 @@
 // (project cards, new project). A visit without ?p opens the last opened project; ?projeler always shows the list.
 import { ID, HOME, keys, copyData, removeData, markOpened, readList, lastProject, slug, blankPlan, drawPlan, cleanName } from './projects.js';
 import { initAI, initNewPhoto, openSettings, onRetry } from './ai-ui.js';
+import * as aiUi from './ai-ui.js'; // planJobs / openDock: guarded until they exist
 import { initNewDxf } from './dxf-ui.js';
 import { modals } from './dialogs.js';
 
@@ -102,10 +103,10 @@ async function showStart(msg = '') {
     photo = initNewPhoto($('#newBox'));
     dxf = initNewDxf($('#newBox'), { list: serverList, put: putPlan, go });
     $('#startSet').onclick = () => openSettings();
-    // "Duvarları kendin çiz" needs no size (after ai-ui.js's own kind handler, which shows the size fields)
-    $('#newBox').addEventListener('change', (e) => { if (e.target.name === 'kind') syncDrawKind(); });
+    wireNew();
     addEventListener('ai-job', (e) => { if (e.detail.kind === 'plan-from-image' && e.detail.state === 'done') showStart(); });
-    onRetry((inp) => { openNew(); photo.restore(inp); }); // a failed plan job: the same images, hint and scale
+    addEventListener('ai-jobs', ghosts);
+    onRetry((inp) => { openNew(); photo.restore(inp); showStep(2); }); // a failed plan job: the same images, hint and scale
   }
   document.body.classList.add('start');
   $('#start').hidden = false;
@@ -151,6 +152,21 @@ async function showStart(msg = '') {
     });
     grid.append(card);
   }
+  ghosts();
+}
+// A running "Kat planı fotoğrafından" job shows as a placeholder card (textContent only) until its project exists.
+function ghosts() {
+  const grid = $('#projGrid');
+  grid.querySelectorAll('.proj.ghost').forEach((c) => c.remove());
+  for (const j of [...(aiUi.planJobs?.() ?? [])].reverse()) {
+    const c = document.createElement('div'), btn = Object.assign(document.createElement('button'), { type: 'button', textContent: 'İlerlemeyi göster' });
+    c.className = 'proj ghost';
+    c.innerHTML = '<div class="np-wait"><svg viewBox="0 0 40 30" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="34" height="24"/><path d="M3 15h14v12M17 10h20"/></svg></div><b></b><small>Yapay zekâ planı çiziyor… Birkaç dakika sürebilir; bu sayfayı kapatabilirsin.</small>';
+    c.querySelector('b').textContent = j.title || 'Yeni proje';
+    btn.onclick = () => aiUi.openDock?.();
+    c.append(btn);
+    grid.prepend(c);
+  }
 }
 // Note/request photos live in one IndexedDB per project (store 'p', same schema as app.js photoDB).
 const openPhotos = (name) => new Promise((ok, fail) => {
@@ -181,30 +197,67 @@ async function act(fn) {
   await showStart(msg);
 }
 
+const GO = { rect: 'Oluştur ve aç', draw: 'Oluştur ve çizmeye başla', photo: 'Yapay zekâyla oluştur', dxf: 'Oluştur ve aç' };
+// kind-dependent parts of step 2 (after ai-ui.js's and dxf-ui.js's own kind handlers, which register first)
+function syncKind() {
+  const f = $('#newBox'), k = f.elements.kind.value;
+  f.dataset.kind = k;
+  $('#rectFields').hidden = f.elements.w.disabled = f.elements.d.disabled = k !== 'rect';
+  $('#drawFields').hidden = k !== 'draw';
+  $('#newGo').textContent = GO[k];
+  if (f.dataset.step === '2') $('#newTitle').textContent = f.querySelector('.np-kind:has(input:checked) .np-t').textContent;
+  rectArea();
+}
+function rectArea() {
+  const f = $('#newBox'), w = +f.elements.w.value / 100, d = +f.elements.d.value / 100, n = (x, k) => x.toLocaleString('tr-TR', { minimumFractionDigits: k, maximumFractionDigits: k });
+  $('#rectArea').textContent = w > 0 && d > 0 ? `${n(w, 2)} × ${n(d, 2)} m · ${n(w * d, 1)} m²` : '';
+}
+function showStep(n) {
+  const f = $('#newBox'), k = f.elements.kind.value;
+  f.dataset.step = n;
+  $('#newStep1').hidden = n !== 1; $('#newStep2').hidden = n !== 2; $('#newBack').hidden = n !== 2;
+  $('#newErr').textContent = '';
+  if (n === 1) { $('#newTitle').textContent = 'Yeni proje'; f.querySelector('input[name=kind]:checked').focus(); syncKind(); return; }
+  syncKind();
+  const first = { rect: f.elements.w, photo: $('#planDrop'), dxf: $('#dxfDrop'), draw: $('#newGo') }[k];
+  (f.elements.name.value ? first || f.elements.name : f.elements.name).focus();
+}
+function wireNew() {
+  const f = $('#newBox');
+  f.addEventListener('change', (e) => { if (e.target.name === 'kind') syncKind(); });
+  f.addEventListener('input', (e) => { if (e.target.name === 'w' || e.target.name === 'd') rectArea(); });
+  f.addEventListener('newproj:goto', () => showStep(2));
+  $('#newBack').onclick = () => showStep(1);
+  // a card picked with the pointer goes on to step 2; arrow keys only move the selection (Enter / Space on the focused radio go on)
+  const pick = (inp) => { if (inp.disabled || f.dataset.step !== '1') return; if (!inp.checked) { inp.checked = true; inp.dispatchEvent(new Event('change', { bubbles: true })); } showStep(2); };
+  f.addEventListener('click', (e) => { const c = e.target.closest('.np-kind'); if (c && e.detail > 0) pick(c.querySelector('input')); });
+  f.addEventListener('keydown', (e) => {
+    if (e.target.name === 'kind' && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick(e.target); }
+  });
+}
+
 function openNew() {
   const m = $('#newModal'), f = $('#newBox');
-  m.hidden = false; f.reset(); photo.reset(); dxf.reset(); syncDrawKind(); f.elements.name.focus();
+  m.hidden = false; f.reset(); photo.reset(); dxf.reset(); showStep(1);
   m.querySelectorAll('.x').forEach((b) => { b.onclick = () => { m.hidden = true; }; });
   m.onkeydown = (e) => { if (e.key === 'Escape') m.hidden = true; };
   f.onsubmit = async (e) => {
     e.preventDefault();
-    const name = cleanName(f.elements.name.value);
+    if (f.dataset.step === '1') return showStep(2);
+    const name = cleanName(f.elements.name.value), err = $('#newErr');
     if (!name) return;
+    err.textContent = '';
     if (f.elements.kind.value === 'photo') { // AI job: the project appears when it is done (Yapay zekâ işleri)
-      try { await photo.submit(); m.hidden = true; } catch (err) { if (err) $('#planErr').textContent = err.message; }
+      try { await photo.submit(); m.hidden = true; ghosts(); } catch (er) { if (er) $('#planErr').textContent = er.message; }
       return;
     }
     if (f.elements.kind.value === 'dxf') return dxf.submit(name); // shows its own errors in the dialog
+    const go_ = $('#newGo'); go_.disabled = true;
     try {
       const id = slug(name, (await serverList()).map((x) => x.id));
       if (f.elements.kind.value === 'draw') { await putPlan(id, drawPlan(name), { create: true }); location.href = `?p=${encodeURIComponent(id)}&ciz`; return; }
       await putPlan(id, blankPlan(name, +f.elements.w.value / 100, +f.elements.d.value / 100), { create: true }); // kind 'rect'
       go(id);
-    } catch (err) { m.hidden = true; showStart(err.message); }
+    } catch (er) { err.textContent = er.message; go_.disabled = false; }
   };
-}
-function syncDrawKind() {
-  const f = $('#newBox'), k = f.elements.kind.value;
-  if (k === 'photo') return; // ai-ui.js handles it
-  for (const n of ['w', 'd']) { f.elements[n].disabled = k === 'draw'; f.elements[n].closest('label').hidden = k === 'draw'; }
 }
