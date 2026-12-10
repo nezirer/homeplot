@@ -164,6 +164,7 @@ the same commit (remove done items, add new ones).
   `base` plan (`resolvePending`); otherwise it goes to `rejected` (last 3, never applied). Geri al reverts a replay. The Yapı panel shows a quiet
   "Kaydedilemeyen N değişiklik" link while `rejected` is not empty: the list gives each record's time and "İndir (JSON)" (its plan text as a file);
   "Temizle" (asks first) empties `rejected`. Nothing there ever applies a record.
+- Item lock (`isLocked` in app.js): `item.lock ?? !!item.fitted`. Every item has the panel's padlock button and the `L` key (not in Gez); locked = no move, nudge, rotate, resize, w/d/h/y fields or delete (colour is free). User lock = `lock: true` (red selection box + 🔒 marker in plan and 3D); a fitted built-in is locked by default without a marker, unlock = `lock: false`. Items stay attached to a Yapı wall move even when locked (`itemsOnWall`/`shiftItems`).
 - Wall paint (`state.paint` "<wall>:<face>") and floors (`state.floors` "<room>") are keyed by index in every variant: Sil renumbers paint
   (`renumberPaint`); an undo that removes walls/rooms (drawn wall, split) cuts their keys from all variants (`cutIndexed`, deps `designCut`) and redo
   puts them back (`designAdd`).
