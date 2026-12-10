@@ -184,7 +184,11 @@ function openingPanel(o) {
 function placeAt(p) { const r = addOpening(plan(), placing.kind, p[0], p[1]); return r && { o: r.plan.openings[r.index], wall: r.wall, r }; }
 const refresh = () => { draw(); showPanel(); };
 
-function apply(p) { A.applyPlan(p); if (p.defaultItems) A.PLAN.defaultItems.splice(0, Infinity, ...p.defaultItems); A.rebuild(); if (sel && (sel.wall ?? sel.opening) >= (sel.wall != null ? A.PLAN.faceWalls : A.OPENINGS).length) sel = null; if (sel?.room >= A.PLAN.rooms.length) sel = null; refresh(); }
+// A drag step changes the data at once but redraws the scene at most once per frame (rebuild = all walls and rooms).
+let rebuildRaf = 0;
+function rebuildSoon() { if (!rebuildRaf) rebuildRaf = requestAnimationFrame(flushRebuild); }
+function flushRebuild() { if (!rebuildRaf) return; cancelAnimationFrame(rebuildRaf); rebuildRaf = 0; A.rebuild(); }
+function apply(p) { A.applyPlan(p); if (p.defaultItems) A.PLAN.defaultItems.splice(0, Infinity, ...p.defaultItems); rebuildRaf && (cancelAnimationFrame(rebuildRaf), rebuildRaf = 0); A.rebuild(); if (sel && (sel.wall ?? sel.opening) >= (sel.wall != null ? A.PLAN.faceWalls : A.OPENINGS).length) sel = null; if (sel?.room >= A.PLAN.rooms.length) sel = null; refresh(); }
 function commit(p, items = [], extra = {}) { saveNote = ''; undoS.push({ p: snap(), items, ...extra }); redoS.length = 0; apply(p); scheduleSave(); A.syncUndo(); }
 const UNDO_KEY = (globalThis.navigator && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)) ? '⌘Z' : 'Ctrl+Z';
 let saveNote = ''; // what the last edit did, repeated by the save's flash so "Yapı kaydedildi" does not hide it
@@ -220,6 +224,7 @@ function dropRemoved(next) {
 
 function scheduleSave() { dirty = true; clearTimeout(saveTimer); saveTimer = setTimeout(save, 400); }
 async function save() {
+  flushRebuild();
   clearTimeout(saveTimer); saveTimer = null;
   window.evHold = true; // no live reload from our own write
   try {
@@ -253,6 +258,7 @@ function editPending(fn) {
   } catch (err) { console.warn('Yapı: pending plan', err); return null; } // full or blocked storage: only the keepalive PUT is left
 }
 function flush(e) {
+  flushRebuild();
   if (!dirty) return;
   const body = JSON.stringify(A.PLAN);
   editPending((s) => { s.tabs[TAB] = { base, hash: planHash(body), t: Date.now(), plan: body }; });
@@ -297,6 +303,7 @@ function drawPoint(e, p) {
   return snapToWall(cross, x, y);
 }
 export function down(e) {
+  flushRebuild();
   const p = at(e); if (!p) return;
   if (placing) {
     const pl = placeAt(p);
@@ -339,13 +346,14 @@ function move(e) {
   drag.last = d; drag.moved = true;
   const moved = next();
   if (sel.wall != null && drag.carryDef.length) { const f = frame(base.faceWalls[sel.wall]); moved.defaultItems = shiftDefaults(base.defaultItems, drag.carryDef, f.nx * d, -f.ny * d); }
-  A.applyPlan(moved); if (moved.defaultItems) A.PLAN.defaultItems.splice(0, Infinity, ...moved.defaultItems); A.rebuild(); refresh();
+  A.applyPlan(moved); if (moved.defaultItems) A.PLAN.defaultItems.splice(0, Infinity, ...moved.defaultItems); rebuildSoon(); refresh();
   if (drag.carry.length) { // plan offset (nx, ny)·d is three (x, z) = (nx·d, −ny·d)
     const f = frame(base.faceWalls[sel.wall]), to = [f.nx * d, -f.ny * d], [ax, az] = drag.applied;
     A.shiftItems(drag.carry.map((u) => [u, to[0] - ax, to[1] - az])); drag.applied = to;
   }
 }
 function up() {
+  flushRebuild();
   if (!drag) return;
   if (drag.moved) {
     const [dx, dz] = drag.applied, items = dx || dz ? drag.carry.map((u) => [u, dx, dz]) : [];
@@ -382,8 +390,8 @@ export function init(deps) {
     if (!A.active() || e.target.matches('input, select, textarea')) return;
     if (e.code === 'Backspace') e.preventDefault(); // not a delete key here: one slip took a wall away (Delete or Sil do)
     if (e.code === 'Delete') { e.preventDefault(); delSel(); }
-    if (e.code === 'Escape') { if (drawing) stopDrawing(); else if (placing) stopPlacing(); else { sel = null; refresh(); } }
+    if (e.code === 'Escape') { flushRebuild(); if (drawing) stopDrawing(); else if (placing) stopPlacing(); else { sel = null; refresh(); } }
   });
 }
 // the tool was switched on or off (or the mode changed)
-export function sync() { if (!A.active()) { sel = hov = drag = drawing = placing = null; } refresh(); }
+export function sync() { flushRebuild(); if (!A.active()) { sel = hov = drag = drawing = placing = null; } refresh(); }

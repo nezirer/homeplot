@@ -7,6 +7,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { parseRequest } from './reqparse.js';
 import { WALL_H, WALLS, OPENINGS, ROOMS, DEFAULT_ITEMS, PLAN, PROJECT, applyPlan } from './plan.js';
 import { keys as projectKeys, HOME } from './projects.js';
@@ -108,7 +109,7 @@ view.appendChild(renderer.domElement);
 // Render on demand: the loop below draws only while something can change the picture (an input event or a scene rebuild
 // in the last DRAW_HOT ms, a moving camera, a resized canvas, the Ölç overlays changing), plus one heartbeat frame a
 // second as a safety net for async changes nothing announced. An idle view used to redraw (with GTAO in 3D) every frame.
-const DRAW_HOT = 500, DRAW_BEAT = 1000;
+const DRAW_HOT = 500, DRAW_BEAT = 3000, DRAW_BEAT_WALK = 1000; // Gez keeps the faster heartbeat
 let drawUntil = 0;
 function invalidate(ms = DRAW_HOT) { drawUntil = Math.max(drawUntil, performance.now() + ms); }
 for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'wheel', 'keydown', 'keyup', 'input', 'change', 'click',
@@ -502,32 +503,34 @@ function wallFaces(e) {
   }
   return out;
 }
-function wallTileMat(name, len) { // tiles keep their real size: marble 120x60 laid horizontally, wood planks 120x20
-  const base = floorTexture(name), tex = base.map.clone(), marble = FLOORS[name].k === 'marble';
-  tex.needsUpdate = true;
-  tex.repeat.set(len / (marble ? 2.4 : FLOORS[name].len || 1), WALL_H / (marble ? 1.2 : 1));
-  return Object.assign(new THREE.MeshStandardMaterial({ map: tex, roughness: marble ? 0.2 : 0.6 }), { userData: { own: true } });
+const tileMats = {}; // one shared material (and texture) per preset: no userData.own, so freeGroup keeps it
+function wallTileMat(name) { // tiles keep their real size: marble 120x60 laid horizontally, wood planks 120x20
+  if (tileMats[name]) return tileMats[name];
+  const tex = floorTexture(name).map.clone(); // the preset's repeat is baked into each strip's UVs instead
+  tex.repeat.set(1, 1); tex.needsUpdate = true;
+  return (tileMats[name] = new THREE.MeshStandardMaterial({ map: tex, roughness: FLOORS[name].k === 'marble' ? 0.2 : 0.6 }));
 }
+function tileRepeat(name, len) { const marble = FLOORS[name].k === 'marble'; return [len / (marble ? 2.4 : FLOORS[name].len || 1), WALL_H / (marble ? 1.2 : 1)]; }
 function clipSpans(spans, a, b) {
   return spans.map(([s, t]) => [Math.max(s, a), Math.min(t, b)]).filter(([s, t]) => t - s > 0.02);
 }
-function strip(group, e, s, t, y0, y1, depth, mat, off = 0) { // box on the wall face from s..t along the edge
-  const m = new THREE.Mesh(new THREE.BoxGeometry(t - s, y1 - y0, depth), mat), mid = (s + t) / 2, o = off + depth / 2;
-  m.position.set(e.px + e.ux * mid + e.nx * o, (y0 + y1) / 2, -(e.py + e.uy * mid + e.ny * o));
-  m.rotation.y = Math.atan2(e.uy, e.ux);
-  group.add(m);
+function strip(list, e, s, t, y0, y1, depth, mat, off = 0, uvScale) { // box on the wall face from s..t along the edge
+  const g = new THREE.BoxGeometry(t - s, y1 - y0, depth), mid = (s + t) / 2, o = off + depth / 2;
+  if (uvScale) { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * uvScale[0], uv.getY(i) * uvScale[1]); }
+  g.applyMatrix4(new THREE.Matrix4().makeRotationY(Math.atan2(e.uy, e.ux)).setPosition(e.px + e.ux * mid + e.nx * o, (y0 + y1) / 2, -(e.py + e.uy * mid + e.ny * o)));
+  list.push([mat, g]);
 }
 function buildTrim() {
-  const trim = new THREE.Group();
+  const trim = new THREE.Group(), list = []; // strips are merged per material below
   const frameMat = wallMat('#' + new THREE.Color(state.wallColor).offsetHSL(0, 0, 0.04).getHexString());
   ROOMS.forEach(([name, , pts, opt = {}]) => {
     if (name.startsWith('Balkon')) return;
     for (const e of roomEdges(pts)) for (const [fa, fb, off] of wallFaces(e)) {
       if (opt.tile) { // full-height wall tiles instead of paint + baseboard
-        for (const [a, b] of clipSpans(freeSpans(e, ['D', 'E', 'G', 'W'], 0.05), fa, fb)) strip(trim, e, a, b, 0, WALL_H, 0.008, wallTileMat(opt.tile, b - a), off);
+        for (const [a, b] of clipSpans(freeSpans(e, ['D', 'E', 'G', 'W'], 0.05), fa, fb)) strip(list, e, a, b, 0, WALL_H, 0.008, wallTileMat(opt.tile), off, tileRepeat(opt.tile, b - a));
         continue;
       }
-      for (const [a, b] of clipSpans(freeSpans(e, ['D', 'E', 'G'], 0.05), fa, fb)) strip(trim, e, a, b, 0, 0.08, 0.012, TRIM_MAT, off);
+      for (const [a, b] of clipSpans(freeSpans(e, ['D', 'E', 'G'], 0.05), fa, fb)) strip(list, e, a, b, 0, 0.08, 0.012, TRIM_MAT, off);
       if (!opt.trim) continue;
       for (const [a, b] of clipSpans(freeSpans(e, ['D', 'E', 'G', 'W'], 0.15), fa, fb)) {
         const L = b - a - 0.3; // 15 cm from corners/openings
@@ -537,13 +540,16 @@ function buildTrim() {
         for (let i = 0, s0 = a + 0.15; i < n; s0 += unit * parts[i] + gap, i++) {
           const s1 = s0 + unit * parts[i];
           for (const [y0, y1] of [[0.2, 0.85], [1.0, 2.3]]) {
-            strip(trim, e, s0, s1, y0, y0 + c, 0.015, frameMat, off); strip(trim, e, s0, s1, y1 - c, y1, 0.015, frameMat, off);
-            strip(trim, e, s0, s0 + c, y0 + c, y1 - c, 0.015, frameMat, off); strip(trim, e, s1 - c, s1, y0 + c, y1 - c, 0.015, frameMat, off);
+            strip(list, e, s0, s1, y0, y0 + c, 0.015, frameMat, off); strip(list, e, s0, s1, y1 - c, y1, 0.015, frameMat, off);
+            strip(list, e, s0, s0 + c, y0 + c, y1 - c, 0.015, frameMat, off); strip(list, e, s1 - c, s1, y0 + c, y1 - c, 0.015, frameMat, off);
           }
         }
       }
     }
   });
+  const byMat = new Map();
+  for (const [m, g] of list) byMat.set(m, [...(byMat.get(m) || []), g]);
+  for (const [m, gs] of byMat) { trim.add(new THREE.Mesh(mergeGeometries(gs), m)); gs.forEach((g) => g.dispose()); }
   wallGroup.add(trim);
 }
 
@@ -564,7 +570,8 @@ function buildRooms() {
     m.rotation.x = -Math.PI / 2; m.receiveShadow = true; m.userData.room = ri;
     if (name.startsWith('Balkon')) m.position.y = -0.03; // balcony steps down from the rooms
     roomGroup.add(m); roomMeshes[ri] = m;
-    const c = new THREE.Mesh(geo.clone(), new THREE.MeshStandardMaterial({ color: '#f7f6f3', emissive: '#f2efe9', emissiveIntensity: 0.55, side: THREE.DoubleSide }));  // own copy: the path tracer mixes up meshes that share a geometry
+    const c = new THREE.Mesh(geo.clone(), new THREE.MeshStandardMaterial({ color: '#f7f6f3', emissive: '#f2efe9', emissiveIntensity: 0.55, side: THREE.DoubleSide }));
+    c.material.userData.own = true;  // own copy: the path tracer mixes up meshes that share a geometry
     c.rotation.x = -Math.PI / 2; c.position.y = WALL_H; c.castShadow = true; // sun only through windows in walk mode
     ceilGroup.add(c);
     if (ROOMS[ri][3]?.trim || ROOMS[ri][3]?.coffer) addCoffers(ROOMS[ri][3].coffer || pts);
@@ -660,6 +667,7 @@ function syncSel() { // selection box + handles follow the selected item
   const obj = selected && itemObjs.get(selected.uid);
   selBox.visible = !!obj && mode !== 3 && !R.on;
   handles.visible = selBox.visible && tool === 'move' && !isLocked(selected);
+  selBox.material.color.set(isLocked(selected) ? '#d33' : '#ffb020'); // red outline = locked
   if (!obj) return;
   selBox.setFromObject(obj);
   const p = props(selected);
@@ -681,6 +689,7 @@ function dropItemObj(uid) {
   const o = itemObjs.get(uid);
   if (!o) return;
   o.removeFromParent(); itemObjs.delete(uid);
+  o.traverse((x) => x.element?.remove()); // CSS2D labels (lock pin): three only fires 'removed' on the group, not on its children
   if (o.userData.ownGeo) o.traverse((x) => x.geometry?.dispose());
 }
 function buildItem(it) {
@@ -696,6 +705,10 @@ function buildItem(it) {
   g.position.set(it.x, p.y, it.z);
   g.rotation.y = (it.rot || 0) * DEG;
   g.userData.uid = it.uid; g.userData.ownGeo = !(DETAIL.hq && def.glb); // a GLB clone shares the loaded model's geometry
+  if (it.lock === true) { // padlock marker only on items the user locked; built-ins are locked by default and stay unmarked
+    const pad = document.createElement('div'); pad.className = 'lock-pin'; pad.textContent = '🔒';
+    const o = new CSS2DObject(pad); o.position.set(0, Math.max(p.h, 0.01) + 0.08, 0); g.add(o);
+  }
   itemGroup.add(g);
   itemObjs.set(it.uid, g);
 }
@@ -932,7 +945,7 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
   const uid = h && uidOf(h.object);
   if (uid == null) { select(null); return; }
   select(uid);
-  if (isLocked(selected)) { flash('Sabit eleman: taşımak için paneldeki kilidi aç.'); return; }
+  if (isLocked(selected)) { lockedMsg('taşımak'); return; }
   ray.ray.intersectPlane(floorPlane, hitP);
   drag = { ox: selected.x - hitP.x, oz: selected.z - hitP.z, moved: false };
   activeCtl().enabled = false;
@@ -1071,7 +1084,7 @@ addEventListener('keydown', (e) => {
   if (mode === 3 || !selected) return;
   const step = e.shiftKey ? 0.01 : 0.05;
   const act = {
-    KeyR: () => rotateSel(e.shiftKey ? 15 : 90), Delete: delSel, Backspace: delSel, Escape: () => select(null),
+    KeyL: () => { if (!e.metaKey && !e.ctrlKey && !e.altKey) toggleLock(); }, KeyR: () => rotateSel(e.shiftKey ? 15 : 90), Delete: delSel, Backspace: delSel, Escape: () => select(null),
     ArrowLeft: () => nudge(-step, 0), ArrowRight: () => nudge(step, 0), ArrowUp: () => nudge(0, -step), ArrowDown: () => nudge(0, step),
   }[e.code];
   if (act) { e.preventDefault(); act(); }
@@ -1080,7 +1093,17 @@ addEventListener('keyup', (e) => { keys[e.code] = false; });
 addEventListener('blur', () => Object.keys(keys).forEach((k) => (keys[k] = false)));
 
 // built-ins ("Sabit eleman", isLocked) stay put: no move, rotate or delete until the panel's lock is opened
-function lockedMsg(what) { if (!isLocked(selected)) return false; flash(`Sabit eleman: ${what} için paneldeki kilidi aç.`); return true; }
+function lockedMsg(what) {
+  if (!isLocked(selected)) return false;
+  flash(selected.fitted && selected.lock == null ? `Sabit eleman: ${what} için paneldeki kilidi aç.` : `Kilitli: ${what} için kilidi aç (L).`);
+  return true;
+}
+function toggleLock() { // lock: true only for normal items; a fitted built-in is locked by default, so unlock = false, lock = back to default
+  if (!selected) return;
+  if (isLocked(selected)) { if (selected.fitted) selected.lock = false; else delete selected.lock; }
+  else if (selected.fitted) delete selected.lock; else selected.lock = true;
+  refreshSelected(); save(); renderSelPanel();
+}
 function rotateSel(deg) { if (!selected || lockedMsg('döndürmek')) return; selected.rot = (((selected.rot || 0) + deg) % 360 + 360) % 360; refreshSelected(); save(); renderSelPanel(); }
 function nudge(dx, dz) { if (lockedMsg('taşımak')) return; selected.x = snap(selected.x + dx); selected.z = snap(selected.z + dz); refreshSelected(); save(); }
 function dupSel() { const c = newItem({ ...selected, uid: uidSeq++, lock: undefined, fitted: undefined, x: mm(selected.x + 0.3), z: mm(selected.z + 0.3) }); state.items.push(c); buildItem(c); select(c.uid); save(); }
@@ -1313,7 +1336,7 @@ function buildUI() {
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     }, 'image/png');
   };
-  $('#lockBtn').onclick = () => { selected.lock = !isLocked(selected); save(); renderSelPanel(); };
+  $('#lockBtn').onclick = toggleLock;
   const ss = $('#selSwatches');
   ITEM_SWATCHES.forEach((c) => {
     const b = document.createElement('button'); b.style.background = c; b.title = c; b.setAttribute('aria-label', 'Renk ' + c);
@@ -1324,6 +1347,7 @@ function buildUI() {
   for (const k of ['w', 'd', 'h', 'y']) $(`#sel-${k}`).onchange = (e) => {
     const v = parseFloat(e.target.value);
     if (!selected || !Number.isFinite(v)) return;
+    if (lockedMsg(k === 'y' ? 'yüksekliği değiştirmek' : 'boyutu değiştirmek')) { renderSelPanel(); return; }
     selected[k] = mm(Math.max(k === 'y' ? 0 : 1, Math.min(800, v)) / 100);
     refreshSelected(); save();
   };
@@ -1412,8 +1436,10 @@ function renderSelPanel() {
   $('#sel-rot').textContent = `${Math.round(selected.rot || 0)}°`;
   const r = roomOf(selected);
   $('#selRoom').textContent = `${r} · ${Math.round(pr.w * 100)} × ${Math.round(pr.d * 100)} cm`; // also selSub()
-  const lk = isLocked(selected), fixed = selected.fitted || selected.lock != null;
-  $('#lockBtn').hidden = !fixed; $('#lockBtn').textContent = lk ? 'Kilitli' : 'Açık';
+  const lk = isLocked(selected);
+  $('#lockBtn').setAttribute('aria-pressed', lk); $('#lockBtn').classList.toggle('on', lk);
+  $('#lockTxt').textContent = lk ? 'Kilitli' : 'Kilitle';
+  $('#lockNote').textContent = selected.fitted && selected.lock == null ? 'Sabit eleman (mutfak, dolap). Taşımak için kilidi aç (L).' : 'Kilitli: taşıma, boyut, döndürme ve silme kapalı (L ile aç).';
   $('#lockNote').hidden = !lk;
   renderProductFields(selected);
   placeSelPanel();
@@ -1442,7 +1468,12 @@ function thumbNext() {
   const job = thumbQueue[0];
   try { job.ok(thumbDraw(job.id, job.view)); } catch (err) { job.fail(err); }
   thumbQueue.shift();
-  if (thumbQueue.length) setTimeout(thumbNext);
+  if (thumbQueue.length) setTimeout(thumbNext); else setTimeout(thumbFree, 2000);
+}
+// Queue drained: give the second GL context back (thumbDraw recreates it on the next thumbnail). toBlob has already snapshotted.
+function thumbFree() {
+  if (thumbQueue.length || !thumbKit) return;
+  thumbKit.sc.environment.dispose(); thumbKit.r.dispose(); thumbKit.r.forceContextLoss(); thumbKit = null;
 }
 function thumbDraw(id, view) {
   if (!thumbKit) {
@@ -1514,7 +1545,14 @@ function openViewer(id, view) {
   box.querySelector('b').textContent = `${d.name} · ${Math.round(d.w * 100)} × ${Math.round(d.d * 100)} × ${Math.round(d.h * 100)} cm`;
   box.hidden = false;
 }
+// Thumbnails are drawn (and GLBs fetched) only for cards near the visible area of the catalog.
+let thumbIO = null;
 function renderCatalog() {
+  thumbIO?.disconnect();
+  thumbIO = new IntersectionObserver((es) => es.forEach((e) => {
+    if (!e.isIntersecting) return;
+    thumbIO.unobserve(e.target); e.target.onvisible();
+  }), { rootMargin: '200px' });
   const q = $('#catSearch').value.trim().toLocaleLowerCase('tr'), cat = $('#catalog');
   cat.innerHTML = '';
   const groups = {};
@@ -1531,7 +1569,9 @@ function renderCatalog() {
       const b = document.createElement('button'); b.className = 'card'; b.draggable = true;
       b.innerHTML = `<img alt="" draggable="false"><b></b><span>${Math.round(d.w * 100)} × ${Math.round(d.d * 100)} × ${Math.round(d.h * 100)} cm</span>`;
       b.querySelector('b').append(d.name);
-      const img = b.querySelector('img'); (d.glb ? loadGlb(d.glb).then(() => thumb(id)) : thumb(id)).then((u) => { img.src = u; }, () => {});
+      const img = b.querySelector('img');
+      img.onvisible = () => (d.glb ? loadGlb(d.glb).then(() => thumb(id)) : thumb(id)).then((u) => { img.src = u; invalidate(); }, () => {});
+      thumbIO.observe(img);
       let clickT; // single click adds, double click opens the detail view instead
       b.onclick = (e) => { if (e.detail < 2) clickT = setTimeout(() => addItem(id), 250); };
       b.ondblclick = () => { clearTimeout(clickT); showModel(id); };
@@ -2006,7 +2046,7 @@ renderer.setAnimationLoop(() => {
   activeCtl()?.update();
   const changed = measure.update(), now = performance.now(), cv = renderer.domElement;
   const moved = camMoved(activeCam()), sized = cv.width !== lastDraw.w || cv.height !== lastDraw.h;
-  if (R.studio || !(moved || sized || changed || now < drawUntil || now - lastDraw.t >= DRAW_BEAT)) return; // studio open: the view is covered
+  if (R.studio || !(moved || sized || changed || now < drawUntil || now - lastDraw.t >= (mode === 3 ? DRAW_BEAT_WALK : DRAW_BEAT))) return; // studio open: the view is covered
   lastDraw.w = cv.width; lastDraw.h = cv.height;
   renderFrame();
   if (!R.on) { labelR.render(scene, activeCam()); declutterLabels(); }

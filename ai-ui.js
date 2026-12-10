@@ -211,7 +211,7 @@ function initDock() {
   try { const t = sessionStorage.getItem(DOCK); if (t) openNow = t === '1'; } catch {}
 }
 function renderDock() {
-  const dock = $('#aiJobs'); if (!dock) return;
+  const dock = $('#aiJobs'); if (!dock) { dispatchEvent(new CustomEvent('ai-jobs')); return; }
   const list = dockJobs([...jobs.values()], { project: page === 'app' ? project : null, hidden: hidden(), seen: seenBefore });
   dock.hidden = !list.length;
   // left open last time: open again only while something runs or is new (else a finished list would cover the view on every load)
@@ -251,7 +251,11 @@ function renderDock() {
     return li;
   }));
   if (focusId) ul.querySelector(`.job[data-id="${CSS.escape(focusId)}"] [data-a="${focusA}"]`)?.focus(); // re-render keeps focus
+  dispatchEvent(new CustomEvent('ai-jobs')); // start.js redraws its ghost cards
 }
+// Running or queued plan-from-image jobs, for the start screen's ghost cards.
+export const planJobs = () => [...jobs.values()].filter((j) => j.kind === 'plan-from-image' && isActive(j)).map((j) => ({ id: j.id, title: jobTitle(j), state: j.state }));
+export const openDock = () => { setDockOpen(true); renderDock(); };
 // start.js: "Yeniden dene" on a failed plan job reopens the dialog with what was sent.
 export const onRetry = (f) => { retryHook = f; renderDock(); };
 // fix-notes: POST /api/jobs/<id>/undo puts the plan before the job back (only while the plan is still the job's result).
@@ -326,21 +330,29 @@ const shrinkData = async (url) => (url ? toJpeg(await loadImg(url)) : null);
 // ---------- start screen: new project from a floor-plan photo (#newBox kind "photo") ----------
 let pics = []; // [{ name, data }] picked for the open dialog
 let marks = []; // scale measurements on them: [{ image, a, b, m }] (ai-ui-logic.js)
+let photoCss = false;
+function addPhotoCss() {
+  if (photoCss) return; photoCss = true;
+  const st = document.createElement('style'); st.id = 'photoCss';
+  st.textContent = `#photoFields { display: flex; flex-direction: column; gap: 8px; } #photoFields[hidden] { display: none; }
+  #planRunLine.bad { order: -1; background: #fdf0e6; border-radius: 8px; padding: 8px 10px; }`;
+  document.head.append(st);
+}
 export function initNewPhoto(form) {
+  addPhotoCss();
   const radio = form.querySelector('#kindPhoto'), fields = $('#photoFields'), file = $('#planFiles'), drop = $('#planDrop'), err = (t) => { $('#planErr').textContent = t || ''; };
-  const rect = ['w', 'd'].map((n) => form.elements[n]);
   const sync = () => {
     const photo = form.elements.kind.value === 'photo', st = runnerStatus(info, 'plan-from-image');
     fields.hidden = !photo;
-    rect.forEach((el) => { el.disabled = photo; el.closest('label').hidden = photo; });
-    const go = $('#newGo'), bad = photo && scaleReport(marks).bad; go.textContent = photo ? 'Oluştur' : 'Oluştur ve aç';
+    const go = $('#newGo'), bad = photo && scaleReport(marks).bad; // start.js owns the button text
     if (form.elements.kind.value !== 'dxf') { // dxf-ui.js owns the button for DXF
       go.disabled = photo && (!st.usable || bad); go.title = photo && !st.usable ? st.reason : bad ? 'Ölçüler tutarsız: Ölçek listesinde yanlış olanı sil' : '';
     }
-    const rl = $('#planRunner');
-    rl.className = st.usable ? '' : 'bad';
-    rl.textContent = st.usable ? `Çalıştırıcı: ${RUNNERS[st.runner]}.` : st.reason;
-    radio.disabled = !info; $('#photoWhy').textContent = info ? 'Yapay zekâ duvarları, kapıları ve odaları fotoğraftan çıkarır' : 'Yapay zekâ için sunucuyu yeniden başlat';
+    const rl = $('#planRunner'), line = $('#planRunLine');
+    line?.classList.toggle('bad', !st.usable);
+    rl.textContent = st.usable ? (st.runner === 'claude-code' ? 'Claude Code aboneliğinle çalışır.' : 'API anahtarınla çalışır.') : st.reason;
+    $('#planSet').textContent = st.usable ? 'Değiştir' : 'Ayarları aç';
+    radio.disabled = !info; $('#photoWhy').textContent = info ? 'Fotoğraf ya da ekran görüntüsü yükle; yapay zekâ duvarları, kapıları ve odaları çıkarır.' : 'Yapay zekâ için sunucuyu yeniden başlat';
     if (!info && photo) { form.elements.kind.value = 'rect'; sync(); }
   };
   const thumbs = () => {
@@ -349,7 +361,7 @@ export function initNewPhoto(form) {
       fig.className = 'thumb'; img.src = p.data; img.alt = p.name; x.type = 'button'; x.textContent = '✕';
       x.title = 'Görseli çıkar'; x.setAttribute('aria-label', `${p.name} görselini çıkar`);
       x.onclick = () => { pics.splice(i, 1); marks = dropImage(marks, i); thumbs(); drop.focus(); };
-      const m = document.createElement('button'); m.type = 'button'; m.className = 'meas'; m.textContent = 'Ölç';
+      const m = document.createElement('button'); m.type = 'button'; m.className = 'meas'; m.textContent = 'Ölçek koy';
       m.title = 'Bu görselde bilinen bir uzunluğu işaretle (ölçek)'; m.setAttribute('aria-label', `${p.name} görselinde ölç`);
       m.onclick = () => calib.open(i);
       img.onclick = () => calib.open(i);
@@ -359,7 +371,7 @@ export function initNewPhoto(form) {
   };
   // ----- Ölçek (optional): measurements list under the thumbnails -----
   const sc = document.createElement('div'); sc.id = 'planScale'; sc.hidden = true;
-  sc.innerHTML = '<div class="sc-head"><b>Ölçek</b> <small>(isteğe bağlı)</small><button type="button" class="linkb" id="planScaleAdd">Görselde ölç</button></div>'
+  sc.innerHTML = '<div class="sc-head"><b>Ölçek</b> <small>(isteğe bağlı, sonucu iyileştirir)</small><button type="button" class="linkb" id="planScaleAdd">Bir uzunluk işaretle</button></div>'
     + '<small class="sc-why">Görselde bilinen bir uzunluğu işaretle (kapı 90 cm, ölçü çizgisi 412 cm); yapay zekâ ölçeği buradan alır.</small>'
     + '<ul id="planScaleList" aria-label="Ölçüler"></ul><p class="sc-warn" role="alert"></p>';
   $('#planThumbs').after(sc);
@@ -397,7 +409,8 @@ export function initNewPhoto(form) {
   $('#newModal').addEventListener('paste', (e) => {
     const fs = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'));
     if (!fs.length || radio.disabled) return;
-    e.preventDefault(); if (form.elements.kind.value !== 'photo') { radio.checked = true; sync(); }
+    e.preventDefault();
+    if (form.elements.kind.value !== 'photo') { radio.checked = true; sync(); form.dispatchEvent(new CustomEvent('newproj:goto', { bubbles: true })); }
     add(fs);
   });
   $('#planSet').onclick = () => openSettings();
@@ -408,6 +421,7 @@ export function initNewPhoto(form) {
     restore(inp) {
       radio.checked = true; radio.dispatchEvent(new Event('change', { bubbles: true })); // the dialog's own kind switch (DXF fields off…)
       form.elements.name.value = inp.name || ''; form.elements.hint.value = inp.hint || '';
+      if (inp.hint) $('#planMore')?.setAttribute('open', '');
       pics = (inp.images || []).map((data, i) => ({ name: `Görsel ${i + 1}`, data }));
       marks = (inp.scale || []).map((e) => ({ image: e.image, a: [...e.a], b: [...e.b], m: e.m }));
       thumbs(); err(''); sync();
