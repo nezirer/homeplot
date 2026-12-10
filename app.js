@@ -108,7 +108,7 @@ view.appendChild(renderer.domElement);
 // Render on demand: the loop below draws only while something can change the picture (an input event or a scene rebuild
 // in the last DRAW_HOT ms, a moving camera, a resized canvas, the Ölç overlays changing), plus one heartbeat frame a
 // second as a safety net for async changes nothing announced. An idle view used to redraw (with GTAO in 3D) every frame.
-const DRAW_HOT = 500, DRAW_BEAT = 1000;
+const DRAW_HOT = 500, DRAW_BEAT = 3000, DRAW_BEAT_WALK = 1000; // Gez keeps the faster heartbeat
 let drawUntil = 0;
 function invalidate(ms = DRAW_HOT) { drawUntil = Math.max(drawUntil, performance.now() + ms); }
 for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'wheel', 'keydown', 'keyup', 'input', 'change', 'click',
@@ -1428,7 +1428,12 @@ function thumbNext() {
   const job = thumbQueue[0];
   try { job.ok(thumbDraw(job.id, job.view)); } catch (err) { job.fail(err); }
   thumbQueue.shift();
-  if (thumbQueue.length) setTimeout(thumbNext);
+  if (thumbQueue.length) setTimeout(thumbNext); else setTimeout(thumbFree, 2000);
+}
+// Queue drained: give the second GL context back (thumbDraw recreates it on the next thumbnail). toBlob has already snapshotted.
+function thumbFree() {
+  if (thumbQueue.length || !thumbKit) return;
+  thumbKit.sc.environment.dispose(); thumbKit.r.dispose(); thumbKit.r.forceContextLoss(); thumbKit = null;
 }
 function thumbDraw(id, view) {
   if (!thumbKit) {
@@ -1500,7 +1505,14 @@ function openViewer(id, view) {
   box.querySelector('b').textContent = `${d.name} · ${Math.round(d.w * 100)} × ${Math.round(d.d * 100)} × ${Math.round(d.h * 100)} cm`;
   box.hidden = false;
 }
+// Thumbnails are drawn (and GLBs fetched) only for cards near the visible area of the catalog.
+let thumbIO = null;
 function renderCatalog() {
+  thumbIO?.disconnect();
+  thumbIO = new IntersectionObserver((es) => es.forEach((e) => {
+    if (!e.isIntersecting) return;
+    thumbIO.unobserve(e.target); e.target.onvisible();
+  }), { rootMargin: '200px' });
   const q = $('#catSearch').value.trim().toLocaleLowerCase('tr'), cat = $('#catalog');
   cat.innerHTML = '';
   const groups = {};
@@ -1517,7 +1529,9 @@ function renderCatalog() {
       const b = document.createElement('button'); b.className = 'card'; b.draggable = true;
       b.innerHTML = `<img alt="" draggable="false"><b></b><span>${Math.round(d.w * 100)} × ${Math.round(d.d * 100)} × ${Math.round(d.h * 100)} cm</span>`;
       b.querySelector('b').append(d.name);
-      const img = b.querySelector('img'); (d.glb ? loadGlb(d.glb).then(() => thumb(id)) : thumb(id)).then((u) => { img.src = u; }, () => {});
+      const img = b.querySelector('img');
+      img.onvisible = () => (d.glb ? loadGlb(d.glb).then(() => thumb(id)) : thumb(id)).then((u) => { img.src = u; invalidate(); }, () => {});
+      thumbIO.observe(img);
       let clickT; // single click adds, double click opens the detail view instead
       b.onclick = (e) => { if (e.detail < 2) clickT = setTimeout(() => addItem(id), 250); };
       b.ondblclick = () => { clearTimeout(clickT); showModel(id); };
@@ -1992,7 +2006,7 @@ renderer.setAnimationLoop(() => {
   activeCtl()?.update();
   const changed = measure.update(), now = performance.now(), cv = renderer.domElement;
   const moved = camMoved(activeCam()), sized = cv.width !== lastDraw.w || cv.height !== lastDraw.h;
-  if (!(moved || sized || changed || now < drawUntil || now - lastDraw.t >= DRAW_BEAT)) return;
+  if (!(moved || sized || changed || now < drawUntil || now - lastDraw.t >= (mode === 3 ? DRAW_BEAT_WALK : DRAW_BEAT))) return;
   lastDraw.w = cv.width; lastDraw.h = cv.height;
   renderFrame();
   if (!R.on) { labelR.render(scene, activeCam()); declutterLabels(); }
