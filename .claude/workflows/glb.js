@@ -56,7 +56,7 @@ Request: ${request}
 3. Read ${REPO}/models/README.md for the coordinate and size conventions.
 4. Sizes: use the user's cm values exactly (convert to metres). If one is missing, estimate it from the photo proportions against the given ones or standard sizes, and list it in assumptions.
 5. Write "parts" so precisely that someone who never sees the photos builds the same object: each part with w/h/d and x/y/z in cm, colour hex, matte/gloss, rounding, seams and gaps, handle shape and position.
-Pick an id that is not already a key in ${REPO}/models/models.json or in CATALOG in ${REPO}/catalog.js.`, { label: 'analiz', schema: SPEC })
+Pick an id that is not already a key in ${REPO}/models/models.json or in CATALOG in ${REPO}/src/catalog.js.`, { label: 'analiz', schema: SPEC })
 if (!spec) throw new Error('analysis failed')
 log(`${spec.name}: ${Math.round(spec.w * 100)} × ${Math.round(spec.d * 100)} × ${Math.round(spec.h * 100)} cm, id ${spec.id}`)
 
@@ -65,7 +65,7 @@ phase('Model')
 const built = await agent(`Build a GLB catalog model in ${REPO} from this spec:
 ${specText}
 
-1. Read ${REPO}/models/README.md (source contract) and skim ${REPO}/catalog.js for how existing builders use B/SOFT/Cy.
+1. Read ${REPO}/models/README.md (source contract) and skim ${REPO}/src/catalog.js for how existing builders use B/SOFT/Cy.
 2. Write ${REPO}/models/src/${spec.id}.mjs: meta = { name, cat, w, d, h, color, wall${spec.req != null ? `, req: ${spec.req}` : ''} } and build(g, { w, d, h, color }) built from the parametric w/d/h so it fills exactly w × d × h.
 3. Run: cd ${REPO} && node models/export.mjs ${spec.id}. If it warns that the size differs from meta, fix the model and re-run until there is no warning.
 4. Run: cd ${REPO} && npm test (must pass).

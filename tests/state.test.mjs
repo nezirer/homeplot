@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { VERSION, OLD_WALL_COLOR, freshState, migrate, resnap, mm, shiftSnapshot, addShift, importDesign } from '../state.js';
-import { WALLS, DEFAULT_ITEMS } from '../plan.js';
+import { VERSION, OLD_WALL_COLOR, freshState, migrate, resnap, mm, shiftSnapshot, addShift, importDesign } from '../src/state.js';
+import { WALLS, DEFAULT_ITEMS } from '../src/plan.js';
 import { distToBody } from './helpers.mjs';
 
 // Stub of CATALOG (catalog.js imports three): wall flag and depth copied from the real entries.

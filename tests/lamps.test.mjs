@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lampOf, lampPoints } from '../lamps.js';
+import { lampOf, lampPoints } from '../src/lamps.js';
 
 const square = (x0, y0, s) => [x0, y0, x0 + s, y0, x0 + s, y0 + s, x0, y0 + s];
 const rooms = [['Salon', 'wood', square(0, 0, 4)], ['Oda', 'wood', square(5, 0, 3)]];

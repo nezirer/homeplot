@@ -346,7 +346,7 @@ test('api runner: a provider redirect is refused, the key never reaches the redi
 const hashFile = (p) => { try { return createHash('sha256').update(fs.readFileSync(p)).digest('hex'); } catch { return null; } };
 // The repository files a job must never change (other test files create zz-test-* projects meanwhile: not listed).
 const repoSnapshot = () => {
-  const files = ['tools/check-plan.mjs', 'serve.py', 'app.js', 'CLAUDE.md', 'catalog.js', 'models/models.json', 'models/export.mjs',
+  const files = ['tools/check-plan.mjs', 'serve.py', 'src/app.js', 'CLAUDE.md', 'src/catalog.js', 'models/models.json', 'models/export.mjs',
     'projects/ev/plan.json', '.claude/settings.local.json', '.claude/settings.json', 'ai/jobs.py'];
   return { files: Object.fromEntries(files.map((f) => [f, hashFile(path.join(ROOT, f))])),
     models: fs.readdirSync(path.join(ROOT, 'models')).sort(), tools: fs.readdirSync(path.join(ROOT, 'tools')).sort() };

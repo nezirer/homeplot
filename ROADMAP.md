@@ -58,6 +58,10 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   along a face is joined silently (no W). Mirrored (OCS) texts preview rotated, not mirrored.
 - Duvar çiz gaps: rooms with an island wall inside (a shaft) get no hole; an angle can only be typed with Alt + cursor,
   not as a number; no "Oda" for an open-plan region a wall only half closes.
+- Split `src/app.js` (about 2000 lines: scene, walls, items, catalog UI, notes, settings) into modules by topic, e.g.
+  `walls.js`, `items.js`, `catalog-ui.js`, `notes.js`, with `app.js` keeping only setup and wiring; parallel changes
+  then stop colliding in one file. Shared state goes through a small context object, as `render.js` and `measure.js`
+  already do; needs a browser pass of every mode after each step.
 - UI polish: dialogs instead of `prompt`/`confirm`, keyboard access to file pickers, phone layout of Liste.
 
 ## Later (v0.3+)

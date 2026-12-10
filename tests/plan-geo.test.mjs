@@ -7,8 +7,8 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import * as geo from '../plan-geo.js';
-import * as plan from '../plan.js';
+import * as geo from '../src/plan-geo.js';
+import * as plan from '../src/plan.js';
 import { checkPlan } from '../tools/check-plan.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -21,12 +21,12 @@ test('plan.js re-exports the pure geometry of plan-geo.js', () => {
 });
 
 test('plan-geo.js and check-plan.mjs have no top-level IO a browser cannot do', () => {
-  for (const f of ['plan-geo.js', 'tools/check-plan.mjs', 'structure-geo.js']) {
+  for (const f of ['src/plan-geo.js', 'tools/check-plan.mjs', 'src/structure-geo.js']) {
     const src = readFileSync(path.join(ROOT, f), 'utf8');
     assert.doesNotMatch(src, /^\s*import\s[^;]*from\s*['"]node:/m, `${f}: static node: import`);
     assert.doesNotMatch(src, /from\s*['"]\.\.?\/plan\.js['"]/, `${f}: imports plan.js (loads a project)`);
   }
-  const code = readFileSync(path.join(ROOT, 'plan-geo.js'), 'utf8').replace(/\/\/.*$/gm, '');
+  const code = readFileSync(path.join(ROOT, 'src/plan-geo.js'), 'utf8').replace(/\/\/.*$/gm, '');
   assert.doesNotMatch(code, /\bawait\b|fetch\(|readFileSync|^\s*import\s/m);
 });
 
@@ -48,7 +48,7 @@ test('plan.js in Node tolerates a UTF-8 BOM in plan.json', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'hp-geo-'));
   try {
     const f = path.join(dir, 'bom.json'); writeFileSync(f, '﻿' + JSON.stringify(SAMPLE));
-    const r = node(['--input-type=module', '-e', "import { WALL_H, WALLS } from './plan.js'; console.log(WALL_H, WALLS.length)"], { EV_PLAN: f });
+    const r = node(['--input-type=module', '-e', "import { WALL_H, WALLS } from './src/plan.js'; console.log(WALL_H, WALLS.length)"], { EV_PLAN: f });
     assert.equal(r.status, 0, r.stderr);
     assert.equal(r.stdout.trim(), `${SAMPLE.wallH} ${SAMPLE.faceWalls.length}`);
   } finally { rmSync(dir, { recursive: true, force: true }); }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { validateMeta, checkSize, makeId, fitBox, MAX_BYTES, readPack, PACK } from '../usermodels.js';
+import { validateMeta, checkSize, makeId, fitBox, MAX_BYTES, readPack, PACK } from '../src/usermodels.js';
 
 const cats = ['Salon', 'Hol'];
 test('validateMeta converts cm to m and rejects bad input', () => {

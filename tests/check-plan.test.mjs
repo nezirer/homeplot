@@ -37,7 +37,7 @@ test('the worked example and the output format in the plan prompt pass the check
 });
 
 test('FLOORS is the key list of FLOORS in app.js', () => {
-  const src = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  const src = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
   const block = src.slice(src.indexOf('const FLOORS = {'), src.indexOf('};', src.indexOf('const FLOORS = {')));
   assert.deepEqual([...block.matchAll(/'([^']+)': \{ k:/g)].map((m) => m[1]), FLOORS);
 });

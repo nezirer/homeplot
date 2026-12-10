@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { pickFace } from '../structure-geo.js';
+import { pickFace } from '../src/structure-geo.js';
 
 // centre lines: a 4 x 3 box of 10 cm walls (clockwise) and an inner wall at x = 2
 const C = [[0, 0, 0, 3, 0.1], [0, 3, 4, 3, 0.1], [4, 3, 4, 0, 0.1], [4, 0, 0, 0, 0.1], [2, 0, 2, 3, 0.1]];

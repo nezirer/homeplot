@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { STRUCT_CARDS, sizeText } from '../struct-tab.js';
+import { STRUCT_CARDS, sizeText } from '../src/struct-tab.js';
 import { KINDS } from '../tools/check-plan.mjs';
 
 test('struct cards use plan kinds only', () => {

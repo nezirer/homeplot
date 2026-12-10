@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WALLS, OPENINGS, ROOMS, roundPlan } from '../plan.js';
+import { WALLS, OPENINGS, ROOMS, roundPlan } from '../src/plan.js';
 import { project, distToBody } from './helpers.mjs';
 
 test('every opening sits in exactly one wall and fits inside its length', () => {

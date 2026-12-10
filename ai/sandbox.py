@@ -137,7 +137,7 @@ def sandbox_args(flag, root, src, out):
     """Same list as models/export.mjs sandboxArgs() (real paths: the permission model compares them literally)."""
     root = os.path.realpath(root)
     m = os.path.join(root, 'models')
-    read = [os.path.join(m, 'export.mjs'), os.path.join(m, 'meta.mjs'), os.path.join(root, 'catalog.js'), os.path.join(root, 'usermodels.js'),
+    read = [os.path.join(m, 'export.mjs'), os.path.join(m, 'meta.mjs'), os.path.join(root, 'src', 'catalog.js'), os.path.join(root, 'src', 'usermodels.js'),
             os.path.join(root, 'package.json'), os.path.join(root, 'node_modules', 'three'), src]
     return [flag, *(f'--allow-fs-read={p}' for p in read), f'--allow-fs-write={out}', '--max-old-space-size=1024',
             os.path.join(m, 'export.mjs'), '--sandbox', src, out]

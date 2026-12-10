@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { roomsFromWalls, addMissingRooms, roomsAfterDraw, signedArea, coverage, centreOf } from '../rooms-geo.js';
-import { addWall } from '../structure-geo.js';
-import { buildWalls } from '../plan.js';
+import { roomsFromWalls, addMissingRooms, roomsAfterDraw, signedArea, coverage, centreOf } from '../src/rooms-geo.js';
+import { addWall } from '../src/structure-geo.js';
+import { buildWalls } from '../src/plan.js';
 import { checkPlan } from '../tools/check-plan.mjs';
 
 const near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) < e, `${a} vs ${b}`);
@@ -125,7 +125,7 @@ test('roomsAfterDraw: rooms split along a centre line (splitRooms) move onto the
 });
 
 test('structure-draw: closing the chain, typed lengths, thickness after the outline', async () => {
-  const D = await import('../structure-draw.js');
+  const D = await import('../src/structure-draw.js');
   const d = D.newDrawing(true);
   assert.equal(d.t, D.OUTER_T);
   Object.assign(d, { a: [0, 0], start: [0, 0], b: [3, 0.0001], n: 0 });

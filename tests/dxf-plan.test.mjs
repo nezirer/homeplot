@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseDXF } from '../dxf.js';
-import { extractPlan, guessRoles, mergeLines, pairLines, roomName, floorFor, poorResult } from '../dxf-plan.js';
+import { parseDXF } from '../src/dxf.js';
+import { extractPlan, guessRoles, mergeLines, pairLines, roomName, floorFor, poorResult } from '../src/dxf-plan.js';
 import { checkPlan } from '../tools/check-plan.mjs';
-import { buildWalls } from '../plan.js';
+import { buildWalls } from '../src/plan.js';
 
 const fx = (f) => parseDXF(readFileSync(new URL(`./fixtures/dxf/${f}`, import.meta.url)));
 const close = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} ≉ ${b}`);

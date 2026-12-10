@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sunPosition, sunVector, ISTANBUL } from '../sun.js';
+import { sunPosition, sunVector, ISTANBUL } from '../src/sun.js';
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg}: ${a} vs ${b} ±${tol}`);
 const day = (date) => { // sample every minute: [{ t, azimuth, elevation }]

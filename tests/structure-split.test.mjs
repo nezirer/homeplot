@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { splitRoom, splitRooms, uniqueRoomName, roomAt, polyArea, collinearChain, moveWalls, moveWall, cutIndexed, itemsOnWall } from '../structure-geo.js';
+import { splitRoom, splitRooms, uniqueRoomName, roomAt, polyArea, collinearChain, moveWalls, moveWall, cutIndexed, itemsOnWall } from '../src/structure-geo.js';
 
 const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) < e, `${a} vs ${b}`);
 const sgn = (p) => { let s = 0; for (let i = 0; i < p.length; i += 2) { const j = (i + 2) % p.length; s += p[i] * p[j + 1] - p[j] * p[i + 1]; } return Math.sign(s); };
@@ -134,7 +134,7 @@ test('splitRooms: the new part gets trim/tray, coffer/drop cut to it and the bea
 });
 
 test('clipRect: keeps an untouched rectangle as written, the input corner order, and drops tiny leftovers', async () => {
-  const { clipRect } = await import('../structure-geo.js');
+  const { clipRect } = await import('../src/structure-geo.js');
   const r = [3, 2, 0.5, 0.5];
   assert.equal(clipRect(r, [1, 0, 4, 0, 4, 3, 1, 3], [1, -1], [1, 4]).join(), [3, 2, 1, 0.5].join()); // reversed order kept
   const same = [2, 0.5, 3, 2]; assert.equal(clipRect(same, [1, 0, 4, 0, 4, 3, 1, 3], [1, 0], [1, 3]), same);
@@ -143,13 +143,13 @@ test('clipRect: keeps an untouched rectangle as written, the input corner order,
 });
 
 test('copyIndexed: the new room takes the original room floor choice when it has one', async () => {
-  const { copyIndexed } = await import('../structure-geo.js');
+  const { copyIndexed } = await import('../src/structure-geo.js');
   assert.deepEqual(copyIndexed({ 0: 'oak', 2: 'tile' }, [[0, 3], [1, 4]]), { 0: 'oak', 2: 'tile', 3: 'oak' });
   assert.deepEqual(copyIndexed(undefined, [[0, 1]]), {});
 });
 
 test('partOptions: reusable for any cut (no line: coffer/drop fitted by overlap)', async () => {
-  const { partOptions } = await import('../structure-geo.js');
+  const { partOptions } = await import('../src/structure-geo.js');
   const room = ['Salon', 'Meşe', rect, { trim: true, coffer: [0.5, 0.5, 3.5, 2.5], beam: 'W', note: 1 }];
   const [a, b] = partOptions(room, [[1, 0, 1, 3, 4, 3, 4, 0], [0, 0, 0, 3, 1, 3, 1, 0]]);
   assert.deepEqual(a, { trim: true, coffer: [1, 0.5, 3.5, 2.5], note: 1 }); // lost the west side: no beam

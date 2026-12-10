@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseDXF, sniff, cleanText, bulgePts, aciColor, guessUnits, ocsMatrix, MAX_SEGS, DxfError } from '../dxf.js';
+import { parseDXF, sniff, cleanText, bulgePts, aciColor, guessUnits, ocsMatrix, MAX_SEGS, DxfError } from '../src/dxf.js';
 
 const fx = (f) => readFileSync(new URL(`./fixtures/dxf/${f}`, import.meta.url));
 const close = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} ≉ ${b}`);
