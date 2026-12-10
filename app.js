@@ -1232,7 +1232,7 @@ function buildUI() {
   });
   $('#lowWalls').onchange = (e) => { try { localStorage.setItem('ev-lowwalls', e.target.checked ? '1' : '0'); } catch {} $('#lowBtn').setAttribute('aria-pressed', String(e.target.checked)); applyWallHeight(); };
   $('#lowBtn').onclick = toggleLow;
-  const setSide = (hide) => { document.body.classList.toggle('noside', hide); resize(); try { localStorage.setItem('ev-noside', hide ? '1' : ''); } catch {} };
+  const setSide = (hide) => { document.body.classList.toggle('noside', hide); $('#sideToggle').setAttribute('aria-expanded', String(!hide)); resize(); try { localStorage.setItem('ev-noside', hide ? '1' : ''); } catch {} };
   $('#sideToggle').onclick = () => setSide(!document.body.classList.contains('noside'));
   try { if (localStorage.getItem('ev-noside')) setSide(true); } catch {}
   const setFov = (f) => { walkCam.fov = +f; walkCam.updateProjectionMatrix(); $('#fov').value = f; $('#fovVal').textContent = f; try { localStorage.setItem('ev-fov', f); } catch {} };
