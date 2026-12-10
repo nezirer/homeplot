@@ -1,5 +1,5 @@
 // Optional per-opening appearance. Missing fields retain the original Homeplot appearance.
-export const DOOR_STYLES = { default: 'Varsayılan', flat: 'Düz', panel: 'Panelli', glazed: 'Camlı', sliding: 'Sürgülü', double: 'Çift kanat', barn: 'Ahır kapısı' };
+export const DOOR_STYLES = { default: 'Varsayılan', flat: 'Düz', panel: 'Panelli', glazed: 'Camlı', sliding: 'Sürgülü', pocket: 'Cep sürgülü', double: 'Çift kanat', barn: 'Ahır kapısı' };
 export const WINDOW_STYLES = { default: 'Varsayılan', fixed: 'Sabit', multi: 'Çok bölmeli', tilt: 'Çift açılımlı', sliding: 'Sürgülü' };
 export const COLOURS = { default: 'Varsayılan', white: 'Beyaz', black: 'Siyah', grey: 'Antrasit', wood: 'Ahşap' };
 export const GLASS = { clear: 'Şeffaf', frosted: 'Buzlu', tinted: 'Füme' };

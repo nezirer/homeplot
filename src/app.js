@@ -484,13 +484,37 @@ function addDoorLeaf(w, t, c, f) {
   }
   const W = c.e - c.s - 2 * f, H = c.z1 - f - 0.01, T = 0.04;
   const style = c.style || {}, doorMat = appearanceMat(COLOUR_HEX[style.colour], DOOR_MAT), handleMat = appearanceMat(HANDLE_HEX[style.handle], HANDLE_MAT);
+  if (style.door === 'pocket') {
+    // Open pocket door: only the leading edge remains visible inside the jamb.
+    wallGroup.add(boxAlongWall(w, T, c.s + f, c.s + f + 0.025, 0, H, doorMat));
+    return;
+  }
   if (style.door === 'sliding' || style.door === 'barn') {
     const leaf = boxAlongWall(w, T, c.s + f, c.e - f, 0, H, doorMat);
     wallGroup.add(leaf); colliders.push(rectOf(leaf));
     if (style.door === 'barn') wallGroup.add(boxAlongWall(w, 0.05, c.s, c.e, H + 0.04, H + 0.09, handleMat));
     return;
   }
-  if (!best) return;
+  if (!best) best = { nx: -uy, ny: ux };
+  if (style.door === 'double') {
+    const leafWidth = W / 2;
+    for (const [hs, dir] of [[c.s + f, 1], [c.e - f, -1]]) {
+      const hx = x1 + ux * hs + best.nx * t / 2, hy = y1 + uy * hs + best.ny * t / 2;
+      const g = new THREE.Group();
+      const leaf = new THREE.Mesh(new THREE.BoxGeometry(leafWidth, H, T), doorMat);
+      leaf.position.set(leafWidth / 2, H / 2, 0); leaf.castShadow = leaf.receiveShadow = true; g.add(leaf);
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.02, 0.025), handleMat);
+      handle.position.set(leafWidth - 0.09, Math.min(1, H * 0.5), T / 2 + 0.02); g.add(handle);
+      g.position.set(hx + dir * ux * T / 2, 0, -(hy + dir * uy * T / 2));
+      g.rotation.y = Math.atan2(best.ny, best.nx); wallGroup.add(g); g.updateMatrixWorld(true); colliders.push(rectOf(g));
+      doorSwings.push({ hx, hy, ox: best.nx, oy: best.ny, cx: dir * ux, cy: dir * uy, r: leafWidth });
+      const a0 = Math.atan2(dir * uy, dir * ux), da = Math.atan2(best.ny, best.nx) - a0, step = Math.atan2(Math.sin(da), Math.cos(da)) / 24;
+      const arc = new THREE.Line(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 25 }, (_, i) =>
+        new THREE.Vector3(hx + leafWidth * Math.cos(a0 + i * step), 0.02, -(hy + leafWidth * Math.sin(a0 + i * step))))), SWING_MAT);
+      arc.userData.plan = 'only'; arc.visible = mode === 1; wallGroup.add(arc);
+    }
+    return;
+  }
   // hinge on the end whose open leaf clears the furniture (e.g. Ebv. banyo leaf landed on the vanity)
   const hits = (hs) => state.items.filter((it) => {
     if (!CATALOG[it.type] || CATALOG[it.type].noCollide) return false; // old saves may hold removed types
@@ -512,7 +536,6 @@ function addDoorLeaf(w, t, c, f) {
     add(new THREE.BoxGeometry(W - 2 * edge, H - high, T), doorMat, W / 2, (H + high) / 2, 0);
     add(new THREE.BoxGeometry(W - 2 * edge, high - low, 0.012), appearanceMat(style.glass === 'clear' ? null : style.glass, GLASS_MAT, true), W / 2, (low + high) / 2, 0);
   } else add(new THREE.BoxGeometry(W, H, T), doorMat, W / 2, H / 2, 0);
-  if (style.door === 'double') add(new THREE.BoxGeometry(0.015, H, T + 0.012), handleMat, W / 2, H / 2, 0);
   for (const sz of [1, -1]) {
     if (!style.door || style.door === 'default' || style.door === 'panel') for (const [p0, p1] of [[0.18, 0.85], [1.0, H - 0.18]]) if (p1 > p0 && W > 0.26) add(new THREE.BoxGeometry(W - 0.26, p1 - p0, 0.008), PANEL_MAT, W / 2, (p0 + p1) / 2, sz * (T / 2 + 0.004));
     add(new THREE.BoxGeometry(0.13, 0.02, 0.02), handleMat, W - 0.12, 1.0, sz * (T / 2 + 0.05));
