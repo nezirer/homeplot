@@ -42,10 +42,8 @@ export function typedPoint(d) {
 export const target = (d) => (d.typed && typedPoint(d)) || d.b;
 
 export function panelHTML(d) {
-  const what = d.outline && d.n < 2 && !d.typed ? OUTLINE_HINT
-    : !d.a ? (d.inner ? 'İç duvarları çiz: başlangıç noktasına tıkla' : 'Başlangıç noktasına tıkla')
-    : d.n >= 2 ? 'Sonraki noktaya tıkla · başlangıca tıkla = kapat' : 'Bitiş noktasına tıkla';
-  const len = d.typed ? ` · <b>${d.typed} cm</b> Enter` : d.a ? ' · uzunluk yaz + Enter (cm)' : '';
+  const b = target(d), live = d.a && b ? Math.hypot(b[0] - d.a[0], b[1] - d.a[1]) : null;
+  const len = d.typed ? `${d.typed} cm · Enter` : live == null ? '— cm' : `${(live * 100).toFixed(0)} cm`;
   const tb = (t, name) => `<button type="button" data-t="${t}" class="${Math.abs(d.t - t) < 1e-9 ? 'on' : ''}" aria-pressed="${Math.abs(d.t - t) < 1e-9}">${name} ${Math.round(t * 100)} cm</button>`;
-  return `<span>${what}${len} · Alt = serbest açı · Esc = bitir</span><span class="br"></span>${tb(OUTER_T, 'Dış duvar')}${tb(INNER_T, 'İç duvar')}<button type="button" data-a="stop">Bitir</button>`;
+  return `<span class="draw-types" role="group" aria-label="Duvar türü">${tb(OUTER_T, 'Dış')}${tb(INNER_T, 'İç')}</span><span data-a="length" aria-label="Duvar uzunluğu">${len}</span><button type="button" data-a="stop">Bitir <kbd>Esc</kbd></button>`;
 }

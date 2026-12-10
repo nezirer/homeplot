@@ -339,7 +339,7 @@ export function down(e) {
 function move(e) {
   if (!A.active()) return;
   const p = at(e); if (!p) return;
-  if (drawing) { drawing.b = drawPoint(e, p); draw(); return; }
+  if (drawing) { drawing.b = drawPoint(e, p); draw(); const length = panel.querySelector('[data-a=length]'); if (length) { const b = D.target(drawing), a = drawing.a; if (!drawing.typed) length.textContent = a && b ? `${(Math.hypot(b[0] - a[0], b[1] - a[1]) * 100).toFixed(0)} cm` : '— cm'; } return; }
   if (placing) { placing.at = placeAt(p); draw(); return; }
   if (!drag) { const h = pick(plan(), A.WALLS, p[0], p[1]); if (JSON.stringify(h) !== JSON.stringify(hov)) { hov = h; draw(); } return; }
   const { base, p0 } = drag, q = (v) => (e.altKey ? v : Math.round(v / A.step()) * A.step());

@@ -146,7 +146,8 @@ test('structure-draw: closing the chain, typed lengths, thickness after the outl
   const next = D.afterClose(d);
   assert.deepEqual([next.a, next.start, next.n, next.t, next.outline], [null, null, 0, D.INNER_T, false]);
   assert.equal(D.newDrawing(false).t, D.INNER_T);
-  assert.match(D.panelHTML(D.newDrawing(true)), /başlangıca tıklayınca kapanır/);
+  assert.match(D.panelHTML(D.newDrawing(true)), /— cm/);
+  assert.match(D.panelHTML({ ...D.newDrawing(true), a: [0, 0], b: [2, 0] }), /200 cm/);
 });
 
 test('roomsAfterDraw: an L partition split gives each region the options that apply (partOptions) and the index pairs', () => {
