@@ -849,7 +849,7 @@ class Manager:
         except (OSError, ValueError, TypeError):
             pass
         try:
-            with open(os.path.join(self.root, 'catalog.js'), encoding='utf-8') as f:
+            with open(os.path.join(self.root, 'src', 'catalog.js'), encoding='utf-8') as f:
                 src = f.read()
             block = src.split('export const CATALOG = {', 1)[1].split('\n};', 1)[0]
             ids |= set(re.findall(r'^  ([A-Za-z0-9_-]+):', block, re.M))
@@ -1006,7 +1006,7 @@ class Manager:
             try:
                 for n in photos:
                     shutil.copyfile(os.path.join(d, n), os.path.join(work, n))
-                shutil.copyfile(os.path.join(self.root, 'catalog.js'), os.path.join(work, 'catalog.js'))
+                shutil.copyfile(os.path.join(self.root, 'src', 'catalog.js'), os.path.join(work, 'catalog.js'))
                 shutil.copyfile(os.path.join(self.root, 'models', 'README.md'), os.path.join(work, 'models-README.md'))
                 self.run_claude(j, priv, prompt, work)
                 self.check_cancel(priv)

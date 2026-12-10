@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { metaErrors } from '../models/meta.mjs';
 import { permissionFlag, sandboxArgs } from '../models/export.mjs';
-import { slug } from '../projects.js';
+import { slug } from '../src/projects.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const FIX = path.join(ROOT, 'tests', 'fixtures', 'models');

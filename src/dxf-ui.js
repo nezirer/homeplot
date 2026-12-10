@@ -7,7 +7,7 @@
 import { parseDXF, UNITS } from './dxf.js';
 import { extractPlan, guessRoles, poorResult } from './dxf-plan.js';
 import { slug } from './projects.js';
-import { checkPlan } from './tools/check-plan.mjs';
+import { checkPlan } from '../tools/check-plan.mjs';
 import { startJob } from './ai-ui.js';
 
 const $ = (s) => document.querySelector(s);

@@ -36,7 +36,7 @@ export function permissionFlag(flags = process.allowedNodeEnvironmentFlags) {
 
 // Node arguments for the sandboxed build of `src` into the folder `out` (ai/jobs.py sandbox_args() builds the same list).
 export function sandboxArgs(flag, src, out) {
-  const read = [path.join(here, 'export.mjs'), path.join(here, 'meta.mjs'), path.join(root, 'catalog.js'), path.join(root, 'usermodels.js'),
+  const read = [path.join(here, 'export.mjs'), path.join(here, 'meta.mjs'), path.join(root, 'src', 'catalog.js'), path.join(root, 'src', 'usermodels.js'),
     path.join(root, 'package.json'), path.join(root, 'node_modules', 'three'), src];
   return [flag, ...read.map((p) => `--allow-fs-read=${p}`), `--allow-fs-write=${out}`, '--max-old-space-size=1024',
     path.join(here, 'export.mjs'), '--sandbox', src, out];
@@ -136,7 +136,7 @@ async function sandboxBuild(src, out) {
     readAsArrayBuffer(b) { this.#read(b, false); }
     readAsDataURL(b) { this.#read(b, true); }
   };
-  const catalog = pathToFileURL(path.join(root, 'catalog.js')).href;
+  const catalog = pathToFileURL(path.join(root, 'src', 'catalog.js')).href;
   const map = (s) => (s === 'three' || s.startsWith('three/addons/') ? import.meta.resolve(s) : s === '../../catalog.js' ? catalog : s);
   const code = readFileSync(src, 'utf8').replace(/(\bfrom\s*|\bimport\s*\(?\s*)(['"])([^'"\n]+)\2/g, (m, a, q, s) => a + q + map(s) + q);
   const { meta, build } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));

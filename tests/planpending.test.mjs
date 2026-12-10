@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { planHash, resolvePending, readPending, pendingKey, removeData } from '../projects.js';
+import { planHash, resolvePending, readPending, pendingKey, removeData } from '../src/projects.js';
 
 const rec = (base, plan, t) => ({ base: planHash(base), hash: planHash(plan), t, plan });
 

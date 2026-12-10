@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseSize, parseRequest } from '../reqparse.js';
+import { parseSize, parseRequest } from '../src/reqparse.js';
 
 test('sizes in several spellings', () => {
   assert.deepEqual(parseSize('TV ünitesi 180 × 40 × 50'), { w: 180, d: 40, h: 50 });

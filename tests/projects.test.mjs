@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { toCentreLines, trimOrphanEnds } from '../plan.js';
-import { keys, copyData, removeData, markOpened, readList, lastProject, slug, blankPlan, LIST, cleanName } from '../projects.js';
-import { variantStore } from '../variants.js';
+import { toCentreLines, trimOrphanEnds } from '../src/plan.js';
+import { keys, copyData, removeData, markOpened, readList, lastProject, slug, blankPlan, LIST, cleanName } from '../src/projects.js';
+import { variantStore } from '../src/variants.js';
 import { project } from './helpers.mjs';
 
 const memLS = (init = {}) => {

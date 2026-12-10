@@ -2,7 +2,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { blankPlan } from '../projects.js';
+import { blankPlan } from '../src/projects.js';
 import { startServer, authed, TOKEN } from './server.mjs';
 
 const ROOT = new URL('..', import.meta.url), TID = `zz-test-${process.pid}`, TID2 = `zz-copy-${process.pid}`;
@@ -166,7 +166,7 @@ test('access token: API, writes and notlar/ need it; ?t= sets the cookie; static
   assert.equal((await bare('/api/ai', { headers: { 'X-Homeplot-Token': 'wrong-token-1234567890' } })).status, 401);
   assert.ok(!fs.existsSync(new URL(`projects/${TID}`, ROOT)));
   // read-only viewing works without it
-  for (const p of ['/', '/index.html', '/start.js', '/tools/check-plan.mjs', '/plan-geo.js', '/__projects', '/__version', '/projects/ev/plan.json', '/models/models.json', '/models/preview.html', '/docs/'])
+  for (const p of ['/', '/index.html', '/src/start.js', '/tools/check-plan.mjs', '/src/plan-geo.js', '/__projects', '/__version', '/projects/ev/plan.json', '/models/models.json', '/models/preview.html', '/docs/'])
     assert.equal((await bare(p)).status, 200, p);
   // never served
   for (const p of ['/.git/config', '/.git/HEAD', '/.claude/workflows/glb.js', '/jobs/', '/__pycache__/', '/ai/config.py', '/serve.py',
@@ -196,7 +196,7 @@ test('security headers: CSP with the inline scripts\' hashes, no framing', async
   assert.ok(inline.length >= 2); // importmap + live reload
   for (const s of inline) assert.ok(csp.includes(`'sha256-${createHash('sha256').update(s).digest('base64')}'`));
   assert.ok(!/\son[a-z]+\s*=/i.test(html.replace(/<script[\s\S]*?<\/script>/gi, '')), 'no inline event handlers in index.html');
-  const js = await fetch(base + '/app.js'); await js.arrayBuffer();
+  const js = await fetch(base + '/src/app.js'); await js.arrayBuffer();
   assert.ok(js.headers.get('content-security-policy').includes("frame-ancestors 'none'"));
 });
 

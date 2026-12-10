@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 import { deflateSync, crc32 } from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import { readRGBE } from './hdri.mjs';
-import { SKIES, skyThumb } from '../skies.js';
+import { SKIES, skyThumb } from '../src/skies.js';
 
 const W = 320, H = 160, SPAN = 120, EL0 = -15; // 120° wide, 60° tall (elevation -15°..45°)
 

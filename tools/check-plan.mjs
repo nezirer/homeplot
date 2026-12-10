@@ -4,8 +4,8 @@
 // Import: checkPlan(plan, { types? }) → { ok, errors, warnings }. Indices in messages are 0-based array indices.
 // Pure apart from the optional Node-only catalog read below: the browser imports it too (dxf-ui.js checks a plan
 // before writing it), so no static node: imports and nothing that loads a project (plan-geo.js, not plan.js).
-import { buildWalls } from '../plan-geo.js';
-import { frame, local, inPoly, polyArea } from '../structure-geo.js';
+import { buildWalls } from '../src/plan-geo.js';
+import { frame, local, inPoly, polyArea } from '../src/structure-geo.js';
 
 // Floor presets: the keys of FLOORS in app.js (tests/check-plan.test.mjs fails when the two lists drift apart).
 export const FLOORS = ['Meşe', 'Ceviz', 'Açık ahşap', 'Gri ahşap', 'Beyaz mermer', 'Gri mermer', 'Gri seramik', 'Bej seramik',
@@ -27,7 +27,7 @@ export function knownTypes() {
   if (!fs) return null;
   const { readFileSync } = fs, out = new Set();
   try {
-    const src = readFileSync(new URL('../catalog.js', import.meta.url), 'utf8');
+    const src = readFileSync(new URL('../src/catalog.js', import.meta.url), 'utf8');
     const block = src.slice(src.indexOf('export const CATALOG = {'), src.indexOf('\n};', src.indexOf('export const CATALOG = {')));
     for (const m of block.matchAll(/^ {2}(\w+): \{/gm)) out.add(m[1]);
   } catch {}
