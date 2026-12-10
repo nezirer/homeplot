@@ -92,6 +92,9 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - Marble: ready-made marble surfaces for walls and floors (e.g. Carrara, Calacatta, Emperador, Nero Marquina,
   travertine; CC0 photo textures instead of today's sparse drawn veins) and marble details: slab / tile size, grout
   width and colour, vein direction and scale, polished vs honed finish, bookmatched slabs.
+- Door and window styles: ready-made door types (flat, panelled, glazed, pocket / sliding, double, barn) with
+  colour, frame and handle choices, and glass / window types (single or multi-pane, fixed, tilt-and-turn, sliding,
+  frosted / tinted glass, frame colour), picked per opening in the Yapı panel and drawn in 3D and the render.
 - Rooms by hand: select a room in the plan and name it, and add the next room yourself; today a room only comes from
   closed walls (Duvar çiz / "Odaları duvarlardan oluştur"), so after one manual room there is no way to add another.
 - UI polish: dialogs instead of `prompt`/`confirm`, keyboard access to file pickers, phone layout of Liste.
