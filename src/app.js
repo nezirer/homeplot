@@ -1,3 +1,4 @@
+import { COLOUR_HEX, HANDLE_HEX } from './opening-style.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
@@ -48,6 +49,9 @@ const FLOORS = {
   // CC0 photo textures from polyhaven.com (assets/polyhaven); len = real-world width of one image in meters
   'Foto laminat': { k: 'photo', ph: 'laminate_floor_02', c: '#a07c58', len: 1.7 }, 'Foto balıksırtı': { k: 'photo', ph: 'herringbone_parquet', c: '#8a6440', len: 3.4 },
   'Foto mermer': { k: 'photo', ph: 'marble_01', c: '#e4e1db', len: 1.5 }, 'Foto seramik': { k: 'photo', ph: 'floor_tiles_06', c: '#b8b2a8', len: 3 },
+  'Carrara': { k: 'stone', file: 'carrara', c: '#dadbd7', len: 1 }, 'Calacatta': { k: 'stone', file: 'calacatta', c: '#dfddd6', len: 1 },
+  'Emperador': { k: 'stone', file: 'emperador', c: '#70594c', len: 1 }, 'Nero Marquina': { k: 'stone', file: 'nero-marquina', c: '#333334', len: 1 },
+  'Traverten': { k: 'stone', file: 'travertine', c: '#c9baa4', len: 1 },
 };
 const WALL_COLOR = '#a8a7a4'; // a warm light grey
 const WALL_SWATCHES = [WALL_COLOR, OLD_WALL_COLOR, '#ffffff', '#e8dfd0', '#d9cbb5', '#c7b8a5', '#b5c4b1', '#8fa89a', '#9fb4c7', '#5d7287', '#2f3e46', '#c98a6b', '#e2c290', '#7a5c4f', '#3b3b3b'];
@@ -157,7 +161,12 @@ const texCache = {};
 const texLoader = new THREE.TextureLoader();
 function floorTexture(name) {
   if (texCache[name]) return texCache[name];
-  const { k, c, len = 1, ph } = FLOORS[name] || FLOORS['Meşe'];
+  const { k, c, len = 1, ph, file } = FLOORS[name] || FLOORS['Meşe'];
+  if (file) {
+    const t = texLoader.load(`assets/marble/${file}.jpg`);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / len, 1 / len); t.anisotropy = MAX_ANISO; t.colorSpace = THREE.SRGBColorSpace;
+    return (texCache[name] = new THREE.MeshStandardMaterial({ map: t, roughness: 0.25 }));
+  }
   if (ph) { // floors UVs are in meters, so repeat = 1 / image width
     const ld = (m, srgb) => {
       const t = texLoader.load(`assets/polyhaven/${ph}_${m}_1k.jpg`);
@@ -234,7 +243,7 @@ function floorTexture(name) {
 
 // ---------- walls ----------
 const wallMats = {};
-const wallMat = (c) => (wallMats[c] ||= new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 }));
+const wallMat = (c) => FLOORS[c]?.k === 'stone' ? floorTexture(c) : (wallMats[c] ||= new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 }));
 const TOP_MAT = new THREE.MeshStandardMaterial({ color: '#4a4a4a' });
 const GLASS_MAT = new THREE.MeshStandardMaterial({ color: '#bcd8e6', transparent: true, opacity: 0.3, roughness: 0.05, depthWrite: false });
 const DOOR_MAT = new THREE.MeshStandardMaterial({ color: '#f4f3ef', roughness: 0.4 }); // 1.6 white steel entrance door
@@ -263,16 +272,33 @@ const TRIM_MAT = new THREE.MeshStandardMaterial({ color: '#f4f3ef', roughness: 0
 // Window: bottom fixed pane up to a transom at 0.75 m; above it a wide fixed pane and a narrower opening sash.
 // Balcony door: two sashes; `half` leaves the right one open so the walk mode can reach the balcony.
 const LEVER_MAT = new THREE.MeshStandardMaterial({ color: '#d7d7d7', metalness: 0.7, roughness: 0.3 });
-function glazing(w, t, s, e, y0, y1, half) {
+const appearanceMats = {};
+function appearanceMat(colour, fallback, glass = false) {
+  if (!colour) return fallback;
+  const key = `${glass ? 'glass:' : 'solid:'}${colour}`;
+  return appearanceMats[key] ||= new THREE.MeshStandardMaterial(glass
+    ? { color: colour === 'tinted' ? '#738b98' : '#e5edf0', transparent: true, opacity: colour === 'frosted' ? 0.7 : 0.5, roughness: colour === 'frosted' ? 0.8 : 0.1, depthWrite: false }
+    : { color: colour, roughness: 0.45 });
+}
+function glazing(w, t, s, e, y0, y1, half, style = {}) {
   const f = 0.06, fd = Math.min(t, 0.08), out = [], glass = [];
-  const fr = (a, b, c, d, dep = fd) => out.push(boxAlongWall(w, dep, a, b, c, d, FRAME_MAT));
-  const gl = (a, b, c, d) => { const g = boxAlongWall(w, 0.012, a, b, c, d, GLASS_MAT); g.castShadow = false; out.push(g); glass.push(g); };
+  const frameMat = appearanceMat(COLOUR_HEX[style.frame], FRAME_MAT), glassMat = appearanceMat(style.glass === 'clear' ? null : style.glass, GLASS_MAT, true);
+  const fr = (a, b, c, d, dep = fd) => out.push(boxAlongWall(w, dep, a, b, c, d, frameMat));
+  const gl = (a, b, c, d) => { const g = boxAlongWall(w, 0.012, a, b, c, d, glassMat); g.castShadow = false; out.push(g); glass.push(g); };
   const sash = (a, b, c, d, leverAt) => { // opening sash: inner frame + lever
     const k = 0.05; fr(a, a + k, c, d, fd - 0.01); fr(b - k, b, c, d, fd - 0.01); fr(a + k, b - k, c, c + k, fd - 0.01); fr(a + k, b - k, d - k, d, fd - 0.01);
     if (leverAt != null) out.push(boxAlongWall(w, fd + 0.06, leverAt - 0.012, leverAt + 0.012, (c + d) / 2 - 0.07, (c + d) / 2 + 0.07, LEVER_MAT));
   };
   fr(s, s + f, y0, y1); fr(e - f, e, y0, y1); fr(s + f, e - f, y1 - f, y1);
-  if (half) {
+  if (style.window && style.window !== 'default') {
+    fr(s + f, e - f, y0, y0 + f);
+    gl(s + f, e - f, y0 + f, y1 - f);
+    if (style.window === 'multi' || style.window === 'sliding') {
+      const mid = (s + e) / 2; fr(mid - 0.025, mid + 0.025, y0 + f, y1 - f);
+      if (style.window === 'multi') fr(s + f, e - f, (y0 + y1) / 2 - 0.025, (y0 + y1) / 2 + 0.025);
+    }
+    if (style.window === 'tilt' || style.window === 'sliding') sash(s + f, e - f, y0 + f, y1 - f, e - f - 0.06);
+  } else if (half) {
     const mid = (s + e) / 2;
     sash(s + f, mid, y0, y1 - f, mid - 0.03);
     gl(s + f + 0.05, mid - 0.05, y0 + 0.05, y1 - f - 0.05);
@@ -317,10 +343,10 @@ function buildWalls() {
     if (len < 0.01) return;
     const ux = (x2 - x1) / len, uy = (y2 - y1) / len, wallAlongX = Math.abs(ux) > 0.5;
     const cuts = [];
-    for (const [kind, ox, oy, sill, ow, oh, rot] of OPENINGS) {
+    for (const [kind, ox, oy, sill, ow, oh, rot, style] of OPENINGS) {
       const along = (ox - x1) * ux + (oy - y1) * uy, perp = Math.abs(-(ox - x1) * uy + (oy - y1) * ux);
       if (perp > t / 2 + 0.12 || (Math.abs(Math.cos(rot * DEG)) > 0.5) !== wallAlongX || along < -0.05 || along > len + 0.05) continue;
-      cuts.push({ kind, s: Math.max(0, along - ow / 2), e: Math.min(len, along + ow / 2), z0: sill, z1: Math.min(wallH, sill + oh) });
+      cuts.push({ kind, s: Math.max(0, along - ow / 2), e: Math.min(len, along + ow / 2), z0: sill, z1: Math.min(wallH, sill + oh), style: style || {} });
     }
     cuts.sort((a, b) => a.s - b.s);
     const mats = [base, base, TOP_MAT, base, wallMat(state.paint[`${wi}:4`] || state.wallColor), wallMat(state.paint[`${wi}:5`] || state.wallColor)];
@@ -332,18 +358,18 @@ function buildWalls() {
       if (c.z0 > 0.01) pieces.push([c.s, c.e, 0, c.z0]);
       if (c.z1 < wallH - 0.01) pieces.push([c.s, c.e, c.z1, wallH, c.kind !== 'W' && c.kind !== 'G']); // over a door: hidden in plan, which reads as a cut
       if (c.kind === 'W') {
-        addAll(glazing(w, t, c.s, c.e, c.z0, c.z1).meshes);
+        addAll(glazing(w, t, c.s, c.e, c.z0, c.z1, false, c.style).meshes);
         addWindowSill(w, t, c);
       } else if (c.kind === 'G') {
-        const gz = glazing(w, t, c.s, c.e, 0, c.z1, true);
+        const gz = glazing(w, t, c.s, c.e, 0, c.z1, true, c.style);
         addAll(gz.meshes);
         gz.glass.forEach((g) => colliders.push(rectOf(g)));
       } else {
-        const fd = t + 0.03, f = 0.05; // door casing
-        addAll([boxAlongWall(w, fd, c.s, c.s + f, 0, c.z1, DOORFRAME_MAT), boxAlongWall(w, fd, c.e - f, c.e, 0, c.z1, DOORFRAME_MAT),
-          planHide(boxAlongWall(w, fd, c.s, c.e, c.z1 - f, c.z1, DOORFRAME_MAT))]);
-        if (c.kind === 'E') { const d = boxAlongWall(w, 0.06, c.s + f, c.e - f, 0, c.z1 - f, DOOR_MAT); wallGroup.add(d); colliders.push(rectOf(d)); addEntrancePanels(w, c, f); }
-        if (c.kind === 'D') addDoorLeaf(w, t, c, f);
+        const fd = t + 0.03, f = 0.05, casing = appearanceMat(COLOUR_HEX[c.style.frame], DOORFRAME_MAT); // door casing
+        addAll([boxAlongWall(w, fd, c.s, c.s + f, 0, c.z1, casing), boxAlongWall(w, fd, c.e - f, c.e, 0, c.z1, casing),
+          planHide(boxAlongWall(w, fd, c.s, c.e, c.z1 - f, c.z1, casing))]);
+        if ((c.kind === 'E' && !c.style.door) || (c.kind === 'E' && c.style.door === 'default')) { const d = boxAlongWall(w, 0.06, c.s + f, c.e - f, 0, c.z1 - f, appearanceMat(COLOUR_HEX[c.style.colour], DOOR_MAT)); wallGroup.add(d); colliders.push(rectOf(d)); addEntrancePanels(w, c, f); }
+        else if (c.kind === 'D' || c.kind === 'E') addDoorLeaf(w, t, c, f);
       }
       cur = Math.max(cur, c.e);
     }
@@ -412,6 +438,13 @@ function addDoorLeaf(w, t, c, f) {
   }
   if (!best) return;
   const W = c.e - c.s - 2 * f, H = c.z1 - f - 0.01, T = 0.04;
+  const style = c.style || {}, doorMat = appearanceMat(COLOUR_HEX[style.colour], DOOR_MAT), handleMat = appearanceMat(HANDLE_HEX[style.handle], HANDLE_MAT);
+  if (style.door === 'sliding' || style.door === 'barn') {
+    const leaf = boxAlongWall(w, T, c.s + f, c.e - f, 0, H, doorMat);
+    wallGroup.add(leaf); colliders.push(rectOf(leaf));
+    if (style.door === 'barn') wallGroup.add(boxAlongWall(w, 0.05, c.s, c.e, H + 0.04, H + 0.09, handleMat));
+    return;
+  }
   // hinge on the end whose open leaf clears the furniture (e.g. Ebv. banyo leaf landed on the vanity)
   const hits = (hs) => state.items.filter((it) => {
     if (!CATALOG[it.type] || CATALOG[it.type].noCollide) return false; // old saves may hold removed types
@@ -425,11 +458,19 @@ function addDoorLeaf(w, t, c, f) {
   const hx = x1 + ux * hs + best.nx * (t / 2), hy = y1 + uy * hs + best.ny * (t / 2);
   const g = new THREE.Group();
   const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; g.add(m); return m; };
-  add(new THREE.BoxGeometry(W, H, T), DOOR_MAT, W / 2, H / 2, 0);
+  if (style.door === 'glazed') {
+    const edge = W * 0.175, low = H * 0.35, high = H * 0.85;
+    add(new THREE.BoxGeometry(edge, H, T), doorMat, edge / 2, H / 2, 0);
+    add(new THREE.BoxGeometry(edge, H, T), doorMat, W - edge / 2, H / 2, 0);
+    add(new THREE.BoxGeometry(W - 2 * edge, low, T), doorMat, W / 2, low / 2, 0);
+    add(new THREE.BoxGeometry(W - 2 * edge, H - high, T), doorMat, W / 2, (H + high) / 2, 0);
+    add(new THREE.BoxGeometry(W - 2 * edge, high - low, 0.012), appearanceMat(style.glass === 'clear' ? null : style.glass, GLASS_MAT, true), W / 2, (low + high) / 2, 0);
+  } else add(new THREE.BoxGeometry(W, H, T), doorMat, W / 2, H / 2, 0);
+  if (style.door === 'double') add(new THREE.BoxGeometry(0.015, H, T + 0.012), handleMat, W / 2, H / 2, 0);
   for (const sz of [1, -1]) {
-    for (const [p0, p1] of [[0.18, 0.85], [1.0, H - 0.18]]) add(new THREE.BoxGeometry(W - 0.26, p1 - p0, 0.008), PANEL_MAT, W / 2, (p0 + p1) / 2, sz * (T / 2 + 0.004));
-    add(new THREE.BoxGeometry(0.13, 0.02, 0.02), HANDLE_MAT, W - 0.12, 1.0, sz * (T / 2 + 0.05));
-    add(new THREE.BoxGeometry(0.02, 0.02, 0.05), HANDLE_MAT, W - 0.06, 1.0, sz * (T / 2 + 0.025));
+    if (!style.door || style.door === 'default' || style.door === 'panel') for (const [p0, p1] of [[0.18, 0.85], [1.0, H - 0.18]]) if (p1 > p0 && W > 0.26) add(new THREE.BoxGeometry(W - 0.26, p1 - p0, 0.008), PANEL_MAT, W / 2, (p0 + p1) / 2, sz * (T / 2 + 0.004));
+    add(new THREE.BoxGeometry(0.13, 0.02, 0.02), handleMat, W - 0.12, 1.0, sz * (T / 2 + 0.05));
+    add(new THREE.BoxGeometry(0.02, 0.02, 0.05), handleMat, W - 0.06, 1.0, sz * (T / 2 + 0.025));
   }
   // leaf lies along the room normal, hugging the wall on the hinge side
   g.position.set(hx + dir * ux * (T / 2), 0, -(hy + dir * uy * (T / 2)));
@@ -911,7 +952,7 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
   if (tool === 'paint') {
     const f = paintTarget();
     if (f) {
-      state.paint[`${f.wall}:${f.face}`] = $('#paintColor').value;
+      state.paint[`${f.wall}:${f.face}`] = $('#paintMaterial').value || $('#paintColor').value;
       buildWalls(); save(); paintMarks(f); // buildWalls drew them without the hover strip
     } else if (mode === 1) flash('Boyamak için duvarın boyanacak yüzüne yakın tıkla');
     return;
@@ -1016,7 +1057,7 @@ function paintMarks(hov = null) {
     const m = boxAlongWall([x1 + nx, y1 + ny, x2 + nx, y2 + ny], d, 0, L, WALL_H + 0.02 + lift, WALL_H + 0.03 + lift, STRIP_MATS.get(color));
     m.castShadow = m.receiveShadow = false; m.renderOrder = 5 + lift * 100; paintGroup.add(m);
   };
-  for (const [k, c] of Object.entries(state.paint)) { const [wi, f] = k.split(':').map(Number); strip(wi, f, c, 0.06); }
+  for (const [k, c] of Object.entries(state.paint)) { const [wi, f] = k.split(':').map(Number); strip(wi, f, FLOORS[c]?.c || c, 0.06); }
   if (hov) { strip(hov.wall, hov.face, '#2f6fde', 0.14, 0.01); strip(hov.wall, hov.face, $('#paintColor').value, 0.08, 0.02); } // blue frame, picked colour inside
 }
 renderer.domElement.addEventListener('pointerleave', () => { if (tool === 'paint') paintMarks(); });
@@ -1242,9 +1283,10 @@ function buildUI() {
   const sw = $('#swatches');
   WALL_SWATCHES.forEach((c) => {
     const b = document.createElement('button'); b.style.background = c; b.title = c;
-    b.onclick = () => { $('#paintColor').value = c; };
+    b.onclick = () => { $('#paintColor').value = c; $('#paintMaterial').value = ''; };
     sw.appendChild(b);
   });
+  $('#paintColor').oninput = () => { $('#paintMaterial').value = ''; };
   $('#allWalls').onclick = () => { state.wallColor = $('#paintColor').value; state.paint = {}; buildWalls(); save(); };
   const fo = $('#floorOpts');
   Object.keys(FLOORS).forEach((n) => {

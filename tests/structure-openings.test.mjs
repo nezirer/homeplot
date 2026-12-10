@@ -89,3 +89,14 @@ test('a wall drag that shortens a wall keeps its door inside it', async () => {
   assert.ok(o[1] + 0.45 <= east + 1e-9, `door right edge ${o[1] + 0.45} inside ${east}`);
   near(o[1], 3.2 - 0.45); assert.deepEqual(moveWall(p0, 2, 0.3).openings, p0.openings); // longer wall: door stays
 });
+
+test('appearance survives resizing and movement, and changing kind removes incompatible appearance', () => {
+  const original = plan();
+  const styled = setOpening(original, 0, { style: { door: 'glazed', frame: 'black' } });
+  assert.equal(original.openings[0].length, 7);
+  const resized = setOpening(styled, 0, { h: 2 });
+  assert.deepEqual(resized.openings[0][7], { door: 'glazed', frame: 'black' });
+  const recoloured = setOpening(resized, 0, { style: { frame: 'wood' } });
+  assert.deepEqual(recoloured.openings[0][7], { door: 'glazed', frame: 'wood' });
+  assert.equal(setOpening(recoloured, 0, { kind: 'W' }).openings[0].length, 7);
+});

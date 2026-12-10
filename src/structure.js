@@ -8,6 +8,7 @@ import { shiftDefaults, moveWall, setThickness, moveOpening, pick, frame, clone,
 import { pendingKey, planHash, readPending, resolvePending, cleanName } from './projects.js';
 import { roomsAfterDraw, addMissingRooms } from './rooms-geo.js';
 import * as D from './structure-draw.js';
+import { DOOR_STYLES, WINDOW_STYLES, COLOURS, GLASS, HANDLES } from './opening-style.js';
 
 let A; // deps from app.js
 const G = new THREE.Group(), panel = document.querySelector('#structPanel');
@@ -184,6 +185,22 @@ function openingPanel(o) {
     + `<label title="yükseklik">yük. <input type="number" data-f="h" min="20" max="${cm(A.WALL_H)}" step="1" value="${cm(o[5])}"> cm</label>`
     + `<label>parapet <input type="number" data-f="sill" min="0" max="${cm(A.WALL_H) - 20}" step="1" value="${cm(o[3])}"> cm</label>`
     + '<button type="button" data-a="del">Sil</button>');
+  if (o[0] !== 'P') {
+    const style = o[7] || {}, window = o[0] === 'W' || o[0] === 'G';
+    const select = (key, label, choices, fallback = 'default') => {
+      const field = document.createElement('label'); field.textContent = label + ' ';
+      const input = document.createElement('select');
+      for (const [value, title] of Object.entries(choices)) input.add(new Option(title, value));
+      input.value = style[key] || fallback;
+      input.onchange = () => commit(setOpening(plan(), sel.opening, { style: { [key]: input.value } }));
+      field.append(input); panel.append(field);
+    };
+    select(window ? 'window' : 'door', 'Model', window ? WINDOW_STYLES : DOOR_STYLES);
+    if (!window) select('colour', 'Kapı rengi', COLOURS);
+    select('frame', 'Kasa rengi', COLOURS);
+    if (window || style.door === 'glazed') select('glass', 'Cam', GLASS, 'clear');
+    if (!window) select('handle', 'Kol', HANDLES);
+  }
   panel.querySelector('[data-f=kind]').onchange = (e) => commit(setOpening(plan(), sel.opening, { kind: e.target.value }));
   panel.querySelectorAll('input[data-f]').forEach((inp) => { inp.onchange = () => {
     const f = inp.dataset.f, v = +inp.value / 100, cur = A.OPENINGS[sel.opening];

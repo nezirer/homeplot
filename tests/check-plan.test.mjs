@@ -68,6 +68,14 @@ test('faceWalls rows', () => {
   p = fresh(); p.faceWalls.push([1.45, 1.05, -5, 1.05, 0.1]); hasError(p, /^walls 4 and 12 overlap/); // wall 4 drawn again from the other room
 });
 
+test('opening appearance validates while old openings remain valid', () => {
+  const p = fresh();
+  p.openings[0].push({ door: 'glazed', colour: 'wood', frame: 'white', handle: 'brass', glass: 'frosted' });
+  assert.equal(checkPlan(p).ok, true);
+  p.openings[0][7].glass = 'unknown'; hasError(p, /^opening 0 has invalid appearance/);
+  p.openings[0][7] = { colour: '<script>' }; hasError(p, /^opening 0 has invalid appearance/);
+});
+
 test('openings: shape and host wall', () => {
   let p = fresh(); p.openings[1][0] = 'X'; hasError(p, /^opening 1 kind "X"/);
   p = fresh(); p.openings[1][4] = 0.2; hasError(p, /^opening 1 width 0.2/);
