@@ -95,6 +95,9 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - Door and window styles: ready-made door types (flat, panelled, glazed, pocket / sliding, double, barn) with
   colour, frame and handle choices, and glass / window types (single or multi-pane, fixed, tilt-and-turn, sliding,
   frosted / tinted glass, frame colour), picked per opening in the Yapı panel and drawn in 3D and the render.
+- Sockets and switches: place electrical items on a wall face at a height (single / double / triple socket, USB,
+  TV / data, light switch, two-way switch, thermostat), snapped to the wall like openings, shown in plan, 3D and the
+  render, counted per room in the Liste.
 - Rooms by hand: select a room in the plan and name it, and add the next room yourself; today a room only comes from
   closed walls (Duvar çiz / "Odaları duvarlardan oluştur"), so after one manual room there is no way to add another.
 - UI polish: dialogs instead of `prompt`/`confirm`, keyboard access to file pickers, phone layout of Liste.
