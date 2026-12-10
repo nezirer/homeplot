@@ -86,6 +86,9 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - General catalog on the start screen: next to the project cards, a "Katalog" section that shows every model in the
   catalog (built-ins, drawn GLB models, the user's own models) with its thumbnail, size and category, browsable and
   searchable without opening a project; a request's model appears there once it is drawn.
+- Tool bar to the right: move `#tools` (Taşı, Duvar boya, Zemin, Not, Ölç, Yapı) from the top centre to the right
+  edge, as a vertical bar next to the view controls (`#mapCtl`: reset, zoom, labels); tool popovers and the Yapı
+  panel then open beside it instead of over the top of the plan.
 - Rooms by hand: select a room in the plan and name it, and add the next room yourself; today a room only comes from
   closed walls (Duvar çiz / "Odaları duvarlardan oluştur"), so after one manual room there is no way to add another.
 - UI polish: dialogs instead of `prompt`/`confirm`, keyboard access to file pickers, phone layout of Liste.
