@@ -231,6 +231,8 @@ export function addManualRoom(plan, points) {
     }
   }
   if (Math.abs(signedArea(pts)) < 0.1) return null;
+  const existing = plan.rooms.map((r) => r[2]);
+  if (coverage(pts, existing) > 0.01 || existing.some((p) => coverage(p, [pts]) > 0.01)) return null;
   const names = plan.rooms.map((r) => r[0]), name = nextName(names);
   return { ...plan, rooms: [...plan.rooms, [name, 'Laminat meşe', pts]] };
 }

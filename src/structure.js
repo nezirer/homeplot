@@ -325,6 +325,7 @@ function drawPoint(e, p) {
   if (e.altKey) return p;
   const q = (v) => Math.round(v / A.step()) * A.step(), a = drawing.a;
   let x = q(p[0]), y = q(p[1]);
+  if (drawing.angle != null) return [x, y]; // preserve radial cursor distance for an explicit angle
   if (a) { if (Math.abs(x - a[0]) > Math.abs(y - a[1])) y = a[1]; else x = a[0]; }
   const horiz = a && y === a[1];
   const cross = a ? A.WALLS.filter((w) => (Math.abs(w[1] - w[3]) < Math.abs(w[0] - w[2])) !== horiz) : A.WALLS; // ends join walls across the new one
@@ -338,7 +339,7 @@ export function down(e) {
     const pt = p.map(q), pts = roomDraw.points;
     if (pts.length >= 3 && Math.hypot(p[0] - pts[0][0], p[1] - pts[0][1]) < 0.3) {
       const next = addManualRoom(clone(plan()), pts);
-      if (!next) { A.flash('Oda çizgileri kesişmemeli ve en az 0,1 m² alan kaplamalı'); return; }
+      if (!next) { A.flash('Oda çizgileri kesişmemeli, başka bir odayla örtüşmemeli ve en az 0,1 m² alan kaplamalı'); return; }
       roomDraw = null; sel = { room: next.rooms.length - 1 }; commit(next); A.flash('Oda eklendi · adını panelden değiştirebilirsin');
     } else { pts.push(pt); roomDraw.cursor = pt; draw(); }
     return;
@@ -352,7 +353,7 @@ export function down(e) {
     const pt = drawPoint(e, p);
     if (!drawing.a) { Object.assign(drawing, { a: pt, b: pt, start: pt, n: 0, typed: '' }); refresh(); return; }
     drawing.b = pt;
-    drawTo(D.nearStart(drawing, p) ? drawing.start : D.target(drawing));
+    drawTo(D.target(drawing));
     return;
   }
   sel = pick(plan(), A.WALLS, p[0], p[1]);
@@ -424,7 +425,7 @@ export function init(deps) {
     if (r === 'go') {
       const pt = D.typedPoint(drawing);
       if (!pt) A.flash('Uzunluk için önce fareyle yönü göster (başlangıçtan uzağa)');
-      else drawTo(pt);
+      else drawTo(D.target(drawing));
       return;
     }
     refresh();

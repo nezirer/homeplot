@@ -65,7 +65,7 @@ const HTML = `
 <small id="dxfErr" class="err" role="alert"></small>
 <div class="dxfhead" id="dxfHead" hidden><span id="dxfName"></span><label>Birim <select id="dxfUnits"></select></label><small id="dxfUnitSrc"></small><span id="dxfSize"></span></div>
 <div class="dxfwrap" id="dxfWrap" hidden><canvas id="dxfCanvas" aria-label="DXF çizimi önizleme (tekerlek: yakınlaştır, sürükle: kaydır)"></canvas><div id="dxfLayers" aria-label="Katmanlar"></div></div>
-<div class="dxfbar" id="dxfBar" hidden><button type="button" class="on" id="dxfExtract">Duvarları çıkar</button><label class="chk" style="margin:0"><input type="checkbox" id="dxfSingle"> Duvarlar tek merkez çizgisi</label><label id="dxfWidthLabel" hidden>Kalınlık <input id="dxfWidth" type="number" min="3" max="60" step="1" value="10" style="width:52px"> cm</label><label class="chk" style="margin:0"><input type="checkbox" id="dxfShowPlan" checked disabled> Çıkarılan planı göster</label><button type="button" id="dxfFit">Sığdır</button><span id="dxfStats" role="status"></span></div>
+<div class="dxfbar" id="dxfBar" hidden><button type="button" class="on" id="dxfExtract">Duvarları çıkar</button><label class="chk" style="margin:0"><input type="checkbox" id="dxfSingle"> Duvarlar tek merkez çizgisi</label><label id="dxfWidthLabel" hidden>Kalınlık <input id="dxfWidth" type="number" min="5" max="60" step="1" value="10" style="width:52px"> cm</label><label class="chk" style="margin:0"><input type="checkbox" id="dxfShowPlan" checked disabled> Çıkarılan planı göster</label><button type="button" id="dxfFit">Sığdır</button><span id="dxfStats" role="status"></span></div>
 <div id="dxfPoor" hidden><span id="dxfPoorTxt"></span></div>
 <div id="dxfCheck" role="status" hidden></div>
 <details id="dxfAiMore" hidden><summary>Sonuç kötüyse: yapay zekâya gönder</summary><div class="dxfbar" id="dxfAiBar"><button type="button" id="dxfAI" title="Görünen katmanları görsel olarak yapay zekâya gönderir; ölçek çizimden bilinir">Yapay zekâya gönder</button><small style="color:var(--mute)">Çıkarma zayıfsa: görünen katmanlar ölçekli bir görsel olarak gider.</small></div></details>
@@ -184,8 +184,8 @@ export function initNewDxf(form, { list, put, go }) {
   function extract() {
     err('');
     const width = +$('#dxfWidth').value;
-    if ($('#dxfSingle').checked && (width < 3 || width > 60 || !Number.isFinite(width))) {
-      res = null; $('#dxfShowPlan').disabled = true; draw(); err('Duvar kalınlığı 3–60 cm olmalı.'); return;
+    if ($('#dxfSingle').checked && (width < 5 || width > 60 || !Number.isFinite(width))) {
+      res = null; $('#dxfShowPlan').disabled = true; draw(); err('Duvar kalınlığı 5–60 cm olmalı.'); return;
     }
     res = extractPlan(dxf, { walls: pick('walls'), doors: pick('doors'), windows: pick('windows'),
       singleWidth: $('#dxfSingle').checked ? width / 100 : null, name: form.elements.name.value.trim() || fname });

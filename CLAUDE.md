@@ -243,7 +243,7 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
   top-level insert index. DWG (magic `AC10xx`) and binary DXF throw `DxfError` codes `dwg` / `binary`; the UI explains
   converting (ODA File Converter, LibreDWG `dwg2dxf`). No conversion code.
 - `extractPlan(dxf, { walls, doors, windows, name, singleWidth? })` (pure, deterministic): steps in the file's header comment.
-  The optional 0.03–0.60 m `singleWidth` treats selected wall-layer lines as centre lines of that thickness; it is opt-in in the DXF UI and does not mix with paired-wall extraction.
+  The optional 0.05–0.60 m `singleWidth` treats selected wall-layer lines as centre lines of that thickness; it is opt-in in the DXF UI and does not mix with paired-wall extraction.
   Wall layers → parallel lines 5-60 cm apart → walls (directions cluster across 0°/180°; per stretch between line ends a DP
   pairs the lines present: most pairs, fewest lines left alone (a pair ≤ 40 cm may enclose lines: insulation, glass), then
   nearest; a pair whose lines carry on from next door wins over a shorter local pairing, so a niche back, sill or glass

@@ -12,6 +12,9 @@ test('manual rooms can be added repeatedly and reject invalid outlines', () => {
   assert.equal(addManualRoom(plan, [[0, 0], [2, 2], [0, 2], [2, 0]]), null);
   assert.equal(addManualRoom(plan, [[0, 0], [1, 0], [2, 0]]), null);
   assert.equal(addManualRoom(plan, [[0, 0], [2, 0], [2, 0], [0, 2]]), null);
+  assert.equal(addManualRoom(first, [[1, 1], [2, 1], [2, 2], [1, 2]]), null); // nested
+  assert.equal(addManualRoom(first, [[-1, -1], [4, -1], [4, 4], [-1, 4]]), null); // enclosing
+  assert.equal(addManualRoom(first, [[2, 1], [4, 1], [4, 2], [2, 2]]), null); // partial overlap
 });
 import { addWall } from '../src/structure-geo.js';
 import { buildWalls } from '../src/plan.js';
@@ -146,6 +149,9 @@ test('structure-draw: closing the chain, typed lengths, thickness after the outl
   assert.deepEqual(D.typedPoint(d), [3.5, 0]);
   d.angle = 90; assert.deepEqual(D.typedPoint(d), [0, 3.5]);
   d.typed = ''; d.b = [2, 0]; assert.ok(Math.abs(D.target(d)[1] - 2) < 1e-9);
+  d.angle = 45; d.b = [2, 2]; assert.ok(Math.abs(D.target(d)[0] - 2) < 1e-9);
+  d.n = 2; d.b = [0.1, 0.1]; assert.deepEqual(D.target(d), d.start);
+  d.n = 0; d.b = [3, 0.0001];
   d.angle = null; d.typed = '350';
   assert.deepEqual(D.target(d), [3.5, 0]);
   assert.equal(D.typeKey(d, 'Backspace'), 'edit'); assert.equal(d.typed, '35');

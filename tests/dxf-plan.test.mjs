@@ -20,6 +20,9 @@ test('single centre lines become walls only with an explicit thickness', () => {
   assert.ok(p.faceWalls.every((w) => w[4] === 0.15));
   assert.equal(p.rooms.length, 1);
   assert.deepEqual(checkPlan(p).errors, []);
+  const thin = extractPlan(dxf, { walls: ['W'], singleWidth: 0.05 }).plan;
+  assert.ok(thin.faceWalls.every((w) => w[4] === 0.05));
+  assert.deepEqual(checkPlan(thin).errors, []);
 });
 
 test('collinear pieces merge; parallel lines pair nearest first into centre line + thickness', () => {
