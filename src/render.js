@@ -341,7 +341,7 @@ export function initRender(ctx) {
     $('#ptBtn').classList.toggle('on', open);
     if (open) { renderViews(); syncSite(); syncPT(); loadGallery(); readPhotoInfo(); } else invalidate();
   }
-  $('#ptBtn').onclick = () => { // fixed header slot in every mode: from the plan it opens the studio in 3D, where a render can start
+  $('#ptBtn').onclick = () => { // bottom right next to Notlar in every mode: from the plan it opens the studio in 3D, where a render can start
     if (studio.hidden && getMode() === 1) setMode(2);
     openStudio(studio.hidden);
   };
