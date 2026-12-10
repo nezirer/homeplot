@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { moveWall, setThickness, moveOpening, hostWall, pick, frame, itemsOnWall, deleteWall, addWall, snapToWall } from '../structure-geo.js';
-import { buildWalls, toCentreLines } from '../plan.js';
+import { moveWall, setThickness, moveOpening, hostWall, pick, frame, itemsOnWall, deleteWall, addWall, snapToWall } from '../src/structure-geo.js';
+import { buildWalls, toCentreLines } from '../src/plan.js';
 
 // 4 x 3 box (face lines run clockwise so the body is outside... left of travel), plus a T wall at x=2 from the south wall.
 const plan = () => ({
@@ -95,13 +95,13 @@ test('snapToWall pulls an endpoint onto a nearby centre line', () => {
 });
 
 test('deleting a wall renumbers wall paint; later walls keep their colour', async () => {
-  const { renumberPaint } = await import('../structure-geo.js');
+  const { renumberPaint } = await import('../src/structure-geo.js');
   assert.deepEqual(renumberPaint({ '0:4': 'a', '1:4': 'b', '1:5': 'c', '3:5': 'd' }, 1), { '0:4': 'a', '2:5': 'd' });
   assert.deepEqual(renumberPaint(undefined, 0), {});
 });
 
 test('shiftDefaults moves only the chosen defaults, without mutating the input', async () => {
-  const { shiftDefaults } = await import('../structure-geo.js');
+  const { shiftDefaults } = await import('../src/structure-geo.js');
   const list = [{ type: 'a', x: 1, z: 1 }, { type: 'b', x: 2, z: 2 }], out = shiftDefaults(list, [1], 0.5, -0.25);
   assert.deepEqual(out, [{ type: 'a', x: 1, z: 1 }, { type: 'b', x: 2.5, z: 1.75 }]);
   assert.equal(list[1].x, 2);

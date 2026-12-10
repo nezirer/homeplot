@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
-import { SKIES, DEFAULT_SKY, PHOTO, skyOf, setSky, isEvening, isPanorama, photoLayout } from '../skies.js';
+import { SKIES, DEFAULT_SKY, PHOTO, skyOf, setSky, isEvening, isPanorama, photoLayout } from '../src/skies.js';
 import { readRGBE, brightest } from '../tools/hdri.mjs';
 
 test('every sky HDRI exists and its sun angles match the brightest texel', () => {

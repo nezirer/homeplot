@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { footprint, overlapDepth, swingPoly, wallRects, edgesOf, rayHit, snapPoint, passageZones, conflicts, labelPoint, pointInPoly, freeSpot } from '../measure-geo.js';
-import { WALLS, OPENINGS, ROOMS, DEFAULT_ITEMS } from '../plan.js';
-import { CATALOG } from '../catalog.js';
-import { freshState } from '../state.js';
+import { footprint, overlapDepth, swingPoly, wallRects, edgesOf, rayHit, snapPoint, passageZones, conflicts, labelPoint, pointInPoly, freeSpot } from '../src/measure-geo.js';
+import { WALLS, OPENINGS, ROOMS, DEFAULT_ITEMS } from '../src/plan.js';
+import { CATALOG } from '../src/catalog.js';
+import { freshState } from '../src/state.js';
 
 const near = (a, b, eps = 1e-9) => a.every((v, i) => Math.abs(v - b[i]) < eps);
 

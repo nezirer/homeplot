@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { variantStore, INDEX, BASE } from '../variants.js';
+import { variantStore, INDEX, BASE } from '../src/variants.js';
 
 const STORE = 'ev-tasarim-v1';
 const memLS = (init = {}) => {

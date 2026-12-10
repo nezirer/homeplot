@@ -54,7 +54,7 @@ COOKIE_AGE = 400 * 24 * 3600  # browsers cap cookies at 400 days; the token itse
 # Served paths: files in the repo root with these extensions, everything under these folders, projects/<id>/plan.json and
 # renders, notlar/ (token only). Any path segment starting with '.' (.git, .claude, temp files) is never served.
 ROOT_EXT = ('.html', '.js', '.mjs', '.css', '.md', '.json', '.svg', '.png', '.ico', '.txt')
-OPEN_DIRS = ('assets', 'models', 'docs')
+OPEN_DIRS = ('assets', 'models', 'docs', 'src')
 PRIVATE = ('/api/', '/notlar/', '/jobs/')  # GET needs the token too
 # script-src: the app's modules, three.js etc. from jsDelivr, and each page's inline scripts by hash (see csp()).
 CSP = ("default-src 'self'; script-src 'self' https://cdn.jsdelivr.net{hashes}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
@@ -404,8 +404,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if self.path == '/__projects':
             return self.send_body(200, json.dumps(project_list(), ensure_ascii=False).encode(), 'application/json')
         m = VERSION.match(self.path)
-        if m:  # live reload: newest mtime of the app's code files, models/ and the plan.json of ?p=<id> (no ?p: every project's)
-            dirs = [ROOT, os.path.join(ROOT, 'models')]
+        if m:  # live reload: newest mtime of the app's code files (root + src/), models/ and the plan.json of ?p=<id> (no ?p: every project's)
+            dirs = [ROOT, os.path.join(ROOT, 'src'), os.path.join(ROOT, 'models')]
             files = [e for d in dirs if os.path.isdir(d) for e in os.scandir(d)]
             ids = [m[1]] if m[1] else [x['id'] for x in project_list()]
             files += [p for p in (os.path.join(PROJECTS, i, 'plan.json') for i in ids) if os.path.isfile(p)]

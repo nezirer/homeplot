@@ -46,6 +46,11 @@ the same commit (remove done items, add new ones).
 
 ## Files
 
+Browser modules (every `*.js` named below without a folder) live in `src/`; the repo root keeps only entry files
+(`index.html`, `serve.py`, `Homeplot.command`, docs, config). `index.html` loads `src/start.js`; serve.py serves `src/` and
+watches it for live reload. Model sources keep importing `'../../catalog.js'`: that specifier is a contract that
+`models/export.mjs` maps to `src/catalog.js`.
+
 | File | What |
 |---|---|
 | `projects/<id>/plan.json` | The home as data: `{ name, wallH, faceWalls, openings, rooms, defaultItems, center?, walk?, north?, notes? }` |

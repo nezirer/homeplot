@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runnerStatus, jobLine, jobResult, visibleJobs, dockJobs, dockLabel, jobTitle, canRetry, errorText, fitSize, requestInput, postError, isActive, ms } from '../ai-ui-logic.js';
+import { runnerStatus, jobLine, jobResult, visibleJobs, dockJobs, dockLabel, jobTitle, canRetry, errorText, fitSize, requestInput, postError, isActive, ms } from '../src/ai-ui-logic.js';
 
 const info = (cc, api, runner = null) => ({ runners: { 'claude-code': { available: cc, version: '2.1.0' }, api: { configured: api } }, config: { runner, provider: 'anthropic', baseUrl: '', model: 'm', keySet: api } });
 
@@ -104,7 +104,7 @@ test('POST errors read plain text or JSON, never an HTML page', () => {
   assert.match(postError(0), /ulaşılamadı/);
 });
 
-import { segPx, mpp, toImage, toScreen, fitView, zoomAt, pinchView, clampPt, parseLength, mppText, pctText, scaleReport, scaleWarning, scaleInput, dropImage } from '../ai-ui-logic.js';
+import { segPx, mpp, toImage, toScreen, fitView, zoomAt, pinchView, clampPt, parseLength, mppText, pctText, scaleReport, scaleWarning, scaleInput, dropImage } from '../src/ai-ui-logic.js';
 
 const near = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} != ${b}`);
 

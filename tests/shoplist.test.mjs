@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ROOMS } from '../plan.js';
-import { isHttpUrl, roomAt, productInfo, listRows, totals, toCsv, groupByRoom, usedColumns, linkLabel } from '../shoplist.js';
+import { ROOMS } from '../src/plan.js';
+import { isHttpUrl, roomAt, productInfo, listRows, totals, toCsv, groupByRoom, usedColumns, linkLabel } from '../src/shoplist.js';
 
 const CAT = {
   sofa: { name: 'Kanepe', w: 2.6, d: 1, h: 0.72, link: 'https://ornek.com/kanepe', price: 20000 },
