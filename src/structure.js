@@ -425,7 +425,7 @@ export function init(deps) {
     if (r === 'go') {
       const pt = D.typedPoint(drawing);
       if (!pt) A.flash('Uzunluk için önce fareyle yönü göster (başlangıçtan uzağa)');
-      else drawTo(D.target(drawing));
+      else drawTo(pt);
       return;
     }
     refresh();

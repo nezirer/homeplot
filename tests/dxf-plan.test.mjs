@@ -25,6 +25,19 @@ test('single centre lines become walls only with an explicit thickness', () => {
   assert.deepEqual(checkPlan(thin).errors, []);
 });
 
+test('an opt-in single-line semicircle closes a room as chord walls', () => {
+  const segments = [S(-3, 0, 3, 0)];
+  for (let i = 0; i < 24; i++) {
+    const a = Math.PI * i / 24, b = Math.PI * (i + 1) / 24;
+    segments.push({ ...S(3 * Math.cos(a), 3 * Math.sin(a), 3 * Math.cos(b), 3 * Math.sin(b)), kind: 'arc' });
+  }
+  const dxf = { segments, texts: [], inserts: [] };
+  const { plan } = extractPlan(dxf, { walls: ['W'], singleWidth: 0.15 });
+  assert.equal(plan.faceWalls.length, 25);
+  assert.equal(plan.rooms.length, 1);
+  assert.deepEqual(checkPlan(plan).errors, []);
+});
+
 test('collinear pieces merge; parallel lines pair nearest first into centre line + thickness', () => {
   const lines = mergeLines([S(0, 0, 2, 0), S(1.5, 0, 4, 0), S(4, 0, 2, 0), S(0, 0.2, 4, 0.2), S(0, 0.9, 4, 0.9)]);
   assert.equal(lines.length, 3);

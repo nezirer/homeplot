@@ -16,6 +16,7 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   adds missing ones in any project).
 - **Rooms by hand**: trace and name multiple room polygons in Yapı without requiring closed walls.
 - **Plan glazing**: windows and balcony doors show as wall gaps with glazing lines when unselected.
+- **Drawing angles**: enter a numeric angle for a wall segment and see its live length.
 - **Furniture**: catalog with search and room filters, drag, resize, rotate, duplicate, lock built-ins; GLB pipeline
   (`models/`), user-added `.glb` models, model export/import.
 - **Surfaces**: per-face wall paint (plan and 3D), floor per room, CC0 photo textures.
@@ -34,6 +35,7 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   room extraction (`dxf-plan.js`), preview with layer roles, AI fallback with the raster's exact scale. Extrusion
   (OCS) handled, extra lines near walls (glass, sills, niches) do not break walls, plans pass `checkPlan` in the
   browser before they are written (`plan-geo.js` keeps the validator free of the user's project).
+- **Single-line DXF walls**: opt in to interpreting a wall layer as centre lines with a chosen uniform thickness.
 
 ## In progress
 
@@ -53,14 +55,13 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - English interface (i18n), switched by Ayarlar → Arayüz dili; then README screenshots (furnished sample flat, 2x:
   plan, 3D, walk, Yapı drawing, a render, AI settings) and a short demo video.
 - GitHub Pages landing page (`docs/`) and a v0.1 release zip.
-- DXF import gaps: curved walls (arcs on the wall layer) are not paired; hatches alone are not found; no multi-storey /
+- DXF import gaps: double-line curved walls (arcs on the wall layer) are not paired; opt-in single-line arcs are approximated by straight chords (chords under 10 cm are dropped). Hatches alone are not found; no multi-storey /
   layout (paper space) handling; DWG only through an external converter. Single centre-line walls require the explicit
   single-line option and one thickness for all selected wall layers; mixed single- and double-line walls are not supported together. A line
   running the whole length of a wall within 40 cm of it (shelf, slab edge on the wall layer) is read as part of a
   thicker wall (the same rule keeps insulated sandwich walls whole); a window gap whose only extra line runs past it
   along a face is joined silently (no W). Mirrored (OCS) texts preview rotated, not mirrored.
-- Duvar çiz gaps: rooms with an island wall inside (a shaft) get no hole; an angle can only be typed with Alt + cursor,
-  not as a number; no "Oda" for an open-plan region a wall only half closes.
+- Duvar çiz gaps: rooms with an island wall inside (a shaft) get no hole; no automatic "Oda" for an open-plan region a wall only half closes (trace a room by hand instead).
 - Split `src/app.js` (about 2000 lines: scene, walls, items, catalog UI, notes, settings) into modules by topic, e.g.
   `walls.js`, `items.js`, `catalog-ui.js`, `notes.js`, with `app.js` keeping only setup and wiring; parallel changes
   then stop colliding in one file. Shared state goes through a small context object, as `render.js` and `measure.js`

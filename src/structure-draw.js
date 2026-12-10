@@ -41,7 +41,7 @@ export function typedPoint(d) {
 }
 // Where the preview segment ends: the typed length if any, else the cursor.
 export function target(d) {
-  if (d.b && nearStart(d, d.b)) return d.start;
+  if (!d.typed && d.b && nearStart(d, d.b)) return d.start;
   if (d.typed && typedPoint(d)) return typedPoint(d);
   if (d.angle == null || !d.a || !d.b) return d.b;
   const len = Math.hypot(d.b[0] - d.a[0], d.b[1] - d.a[1]), r = d.angle * Math.PI / 180;

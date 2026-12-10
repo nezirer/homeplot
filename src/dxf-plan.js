@@ -390,7 +390,7 @@ export function extractPlan(dxf, opts = {}) {
   const isWin = (s) => !isDoor(s) && (winSet.has(s.layer) || (s.ins >= 0 && WINDOW_RE.test(ins[s.ins].name)));
   const singleWidth = Number(opts.singleWidth);
   const single = Number.isFinite(singleWidth) && singleWidth >= 0.05 && singleWidth <= 0.6;
-  const wallSegs = dxf.segments.filter((s) => wallSet.has(s.layer) && !isDoor(s) && !isWin(s) && (!single || s.kind === 'line' || s.kind === 'poly'));
+  const wallSegs = dxf.segments.filter((s) => wallSet.has(s.layer) && !isDoor(s) && !isWin(s) && (!single || ['line', 'poly', 'arc'].includes(s.kind)));
   const lines = mergeLines(wallSegs);
   const pieces = single ? lines.map((l) => ({ ...l, t: singleWidth })) : pairLines(lines);
   const doorSegs = dxf.segments.filter(isDoor), winSegs = dxf.segments.filter(isWin);

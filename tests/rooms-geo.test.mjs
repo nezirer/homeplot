@@ -151,6 +151,8 @@ test('structure-draw: closing the chain, typed lengths, thickness after the outl
   d.typed = ''; d.b = [2, 0]; assert.ok(Math.abs(D.target(d)[1] - 2) < 1e-9);
   d.angle = 45; d.b = [2, 2]; assert.ok(Math.abs(D.target(d)[0] - 2) < 1e-9);
   d.n = 2; d.b = [0.1, 0.1]; assert.deepEqual(D.target(d), d.start);
+  d.typed = '300'; assert.deepEqual(D.target(d), D.typedPoint(d));
+  d.typed = '';
   d.n = 0; d.b = [3, 0.0001];
   d.angle = null; d.typed = '350';
   assert.deepEqual(D.target(d), [3.5, 0]);
