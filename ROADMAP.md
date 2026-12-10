@@ -67,6 +67,8 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   a gap in the wall with the usual glazing lines.
 - Yapı panel position: with the Yapı tool on, its panel (Duvar çiz, Kapı ekle, Pencere ekle, Odaları duvarlardan
   oluştur) opens off to the right of the toolbar instead of centred under it; it should line up with `#tools`.
+- Render studio as a modal: today it covers the whole screen; open it as a large centred window over the app with
+  the page behind blurred (backdrop blur), close on ✕ / Esc / a click outside.
 - Rooms by hand: select a room in the plan and name it, and add the next room yourself; today a room only comes from
   closed walls (Duvar çiz / "Odaları duvarlardan oluştur"), so after one manual room there is no way to add another.
 - UI polish: dialogs instead of `prompt`/`confirm`, keyboard access to file pickers, phone layout of Liste.
