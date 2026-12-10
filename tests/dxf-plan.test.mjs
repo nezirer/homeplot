@@ -11,6 +11,24 @@ const close = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} ≉ $
 const run = (f, extra = {}) => { const d = fx(f); return extractPlan(d, { ...guessRoles(d), name: 'zz ' + f, ...extra }); };
 const S = (x1, y1, x2, y2, layer = 'W') => ({ x1, y1, x2, y2, layer, kind: 'line', ins: -1 });
 
+test('wall-layer HATCH rectangles extract a room but do not become single-line walls', () => {
+  const hatch = (points) => ['0', 'HATCH', '8', 'W', '91', '1', '92', '2', '72', '0', '73', '1', '93', String(points.length),
+    ...points.flatMap(([x, y]) => ['10', String(x), '20', String(y)]), '97', '0'];
+  const edges = (points) => ['0', 'HATCH', '8', 'W', '91', '1', '92', '1', '93', String(points.length),
+    ...points.flatMap(([x, y], i) => ['72', '1', '10', String(x), '20', String(y), '11', String(points[(i + 1) % points.length][0]), '21', String(points[(i + 1) % points.length][1])]), '97', '0'];
+  for (const build of [hatch, edges]) {
+    const rect = (x0, y0, x1, y1) => build([[x0, y0], [x1, y0], [x1, y1], [x0, y1]]);
+    const ents = [rect(0, 0, 4, 0.2), rect(0, 2.8, 4, 3), rect(0, 0.2, 0.2, 2.8), rect(3.8, 0.2, 4, 2.8)];
+    const input = ['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '6', '0', 'ENDSEC',
+      '0', 'SECTION', '2', 'ENTITIES', ...ents.flat(), '0', 'ENDSEC', '0', 'EOF', ''].join('\n');
+    const dxf = parseDXF(input), p = extractPlan(dxf, { walls: ['W'] }).plan;
+    assert.equal(p.faceWalls.length, 4);
+    assert.equal(p.rooms.length, 1);
+    assert.deepEqual(checkPlan(p).errors, []);
+    assert.equal(extractPlan(dxf, { walls: ['W'], singleWidth: 0.15 }).plan, null);
+  }
+});
+
 test('single centre lines become walls only with an explicit thickness', () => {
   const dxf = { segments: [S(0, 0, 4, 0), S(4, 0, 4, 3), S(4, 3, 0, 3), S(0, 3, 0, 0),
     { ...S(1, 1, 1.3, 1.2), kind: 'circle' }], texts: [], inserts: [] };

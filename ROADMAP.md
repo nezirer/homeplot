@@ -36,6 +36,7 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   (OCS) handled, extra lines near walls (glass, sills, niches) do not break walls, plans pass `checkPlan` in the
   browser before they are written (`plan-geo.js` keeps the validator free of the user's project).
 - **Single-line DXF walls**: opt in to interpreting a wall layer as centre lines with a chosen uniform thickness.
+- **Straight DXF hatch boundaries**: closed straight polyline and line-edge HATCH boundaries on wall layers feed paired-wall extraction.
 
 ## In progress
 
@@ -55,7 +56,7 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - English interface (i18n), switched by Ayarlar → Arayüz dili; then README screenshots (furnished sample flat, 2x:
   plan, 3D, walk, Yapı drawing, a render, AI settings) and a short demo video.
 - GitHub Pages landing page (`docs/`) and a v0.1 release zip.
-- DXF import gaps: double-line curved walls (arcs on the wall layer) are not paired; opt-in single-line arcs are approximated by straight chords (chords under 10 cm are dropped). Hatches alone are not found; no multi-storey /
+- DXF import gaps: double-line curved walls (arcs on the wall layer) are not paired; opt-in single-line arcs are approximated by straight chords (chords under 10 cm are dropped). HATCH paths with bulges, arcs, ellipses or splines, open/malformed boundaries, hatch fill strokes and SOLID entities are not extracted; no multi-storey /
   layout (paper space) handling; DWG only through an external converter. Single centre-line walls require the explicit
   single-line option and one thickness for all selected wall layers; mixed single- and double-line walls are not supported together. A line
   running the whole length of a wall within 40 cm of it (shelf, slab edge on the wall layer) is read as part of a

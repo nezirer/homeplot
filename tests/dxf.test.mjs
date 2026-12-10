@@ -12,6 +12,32 @@ const doc = ({ header = [], blocks = [], ents = [] }) => [
   '0', 'SECTION', '2', 'ENTITIES', ...ents.flat(), '0', 'ENDSEC', '0', 'EOF', ''].join('\n');
 const L = (layer, x1, y1, x2, y2) => ['0', 'LINE', '8', layer, '10', x1, '20', y1, '11', x2, '21', y2];
 
+test('HATCH reads closed straight polyline and edge paths, and skips unsupported paths', () => {
+  const poly = ['0', 'HATCH', '8', 'W', '91', 1, '92', 2, '72', 0, '73', 1, '93', 4,
+    '10', 0, '20', 0, '10', 4, '20', 0, '10', 4, '20', 0.2, '10', 0, '20', 0.2, '97', 0];
+  const edge = ['0', 'HATCH', '8', 'W', '91', 1, '92', 1, '93', 4,
+    '72', 1, '10', 0, '20', 0, '11', 4, '21', 0,
+    '72', 1, '10', 4, '20', 0, '11', 4, '21', 0.2,
+    '72', 1, '10', 4, '20', 0.2, '11', 0, '21', 0.2,
+    '72', 1, '10', 0, '20', 0.2, '11', 0, '21', 0, '97', 0];
+  for (const ent of [poly, edge]) {
+    const d = parseDXF(doc({ header: [['9', '$INSUNITS', '70', 6]], ents: [ent] }));
+    assert.equal(d.segments.length, 4);
+    assert.ok(d.segments.every((s) => s.kind === 'hatch' && s.layer === 'W'));
+  }
+  const bulge = [...poly]; bulge.splice(bulge.indexOf('20') + 2, 0, '42', '1');
+  const curved = [...edge]; curved[curved.indexOf('72') + 1] = 2;
+  const d = parseDXF(doc({ ents: [bulge, curved] }));
+  assert.equal(d.segments.length, 0);
+  assert.deepEqual(d.warnings, ['2 × HATCH boundary skipped']);
+  const mirrored = parseDXF(doc({ header: [['9', '$INSUNITS', '70', 6]], ents: [[...poly, '210', 0, '220', 0, '230', -1]] }));
+  assert.equal(Math.min(...mirrored.segments.flatMap((s) => [s.x1, s.x2])), -4);
+  const multiple = [...poly.slice(0, poly.indexOf('91') + 1), 2, ...poly.slice(poly.indexOf('92')), ...poly.slice(poly.indexOf('92'))];
+  assert.equal(parseDXF(doc({ ents: [multiple] })).segments.length, 8);
+  const open = [...poly]; open[open.indexOf('73') + 1] = 0;
+  assert.deepEqual(parseDXF(doc({ ents: [open] })).warnings, ['1 × HATCH boundary skipped']);
+});
+
 test('DWG and binary DXF are detected, not parsed', () => {
   assert.throws(() => parseDXF(fx('plan.dwg')), (e) => e instanceof DxfError && e.code === 'dwg');
   assert.throws(() => parseDXF(fx('binary.dxf')), (e) => e.code === 'binary');
