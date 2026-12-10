@@ -667,6 +667,7 @@ function syncSel() { // selection box + handles follow the selected item
   const obj = selected && itemObjs.get(selected.uid);
   selBox.visible = !!obj && mode !== 3 && !R.on;
   handles.visible = selBox.visible && tool === 'move' && !isLocked(selected);
+  selBox.material.color.set(isLocked(selected) ? '#d33' : '#ffb020'); // red outline = locked
   if (!obj) return;
   selBox.setFromObject(obj);
   const p = props(selected);
@@ -688,6 +689,7 @@ function dropItemObj(uid) {
   const o = itemObjs.get(uid);
   if (!o) return;
   o.removeFromParent(); itemObjs.delete(uid);
+  o.traverse((x) => x.element?.remove()); // CSS2D labels (lock pin): three only fires 'removed' on the group, not on its children
   if (o.userData.ownGeo) o.traverse((x) => x.geometry?.dispose());
 }
 function buildItem(it) {
@@ -703,6 +705,10 @@ function buildItem(it) {
   g.position.set(it.x, p.y, it.z);
   g.rotation.y = (it.rot || 0) * DEG;
   g.userData.uid = it.uid; g.userData.ownGeo = !(DETAIL.hq && def.glb); // a GLB clone shares the loaded model's geometry
+  if (it.lock === true) { // padlock marker only on items the user locked; built-ins are locked by default and stay unmarked
+    const pad = document.createElement('div'); pad.className = 'lock-pin'; pad.textContent = '🔒';
+    const o = new CSS2DObject(pad); o.position.set(0, Math.max(p.h, 0.01) + 0.08, 0); g.add(o);
+  }
   itemGroup.add(g);
   itemObjs.set(it.uid, g);
 }
@@ -940,7 +946,7 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
   const uid = h && uidOf(h.object);
   if (uid == null) { select(null); return; }
   select(uid);
-  if (isLocked(selected)) { flash('Sabit eleman: taşımak için paneldeki kilidi aç.'); return; }
+  if (isLocked(selected)) { lockedMsg('taşımak'); return; }
   ray.ray.intersectPlane(floorPlane, hitP);
   drag = { ox: selected.x - hitP.x, oz: selected.z - hitP.z, moved: false };
   activeCtl().enabled = false;
@@ -1079,7 +1085,7 @@ addEventListener('keydown', (e) => {
   if (mode === 3 || !selected) return;
   const step = e.shiftKey ? 0.01 : 0.05;
   const act = {
-    KeyR: () => rotateSel(e.shiftKey ? 15 : 90), Delete: delSel, Backspace: delSel, Escape: () => select(null),
+    KeyL: () => { if (!e.metaKey && !e.ctrlKey && !e.altKey) toggleLock(); }, KeyR: () => rotateSel(e.shiftKey ? 15 : 90), Delete: delSel, Backspace: delSel, Escape: () => select(null),
     ArrowLeft: () => nudge(-step, 0), ArrowRight: () => nudge(step, 0), ArrowUp: () => nudge(0, -step), ArrowDown: () => nudge(0, step),
   }[e.code];
   if (act) { e.preventDefault(); act(); }
@@ -1088,7 +1094,17 @@ addEventListener('keyup', (e) => { keys[e.code] = false; });
 addEventListener('blur', () => Object.keys(keys).forEach((k) => (keys[k] = false)));
 
 // built-ins ("Sabit eleman", isLocked) stay put: no move, rotate or delete until the panel's lock is opened
-function lockedMsg(what) { if (!isLocked(selected)) return false; flash(`Sabit eleman: ${what} için paneldeki kilidi aç.`); return true; }
+function lockedMsg(what) {
+  if (!isLocked(selected)) return false;
+  flash(selected.fitted && selected.lock == null ? `Sabit eleman: ${what} için paneldeki kilidi aç.` : `Kilitli: ${what} için kilidi aç (L).`);
+  return true;
+}
+function toggleLock() { // lock: true only for normal items; a fitted built-in is locked by default, so unlock = false, lock = back to default
+  if (!selected) return;
+  if (isLocked(selected)) { if (selected.fitted) selected.lock = false; else delete selected.lock; }
+  else if (selected.fitted) delete selected.lock; else selected.lock = true;
+  refreshSelected(); save(); renderSelPanel();
+}
 function rotateSel(deg) { if (!selected || lockedMsg('döndürmek')) return; selected.rot = (((selected.rot || 0) + deg) % 360 + 360) % 360; refreshSelected(); save(); renderSelPanel(); }
 function nudge(dx, dz) { if (lockedMsg('taşımak')) return; selected.x = snap(selected.x + dx); selected.z = snap(selected.z + dz); refreshSelected(); save(); }
 function dupSel() { const c = newItem({ ...selected, uid: uidSeq++, lock: undefined, fitted: undefined, x: mm(selected.x + 0.3), z: mm(selected.z + 0.3) }); state.items.push(c); buildItem(c); select(c.uid); save(); }
@@ -1321,7 +1337,7 @@ function buildUI() {
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     }, 'image/png');
   };
-  $('#lockBtn').onclick = () => { selected.lock = !isLocked(selected); save(); renderSelPanel(); };
+  $('#lockBtn').onclick = toggleLock;
   const ss = $('#selSwatches');
   ITEM_SWATCHES.forEach((c) => {
     const b = document.createElement('button'); b.style.background = c; b.title = c; b.setAttribute('aria-label', 'Renk ' + c);
@@ -1332,6 +1348,7 @@ function buildUI() {
   for (const k of ['w', 'd', 'h', 'y']) $(`#sel-${k}`).onchange = (e) => {
     const v = parseFloat(e.target.value);
     if (!selected || !Number.isFinite(v)) return;
+    if (lockedMsg(k === 'y' ? 'yüksekliği değiştirmek' : 'boyutu değiştirmek')) { renderSelPanel(); return; }
     selected[k] = mm(Math.max(k === 'y' ? 0 : 1, Math.min(800, v)) / 100);
     refreshSelected(); save();
   };
@@ -1420,8 +1437,10 @@ function renderSelPanel() {
   $('#sel-rot').textContent = `${Math.round(selected.rot || 0)}°`;
   const r = roomOf(selected);
   $('#selRoom').textContent = `${r} · ${Math.round(pr.w * 100)} × ${Math.round(pr.d * 100)} cm`; // also selSub()
-  const lk = isLocked(selected), fixed = selected.fitted || selected.lock != null;
-  $('#lockBtn').hidden = !fixed; $('#lockBtn').textContent = lk ? 'Kilitli' : 'Açık';
+  const lk = isLocked(selected);
+  $('#lockBtn').setAttribute('aria-pressed', lk); $('#lockBtn').classList.toggle('on', lk);
+  $('#lockTxt').textContent = lk ? 'Kilitli' : 'Kilitle';
+  $('#lockNote').textContent = selected.fitted && selected.lock == null ? 'Sabit eleman (mutfak, dolap). Taşımak için kilidi aç (L).' : 'Kilitli: taşıma, boyut, döndürme ve silme kapalı (L ile aç).';
   $('#lockNote').hidden = !lk;
   renderProductFields(selected);
   placeSelPanel();

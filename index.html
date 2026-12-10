@@ -111,7 +111,9 @@
   .grid4 label { font-size: 12px; color: var(--mute); }
   .grid4 input { width: 100%; font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; }
   #sel-rot { min-width: 36px; text-align: center; color: var(--mute); }
-  #lockBtn { padding: 2px 8px; font-size: 13px; }
+  #lockBtn { padding: 2px 8px; font-size: 13px; display: inline-flex; align-items: center; gap: 4px; }
+  #lockBtn.on { background: #fde8e6; border-color: #d33; color: #b3261e; }
+  .lock-pin { font-size: 13px; line-height: 1; pointer-events: none; text-shadow: 0 0 3px #fff; }
   #lockNote { margin: 6px 0 0; color: var(--mute); font-size: 13px; }
   .danger { color: #b3261e; }
   /* notes */
@@ -564,7 +566,7 @@
     </div>
     <div id="structPanel" hidden></div>
     <div id="selPanel" hidden>
-      <h2><span id="selName"></span><button id="lockBtn" hidden></button></h2>
+      <h2><span id="selName"></span><button id="lockBtn" title="Kilitle (L)" aria-pressed="false"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg> <span id="lockTxt">Kilitle</span></button></h2>
       <div id="selRoom"></div>
       <div class="row"><div class="sw" id="selSwatches"></div><input type="color" id="sel-color" title="Özel renk"></div>
       <div class="grid4">
