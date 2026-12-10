@@ -10,6 +10,8 @@ export const SKIES = [
   { id: 'sea', name: 'Deniz (kıyı)', file: 'assets/polyhaven/white_cliff_top_1k.hdr', sunPhi: 44.82, sunElev: 23, credit: 'Poly Haven “White Cliff Top” (Greg Zaal, Rico Cilliers), CC0' },
   { id: 'garden', name: 'Bahçe', file: 'assets/polyhaven/symmetrical_garden_02_1k.hdr', sunPhi: 36.04, sunElev: 65.9, credit: 'Poly Haven “Symmetrical Garden 02” (Dimitrios Savva, Jarod Guest), CC0' },
 ];
+// Preview card image of an entry: assets/polyhaven/<hdr name>-thumb.jpg, made by `node tools/hdri-thumbs.mjs`.
+export const skyThumb = (s) => s.file.replace(/\.hdr$/, '-thumb.jpg');
 export const DEFAULT_SKY = 'sky';
 export const PHOTO = 'photo'; // the user's own picture: IndexedDB (project photos DB, key PHOTO_KEY)
 export const PHOTO_KEY = 'sky-photo';

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
-import { SKIES, DEFAULT_SKY, PHOTO, skyOf, setSky, isEvening, isPanorama, photoLayout } from '../src/skies.js';
+import { SKIES, DEFAULT_SKY, PHOTO, skyThumb, skyOf, setSky, isEvening, isPanorama, photoLayout } from '../src/skies.js';
 import { readRGBE, brightest } from '../tools/hdri.mjs';
 
 test('every sky HDRI exists and its sun angles match the brightest texel', () => {
@@ -62,4 +62,11 @@ test('photo layout: panoramas detected, normal photos tiled round the horizon wi
   assert.ok(L.every((r) => r.w === 512 && r.h === 384 && r.y === 320));
   assert.equal(L[3].x + L[3].w, 2048);
   assert.ok(photoLayout(500, 2000, 2048, 1024).every((r) => r.h === 1024 && r.y === 0)); // tall photo: clamped to the canvas
+});
+
+test("every sky has a preview JPEG for its studio card", () => {
+  for (const s of SKIES) {
+    const f = skyThumb(s), b = readFileSync(f);
+    assert.ok(f.endsWith("-thumb.jpg") && b[0] === 0xff && b[1] === 0xd8, f); // JPEG signature
+  }
 });

@@ -1,8 +1,8 @@
-// Render studio: docked gallery panel; Yeni render runs the path tracer (three-gpu-pathtracer, loaded on first use) in a modal with its own renderer, saved viewpoints
+// Render studio: full-screen overlay (gallery, camera views, light, window view); Yeni render runs the path tracer (three-gpu-pathtracer, loaded on first use) in a modal with its own renderer, saved viewpoints
 // (state.views) and daylight from the real sun position (state.site). Wired up by initRender() from app.js.
 import * as THREE from 'three';
 import { sunPosition, sunVector, ISTANBUL } from './sun.js';
-import { SKIES, PHOTO, PHOTO_KEY, skyOf, setSky, isEvening, isPanorama, photoLayout } from './skies.js';
+import { SKIES, PHOTO, PHOTO_KEY, skyThumb, skyOf, setSky, isEvening, isPanorama, photoLayout } from './skies.js';
 import { lampPoints } from './lamps.js';
 import { ROOMS, WALL_H } from './plan.js';
 import { CATALOG } from './catalog.js';
@@ -17,7 +17,14 @@ const DEFAULT_SITE = (north = 0) => ({ north, date: new Date().toLocaleDateStrin
 const WARM = new THREE.Color('#ff9a52'), NIGHT_BG = new THREE.Color('#1c2230');
 
 export function initRender(ctx) {
-  const { renderer, scene, sun, noteGroup, labelR, $, flash, getMode, setMode, activeCam, activeCtl, getState, save, renderFrame, syncSel, CX, CZ, ceilGroup } = ctx;
+  const { renderer, scene, sun, noteGroup, labelR, $, flash: pageFlash, getMode, setMode, activeCam, activeCtl, getState, save, renderFrame, syncSel, CX, CZ, ceilGroup, invalidate } = ctx;
+
+  // Messages: the page's hint bar is under the studio, so while it is open they go to its own status line.
+  let sayT = 0;
+  const flash = (m) => {
+    if ($('#rpStudio').hidden) return pageFlash(m);
+    const el = $('#rsStatus'); el.textContent = m; clearTimeout(sayT); sayT = setTimeout(() => (el.textContent = ''), 6000);
+  };
 
   // ---------- light: the fixed default sun, or the computed one when state.site is set ----------
   const rasterEnv = scene.environment, rasterBg = scene.background, bgColor = rasterBg.clone();
@@ -272,12 +279,12 @@ export function initRender(ctx) {
     try { renders = await (await fetch(RURL)).json(); } catch { renders = []; }
     const box = $('#rpGallery');
     box.replaceChildren();
-    if (!renders.length) { box.innerHTML = '<div class="empty">Henüz render yok. “Yeni render” ile şimdiki açıdan bir görüntü üret; bitince burada görünür.</div>'; return; }
+    if (!renders.length) { box.innerHTML = '<div class="empty">Henüz render yok. Sağ üstteki “Yeni render” ile şimdiki kamera açısından bir görüntü üret; bitince burada görünür.</div>'; return; }
     for (const r of renders) {
-      const b = document.createElement('button'), img = document.createElement('img');
+      const b = document.createElement('button'), img = document.createElement('img'), cap = document.createElement('span');
       img.src = RURL + r.file; img.alt = ''; img.loading = 'lazy';
-      const when = new Date(r.ts).toLocaleString('tr', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-      b.append(img, `${when} · ${variantName(r.variant)}`); b.title = 'Aç';
+      cap.textContent = `${new Date(r.ts).toLocaleString('tr', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · ${variantName(r.variant)}`;
+      b.append(img, cap); b.title = 'Aç: indir, sil, bu açıdan yeniden render';
       b.onclick = () => openRender(r);
       box.append(b);
     }
@@ -322,23 +329,23 @@ export function initRender(ctx) {
   addEventListener('keydown', (e) => { // while a render runs, keys must not edit the scene behind the modal
     if (ptOn && e.code === 'Escape') { e.stopImmediatePropagation(); if (asking()) askClose(false); else requestClose(); } // Esc = Vazgeç; again = Devam et
     else if (ptOn && e.code !== 'Tab') e.stopImmediatePropagation();
-    else if (e.code === 'Escape' && !$('#rpView').hidden) closeRender();
+    else if (e.code === 'Escape' && !$('#rpView').hidden) { e.stopImmediatePropagation(); closeRender(); }
+    else if (e.code === 'Escape' && !studio.hidden) { e.stopImmediatePropagation(); document.activeElement?.blur(); openStudio(false); } // blur: an edited view name commits first
   }, true);
 
-  // ---------- panel ----------
-  const panel = $('#rpanel');
+  // ---------- studio overlay: the main view is covered, so app.js skips drawing it while this is open ----------
+  const studio = $('#rpStudio');
   function syncPT() { $('#rpStart').textContent = busy ? 'Hazırlanıyor…' : 'Yeni render'; $('#rpStart').disabled = busy || ptOn; }
-  function openPanel(open) {
-    panel.hidden = !open;
-    document.body.classList.toggle('rp', open);
+  function openStudio(open) {
+    studio.hidden = !open;
     $('#ptBtn').classList.toggle('on', open);
-    if (open) { renderViews(); syncSite(); syncPT(); loadGallery(); readPhotoInfo(); }
+    if (open) { renderViews(); syncSite(); syncPT(); loadGallery(); readPhotoInfo(); } else invalidate();
   }
-  $('#ptBtn').onclick = () => { // fixed header slot in every mode: from the plan it opens the panel in 3D, where a render can start
-    if (panel.hidden && getMode() === 1) setMode(2);
-    openPanel(panel.hidden);
+  $('#ptBtn').onclick = () => { // fixed header slot in every mode: from the plan it opens the studio in 3D, where a render can start
+    if (studio.hidden && getMode() === 1) setMode(2);
+    openStudio(studio.hidden);
   };
-  panel.querySelector('.x').onclick = () => openPanel(false);
+  $('#rsClose').onclick = () => openStudio(false);
   $('#rpStart').onclick = startPT;
   $('#rpStop').onclick = requestClose;
   $('#rpFinish').onclick = () => { if (pathTracer?.samples >= 1) finishing = true; else flash('Önce birkaç örnek birikmeli.'); };
@@ -386,18 +393,20 @@ export function initRender(ctx) {
     $('#vwAdd').disabled = vs.length >= MAX_VIEWS;
     list.innerHTML = vs.length ? '' : '<div class="empty">Kamerayı ayarla, “Bu açıyı kaydet” ile sakla.</div>';
     for (const v of vs) {
-      const row = document.createElement('div'); row.className = 'vw';
-      const img = document.createElement('img'); img.src = v.thumb || ''; img.alt = ''; img.title = 'Bu açıya git'; img.onclick = () => goView(v);
+      const card = document.createElement('div'); card.className = 'vw';
+      const img = document.createElement('img'); img.src = v.thumb || ''; img.alt = '';
+      const goBtn = document.createElement('button'); goBtn.type = 'button'; goBtn.className = 'vw-go'; goBtn.title = 'Bu açıya git (stüdyo kapanır)'; goBtn.setAttribute('aria-label', `${v.name} açısına git`);
+      goBtn.onclick = () => { goView(v); openStudio(false); }; goBtn.append(img);
       const name = document.createElement('input'); name.value = v.name; name.setAttribute('aria-label', 'Görünüm adı');
       name.onchange = () => { v.name = name.value.trim() || `Görünüm ${v.id}`; saveKeep(); };
+      const sub = document.createElement('small'); sub.textContent = ['', 'Plan', '3D Dekor', 'Gez'][v.mode];
       const go = document.createElement('button'); go.textContent = 'Render'; go.disabled = v.mode === 1; go.title = v.mode === 1 ? 'Plan açısı render edilmez' : 'Bu açıya git ve render et';
       go.onclick = () => { goView(v); startPT(); };
-      const del = document.createElement('button'); del.textContent = '✕'; del.className = 'danger'; del.setAttribute('aria-label', 'Sil');
+      const del = document.createElement('button'); del.textContent = '✕'; del.className = 'danger'; del.setAttribute('aria-label', `${v.name} sil`);
       del.onclick = () => { getState().views = vs.filter((x) => x !== v); saveKeep(); renderViews(); };
-      const sub = document.createElement('small'); sub.textContent = ['', 'Plan', '3D Dekor', 'Gez'][v.mode];
-      const mid = document.createElement('div'); mid.append(name, sub);
-      row.append(img, mid, go, del);
-      list.append(row);
+      const row = document.createElement('div'); row.className = 'row'; row.append(go, del);
+      card.append(goBtn, name, sub, row);
+      list.append(card);
     }
   }
   $('#vwAdd').onclick = addView;
@@ -428,27 +437,58 @@ export function initRender(ctx) {
   $('#dlDate').onchange = (e) => { if (e.target.value) edit('date', e.target.value, true); };
 
   // ---------- window view and evening lamps: state.sky = { bg, turn, evening } (skies.js) ----------
-  $('#skyBg').replaceChildren(...[...SKIES.map((s) => [s.id, s.name]), [PHOTO, 'Kendi fotoğrafım']].map(([v, t]) => new Option(t, v)));
+  // Radio group of buttons (cards, segmented control): aria-checked, roving tabindex, arrows move and pick.
+  let viaKey = false; // arrow / Home / End move the choice but never open the photo picker
+  function radios(box) {
+    const items = () => [...box.querySelectorAll('[role=radio]')];
+    box.addEventListener('keydown', (e) => {
+      const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key], all = items();
+      if (!d && e.key !== 'Home' && e.key !== 'End') return;
+      e.preventDefault(); e.stopPropagation();
+      const n = e.key === 'Home' ? all[0] : e.key === 'End' ? all.at(-1) : all[(all.indexOf(document.activeElement) + d + all.length) % all.length];
+      n.focus(); viaKey = true; n.click(); viaKey = false;
+    });
+    return (val) => items().forEach((b) => { const on = b.dataset.v === val; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; });
+  }
+  const skyCards = [...SKIES.map((s) => [s.id, s.name, skyThumb(s)]), [PHOTO, 'Kendi fotoğrafın', null]].map(([v, t, src]) => {
+    const b = document.createElement('button'), name = document.createElement('b');
+    b.type = 'button'; b.className = 'rs-card'; b.dataset.v = v; b.setAttribute('role', 'radio'); name.textContent = t;
+    if (src) { const i = document.createElement('img'); i.src = src; i.alt = ''; b.append(i); }
+    else { const ph = document.createElement('span'); ph.className = 'ph'; ph.textContent = 'Fotoğraf seç'; b.append(ph); }
+    b.append(name); $('#skyCards').append(b);
+    return b;
+  });
+  const markSky = radios($('#skyCards')), markEve = radios($('#skyEve'));
+  let photoUrl = null; // object URL of the stored photo's thumbnail card
   let photoInfo = null; // { w, h } of the stored photo, null = none in this browser
   const readPhotoInfo = () => photoTx((st) => st.get(PHOTO_KEY)).then(async (b) => {
+    if (photoUrl) URL.revokeObjectURL(photoUrl); photoUrl = null;
     if (!b) return (photoInfo = null);
+    photoUrl = URL.createObjectURL(b);
     const img = await createImageBitmap(b); photoInfo = { w: img.width, h: img.height }; img.close?.();
   }).catch(() => (photoInfo = null)).then(syncSky);
   function syncSky() {
     const s = skyOf(getState()), photo = s.bg === PHOTO, def = SKIES.find((k) => k.id === s.bg);
-    $('#skyBg').value = s.bg; $('#skyEve').value = s.evening;
-    $('#skyPhotoBtn').hidden = !photo; $('#skyTurnRow').hidden = !photo || !photoInfo;
+    markSky(s.bg); markEve(s.evening);
+    const pc = skyCards[skyCards.length - 1]; // the photo card shows the user's photo when there is one
+    if (photoUrl) { let i = pc.querySelector('img'); if (!i) { i = document.createElement('img'); i.alt = ''; pc.querySelector('.ph')?.replaceWith(i); } i.src = photoUrl; }
+    $('#skyPhotoBtn').hidden = !photo || !photoInfo; $('#skyTurnRow').hidden = !photo || !photoInfo;
     $('#skyTurn').value = s.turn; $('#skyTurnVal').textContent = `${s.turn}°`;
     $('#skyInfo').textContent = !photo ? `${def.credit}${getState().site ? ' · güneşi gün ışığı ayarıyla hizalanır' : ''}`
-      : !photoInfo ? 'Bu tarayıcıda fotoğraf yok: bir fotoğraf seç.'
+      : !photoInfo ? 'Bu tarayıcıda fotoğraf yok: kartı seçip bir fotoğraf yükle.'
         : isPanorama(photoInfo.w, photoInfo.h) ? `Panorama ${photoInfo.w}×${photoInfo.h}: tüm çevreyi sarar.`
           : `Normal fotoğraf ${photoInfo.w}×${photoInfo.h}: ufka dört kez (aynalanarak) döşenir, güneşi yok.`;
     $('#eveInfo').textContent = !evening ? (s.evening === 'auto' && !getState().site ? 'Gün ışığı kapalıyken lambalar yanmaz; “Akşam” seç.' : 'Lambalar şu an kapalı.')
       : `${lampCount} ışık yanıyor (lambalar ve lambası olmayan odalarda tavan lambası).`;
   }
   const editSky = (k, v, commit = true) => { setSky(getState(), k, v); applyLight(); if (commit) saveKeep(); };
-  $('#skyBg').onchange = (e) => { editSky('bg', e.target.value); if (e.target.value === PHOTO && !photoInfo) $('#skyPhotoIn').click(); };
-  $('#skyEve').onchange = (e) => editSky('evening', e.target.value);
+  $('#skyCards').onclick = (e) => {
+    const v = e.target.closest('[role=radio]')?.dataset.v;
+    if (!v) return;
+    if (v === PHOTO && !photoInfo) { if (!viaKey) $('#skyPhotoIn').click(); return; } // no photo yet: only a click / Enter / Space asks for one; bg becomes 'photo' once it is stored
+    editSky('bg', v);
+  };
+  $('#skyEve').onclick = (e) => { const v = e.target.closest('[role=radio]')?.dataset.v; if (v) editSky('evening', v); };
   $('#skyTurn').oninput = (e) => editSky('turn', +e.target.value, false); $('#skyTurn').onchange = () => saveKeep();
   $('#skyPhotoIn').onchange = async (e) => {
     const f = e.target.files[0]; e.target.value = '';
@@ -468,7 +508,8 @@ export function initRender(ctx) {
   return {
     get on() { return ptOn; },
     stopPT() {}, // a running render lives in its own modal and ends only there
-    sync() { applyLight(); if (!panel.hidden) renderViews(); }, // state replaced (undo, import)
+    get studio() { return !studio.hidden; },
+    sync() { applyLight(); if (!studio.hidden) renderViews(); }, // state replaced (undo, import)
     lamps() { if (evening && !ptOn) syncLamps(true); }, // items changed: lamps follow (no-op in daylight)
   };
 }
