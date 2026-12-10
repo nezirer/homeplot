@@ -140,11 +140,12 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
   Drag a door/window along its wall (`moveOpening`: as near the cursor as it fits, 5 cm clear of the wall's other openings via `freeAlong`, so it
   stops at a neighbour or hops past it, never overlaps). A wall drag that shortens a wall (its end rides on the moved wall) slides that wall's
   openings back inside it the same way; Del / Sil (not Backspace) removes the selected wall (with its openings) or opening and flashes "… silindi · Geri al"; panel edits thickness (far face moves).
-  "Duvar çiz": click start, click end (grid step, axis-locked, ends snap onto a crossing wall's centre line; Alt = free), chains until Esc;
+  "Oda çiz" traces a room by clicking polygon corners and then its first corner; Esc cancels, Alt bypasses grid snap.
+  It appends a named room without modifying existing rooms, and the selected room can be renamed. "Duvar çiz": click start, click end (grid step, axis-locked, ends snap onto a crossing wall's centre line; Alt = free), chains until Esc;
   the drawn line is the centre line. Panel: Dış duvar 25 cm / İç duvar 10 cm (outer by default on a plan with no walls, else the
   last pick or inner). After two walls, a click within 30 cm of the chain's start closes it (a new chain starts; after the outer
   outline, with inner walls). Typing digits (cm, `,`/`.` allowed) + Enter draws a segment of that length towards the cursor
-  (keydown in capture, so 1/2/3 do not switch modes; Esc clears the number first). Rooms (`rooms-geo.js`, `roomsAfterDraw`) after
+  (keydown in capture, so 1/2/3 do not switch modes; Esc clears the number first). Optional numeric angle uses degrees from plan +x toward +y. Rooms (`rooms-geo.js`, `roomsAfterDraw`) after
   every drawn wall: regions the walls close (centre-line graph, dangling walls/bridges pruned, faces inset by half each
   wall's thickness, ≥ 1 m²) that are new and no room holds get "Oda", "Oda 2"… (Laminat meşe); one old room holding several new
   regions (an L-shaped partition) is split (largest keeps it); a room ≈ one new region (≥ 90 %) is moved onto its faces (coffer/drop
@@ -241,7 +242,8 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
   coordinates are dropped. More than `MAX_SEGS` (200 000) segments + texts, or 2 M entity visits (nested MINSERT arrays), throws `DxfError` `toobig`. Paper space is skipped. Out: segments in metres with layer and
   top-level insert index. DWG (magic `AC10xx`) and binary DXF throw `DxfError` codes `dwg` / `binary`; the UI explains
   converting (ODA File Converter, LibreDWG `dwg2dxf`). No conversion code.
-- `extractPlan(dxf, { walls, doors, windows, name })` (pure, deterministic): steps in the file's header comment.
+- `extractPlan(dxf, { walls, doors, windows, name, singleWidth? })` (pure, deterministic): steps in the file's header comment.
+  The optional 0.03–0.60 m `singleWidth` treats selected wall-layer lines as centre lines of that thickness; it is opt-in in the DXF UI and does not mix with paired-wall extraction.
   Wall layers → parallel lines 5-60 cm apart → walls (directions cluster across 0°/180°; per stretch between line ends a DP
   pairs the lines present: most pairs, fewest lines left alone (a pair ≤ 40 cm may enclose lines: insulation, glass), then
   nearest; a pair whose lines carry on from next door wins over a shorter local pairing, so a niche back, sill or glass

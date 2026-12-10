@@ -7,7 +7,7 @@ export const OUTLINE_HINT = 'Dış duvarları çiz: tıkla, tıkla… başlangı
 export const pref = { t: null }; // last thickness picked in this tab
 
 // outline = an empty plan: outer walls first (25 cm); otherwise the last pick, inner walls (10 cm) by default.
-export const newDrawing = (outline) => ({ a: null, b: null, start: null, n: 0, typed: '', outline: !!outline, t: outline ? OUTER_T : pref.t || INNER_T });
+export const newDrawing = (outline) => ({ a: null, b: null, start: null, n: 0, typed: '', angle: null, outline: !!outline, t: outline ? OUTER_T : pref.t || INNER_T });
 
 // The chain can close: at least two walls drawn and the point within reach of its start.
 export const nearStart = (d, [x, y]) => !!(d?.a && d.start && d.n >= 2 && Math.hypot(x - d.start[0], y - d.start[1]) < CLOSE_REACH);
@@ -33,13 +33,19 @@ export const typedLength = (d) => { const v = parseFloat(d.typed.replace(',', '.
 export function typedPoint(d) {
   const L = typedLength(d), { a, b } = d;
   if (!L || !a || !b) return null;
-  const dx = b[0] - a[0], dy = b[1] - a[1], n = Math.hypot(dx, dy);
+  let dx = b[0] - a[0], dy = b[1] - a[1], n = Math.hypot(dx, dy);
+  if (d.angle != null && Number.isFinite(d.angle)) { const r = d.angle * Math.PI / 180; dx = Math.cos(r); dy = Math.sin(r); n = 1; }
   if (n < 0.01) return null;
   const r = (v) => Math.round(v * 1000) / 1000;
   return [r(a[0] + dx / n * L), r(a[1] + dy / n * L)];
 }
 // Where the preview segment ends: the typed length if any, else the cursor.
-export const target = (d) => (d.typed && typedPoint(d)) || d.b;
+export function target(d) {
+  if (d.typed && typedPoint(d)) return typedPoint(d);
+  if (d.angle == null || !d.a || !d.b) return d.b;
+  const len = Math.hypot(d.b[0] - d.a[0], d.b[1] - d.a[1]), r = d.angle * Math.PI / 180;
+  return [d.a[0] + len * Math.cos(r), d.a[1] + len * Math.sin(r)];
+}
 
 export function lengthText(d) {
   const b = target(d), live = d.a && b ? Math.hypot(b[0] - d.a[0], b[1] - d.a[1]) : null;
@@ -47,5 +53,5 @@ export function lengthText(d) {
 }
 export function panelHTML(d) {
   const tb = (t, name) => `<button type="button" data-t="${t}" class="${Math.abs(d.t - t) < 1e-9 ? 'on' : ''}" aria-pressed="${Math.abs(d.t - t) < 1e-9}">${name} ${Math.round(t * 100)} cm</button>`;
-  return `<span class="draw-types" role="group" aria-label="Duvar türü">${tb(OUTER_T, 'Dış')}${tb(INNER_T, 'İç')}</span><span data-a="length" aria-label="Duvar uzunluğu">${lengthText(d)}</span><button type="button" data-a="stop">Bitir <kbd>Esc</kbd></button>`;
+  return `<span class="draw-types" role="group" aria-label="Duvar türü">${tb(OUTER_T, 'Dış')}${tb(INNER_T, 'İç')}</span><span data-a="length" aria-label="Duvar uzunluğu">${lengthText(d)}</span><label title="Açı: sağa 0°, yukarı 90°">Açı <input type="number" data-a="angle" value="${d.angle ?? ''}" placeholder="serbest" step="1">°</label><button type="button" data-a="stop">Bitir <kbd>Esc</kbd></button>`;
 }

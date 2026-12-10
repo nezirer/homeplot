@@ -14,6 +14,8 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - **Draw your own walls**: new project "Duvarları kendin çiz" opens in Yapı → Duvar çiz; outer 25 cm / inner 10 cm walls,
   close a chain by clicking its start, typed segment lengths, rooms from the closed regions ("Odaları duvarlardan oluştur"
   adds missing ones in any project).
+- **Rooms by hand**: trace and name multiple room polygons in Yapı without requiring closed walls.
+- **Plan glazing**: windows and balcony doors show as wall gaps with glazing lines when unselected.
 - **Furniture**: catalog with search and room filters, drag, resize, rotate, duplicate, lock built-ins; GLB pipeline
   (`models/`), user-added `.glb` models, model export/import.
 - **Surfaces**: per-face wall paint (plan and 3D), floor per room, CC0 photo textures.
@@ -51,8 +53,9 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - English interface (i18n), switched by Ayarlar → Arayüz dili; then README screenshots (furnished sample flat, 2x:
   plan, 3D, walk, Yapı drawing, a render, AI settings) and a short demo video.
 - GitHub Pages landing page (`docs/`) and a v0.1 release zip.
-- DXF import gaps: curved walls (arcs on the wall layer) are not paired; walls drawn as single lines or hatches only
-  are not found; no multi-storey / layout (paper space) handling; DWG only through an external converter. A line
+- DXF import gaps: curved walls (arcs on the wall layer) are not paired; hatches alone are not found; no multi-storey /
+  layout (paper space) handling; DWG only through an external converter. Single centre-line walls require the explicit
+  single-line option and one thickness for all selected wall layers; mixed single- and double-line walls are not supported together. A line
   running the whole length of a wall within 40 cm of it (shelf, slab edge on the wall layer) is read as part of a
   thicker wall (the same rule keeps insulated sandwich walls whole); a window gap whose only extra line runs past it
   along a face is joined silently (no W). Mirrored (OCS) texts preview rotated, not mirrored.
@@ -62,9 +65,6 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   `walls.js`, `items.js`, `catalog-ui.js`, `notes.js`, with `app.js` keeping only setup and wiring; parallel changes
   then stop colliding in one file. Shared state goes through a small context object, as `render.js` and `measure.js`
   already do; needs a browser pass of every mode after each step.
-- Windows in the plan view: a window or balcony door is invisible in plan mode once it is not selected (parapet and
-  lintel cover the gap seen from above), so after placing one it looks as if it was never added. Draw them like doors:
-  a gap in the wall with the usual glazing lines.
 - Yapı panel position: with the Yapı tool on, its panel (Duvar çiz, Kapı ekle, Pencere ekle, Odaları duvarlardan
   oluştur) opens off to the right of the toolbar instead of centred under it; it should line up with `#tools`.
 - Render studio as a modal: today it covers the whole screen; open it as a large centred window over the app with
@@ -98,8 +98,6 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - Sockets and switches: place electrical items on a wall face at a height (single / double / triple socket, USB,
   TV / data, light switch, two-way switch, thermostat), snapped to the wall like openings, shown in plan, 3D and the
   render, counted per room in the Liste.
-- Rooms by hand: select a room in the plan and name it, and add the next room yourself; today a room only comes from
-  closed walls (Duvar çiz / "Odaları duvarlardan oluştur"), so after one manual room there is no way to add another.
 - UI polish: dialogs instead of `prompt`/`confirm`, keyboard access to file pickers, phone layout of Liste.
 
 ## Later (v0.3+)

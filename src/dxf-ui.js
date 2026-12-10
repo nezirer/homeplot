@@ -65,7 +65,7 @@ const HTML = `
 <small id="dxfErr" class="err" role="alert"></small>
 <div class="dxfhead" id="dxfHead" hidden><span id="dxfName"></span><label>Birim <select id="dxfUnits"></select></label><small id="dxfUnitSrc"></small><span id="dxfSize"></span></div>
 <div class="dxfwrap" id="dxfWrap" hidden><canvas id="dxfCanvas" aria-label="DXF çizimi önizleme (tekerlek: yakınlaştır, sürükle: kaydır)"></canvas><div id="dxfLayers" aria-label="Katmanlar"></div></div>
-<div class="dxfbar" id="dxfBar" hidden><button type="button" class="on" id="dxfExtract">Duvarları çıkar</button><label class="chk" style="margin:0"><input type="checkbox" id="dxfShowPlan" checked disabled> Çıkarılan planı göster</label><button type="button" id="dxfFit">Sığdır</button><span id="dxfStats" role="status"></span></div>
+<div class="dxfbar" id="dxfBar" hidden><button type="button" class="on" id="dxfExtract">Duvarları çıkar</button><label class="chk" style="margin:0"><input type="checkbox" id="dxfSingle"> Duvarlar tek merkez çizgisi</label><label id="dxfWidthLabel" hidden>Kalınlık <input id="dxfWidth" type="number" min="3" max="60" step="1" value="10" style="width:52px"> cm</label><label class="chk" style="margin:0"><input type="checkbox" id="dxfShowPlan" checked disabled> Çıkarılan planı göster</label><button type="button" id="dxfFit">Sığdır</button><span id="dxfStats" role="status"></span></div>
 <div id="dxfPoor" hidden><span id="dxfPoorTxt"></span></div>
 <div id="dxfCheck" role="status" hidden></div>
 <details id="dxfAiMore" hidden><summary>Sonuç kötüyse: yapay zekâya gönder</summary><div class="dxfbar" id="dxfAiBar"><button type="button" id="dxfAI" title="Görünen katmanları görsel olarak yapay zekâya gönderir; ölçek çizimden bilinir">Yapay zekâya gönder</button><small style="color:var(--mute)">Çıkarma zayıfsa: görünen katmanlar ölçekli bir görsel olarak gider.</small></div></details>
@@ -183,7 +183,12 @@ export function initNewDxf(form, { list, put, go }) {
   // ---- extraction ----
   function extract() {
     err('');
-    res = extractPlan(dxf, { walls: pick('walls'), doors: pick('doors'), windows: pick('windows'), name: form.elements.name.value.trim() || fname });
+    const width = +$('#dxfWidth').value;
+    if ($('#dxfSingle').checked && (width < 3 || width > 60 || !Number.isFinite(width))) {
+      res = null; $('#dxfShowPlan').disabled = true; draw(); err('Duvar kalınlığı 3–60 cm olmalı.'); return;
+    }
+    res = extractPlan(dxf, { walls: pick('walls'), doors: pick('doors'), windows: pick('windows'),
+      singleWidth: $('#dxfSingle').checked ? width / 100 : null, name: form.elements.name.value.trim() || fname });
     const s = res.stats;
     $('#dxfStats').textContent = res.plan ? `${s.walls} duvar · ${s.doors} kapı · ${s.windows} pencere${s.passages ? ` · ${s.passages} geçiş` : ''} · ${s.rooms} oda` : 'Duvar bulunamadı.';
     const poor = res.plan ? poorResult(s) : (pick('walls').length ? 'Seçilen katmanlarda çift çizgili duvar yok.' : 'Önce en az bir katmanı "Duvar" yap.');
@@ -194,6 +199,8 @@ export function initNewDxf(form, { list, put, go }) {
     draw();
   }
   $('#dxfExtract').onclick = extract;
+  $('#dxfSingle').onchange = () => { $('#dxfWidthLabel').hidden = !$('#dxfSingle').checked; if (res) extract(); };
+  $('#dxfWidth').onchange = () => { if (res || $('#dxfSingle').checked) extract(); };
   $('#dxfShowPlan').onchange = draw;
   $('#dxfFit').onclick = () => { view = null; draw(); };
 
@@ -327,7 +334,7 @@ export function initNewDxf(form, { list, put, go }) {
       if (!dxf) { drop.focus(); return err('Önce bir DXF dosyası seç.'); }
       const fresh = !res;
       if (fresh) extract();
-      if (!res.plan) return err('Plan çıkarılamadı: duvar katmanlarını seç ya da yapay zekâya gönder.');
+      if (!res?.plan) return err('Plan çıkarılamadı: duvar katmanlarını ve kalınlığı kontrol et ya da yapay zekâya gönder.');
       const plan = { ...res.plan, name, notes: [`DXF'ten içe aktarıldı: ${fname} (${dxf.units.name}), ${new Date().toISOString().slice(0, 10)}`] };
       const chk = checkPlan(plan, { types: null }); // the exact plan that would be written
       showCheck(chk);

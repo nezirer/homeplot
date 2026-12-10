@@ -11,6 +11,16 @@ const close = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} ≉ $
 const run = (f, extra = {}) => { const d = fx(f); return extractPlan(d, { ...guessRoles(d), name: 'zz ' + f, ...extra }); };
 const S = (x1, y1, x2, y2, layer = 'W') => ({ x1, y1, x2, y2, layer, kind: 'line', ins: -1 });
 
+test('single centre lines become walls only with an explicit thickness', () => {
+  const dxf = { segments: [S(0, 0, 4, 0), S(4, 0, 4, 3), S(4, 3, 0, 3), S(0, 3, 0, 0)], texts: [], inserts: [] };
+  assert.equal(extractPlan(dxf, { walls: ['W'] }).plan, null);
+  const p = extractPlan(dxf, { walls: ['W'], singleWidth: 0.15 }).plan;
+  assert.equal(p.faceWalls.length, 4);
+  assert.ok(p.faceWalls.every((w) => w[4] === 0.15));
+  assert.equal(p.rooms.length, 1);
+  assert.deepEqual(checkPlan(p).errors, []);
+});
+
 test('collinear pieces merge; parallel lines pair nearest first into centre line + thickness', () => {
   const lines = mergeLines([S(0, 0, 2, 0), S(1.5, 0, 4, 0), S(4, 0, 2, 0), S(0, 0.2, 4, 0.2), S(0, 0.9, 4, 0.9)]);
   assert.equal(lines.length, 3);

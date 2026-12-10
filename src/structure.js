@@ -95,6 +95,7 @@ function showPanel() {
     panel.innerHTML = D.panelHTML(drawing);
     panel.querySelector('[data-a=stop]').onclick = stopDrawing;
     panel.querySelectorAll('[data-t]').forEach((b) => { b.onclick = () => { drawing.t = D.pref.t = +b.dataset.t; refresh(); }; });
+    panel.querySelector('[data-a=angle]').onchange = (e) => { drawing.angle = e.target.value === '' ? null : +e.target.value; draw(); };
     return;
   }
   if (placing) {
@@ -350,7 +351,8 @@ export function down(e) {
   if (drawing) {
     const pt = drawPoint(e, p);
     if (!drawing.a) { Object.assign(drawing, { a: pt, b: pt, start: pt, n: 0, typed: '' }); refresh(); return; }
-    drawTo(pt);
+    drawing.b = pt;
+    drawTo(D.nearStart(drawing, p) ? drawing.start : D.target(drawing));
     return;
   }
   sel = pick(plan(), A.WALLS, p[0], p[1]);

@@ -388,9 +388,11 @@ export function extractPlan(dxf, opts = {}) {
   const ins = dxf.inserts || [];
   const isDoor = (s) => doorSet.has(s.layer) || (s.ins >= 0 && DOOR_RE.test(ins[s.ins].name));
   const isWin = (s) => !isDoor(s) && (winSet.has(s.layer) || (s.ins >= 0 && WINDOW_RE.test(ins[s.ins].name)));
-  const wallSegs = dxf.segments.filter((s) => wallSet.has(s.layer) && !isDoor(s) && !isWin(s));
+  const singleWidth = Number(opts.singleWidth);
+  const single = Number.isFinite(singleWidth) && singleWidth >= 0.03 && singleWidth <= 0.6;
+  const wallSegs = dxf.segments.filter((s) => wallSet.has(s.layer) && !isDoor(s) && !isWin(s) && (!single || s.kind !== 'arc'));
   const lines = mergeLines(wallSegs);
-  const pieces = pairLines(lines);
+  const pieces = single ? lines.map((l) => ({ ...l, t: singleWidth })) : pairLines(lines);
   const doorSegs = dxf.segments.filter(isDoor), winSegs = dxf.segments.filter(isWin);
   const arcSegs = dxf.segments.filter((s) => s.kind === 'arc' && !wallSet.has(s.layer));
 

@@ -144,6 +144,9 @@ test('structure-draw: closing the chain, typed lengths, thickness after the outl
   for (const k of ['3', '5', '0']) assert.equal(D.typeKey(d, k), 'edit');
   assert.equal(D.typeKey(d, 'x'), null);
   assert.deepEqual(D.typedPoint(d), [3.5, 0]);
+  d.angle = 90; assert.deepEqual(D.typedPoint(d), [0, 3.5]);
+  d.typed = ''; d.b = [2, 0]; assert.ok(Math.abs(D.target(d)[1] - 2) < 1e-9);
+  d.angle = null; d.typed = '350';
   assert.deepEqual(D.target(d), [3.5, 0]);
   assert.equal(D.typeKey(d, 'Backspace'), 'edit'); assert.equal(d.typed, '35');
   assert.equal(D.typeKey(d, ','), 'edit'); assert.equal(D.typeKey(d, '5'), 'edit'); assert.equal(D.typedLength(d), 0.355);
