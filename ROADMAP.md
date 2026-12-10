@@ -14,6 +14,8 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - **Draw your own walls**: new project "Duvarları kendin çiz" opens in Yapı → Duvar çiz; outer 25 cm / inner 10 cm walls,
   close a chain by clicking its start, typed segment lengths, rooms from the closed regions ("Odaları duvarlardan oluştur"
   adds missing ones in any project).
+- **Wall drawing controls**: compact wall-type buttons, live or typed segment length and an optional numeric angle,
+  beside the editing tools on desktop and in the Yapı sheet on phones.
 - **Rooms by hand**: trace and name multiple room polygons in Yapı without requiring closed walls.
 - **Plan glazing**: windows and balcony doors show as wall gaps with glazing lines when unselected.
 - **Drawing angles**: enter a numeric angle for a wall segment and see its live length.
@@ -27,6 +29,13 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - **Measuring**: measure tool, distances to walls, door swing and passage clearance warnings.
 - **Shopping list**: link, price, brand per item; totals by room; CSV; print.
 - **Design variants**: several designs per home, side-by-side compare.
+- **View controls**: editing tools dock beside the map controls. The compact Yapı panel opens beside them on desktop
+  and as a bottom sheet on phones. The camera menu opens the Render window or downloads a PNG of the current view.
+  The Render window uses a blurred backdrop and closes with ✕, Esc or a click outside.
+- **Project and design actions**: in-app naming and confirmation dialogs, with keyboard isolation for nested prompts.
+  The start screen has a searchable catalog with thumbnails, categories and measured dimensions.
+- **Browser review**: exercised projects, the new project dialog, Plan / 3D / Gez, Yapı, catalog, Render, Ayarlar,
+  Liste and AI jobs at desktop and phone widths. Repaired camera menu keyboard isolation and panel overlap.
 - **AI with Claude Code**: `CLAUDE.md`/`AGENTS.md` rules, `glb` workflow (photos → exact-size 3D model).
 - **Platform**: macOS double-click launcher (`Homeplot.command`, finds or installs Python), local HTTP API, live reload,
   CI on macOS (Python 3.9 / 3.12) plus a Linux dev check.
@@ -67,30 +76,8 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   `walls.js`, `items.js`, `catalog-ui.js`, `notes.js`, with `app.js` keeping only setup and wiring; parallel changes
   then stop colliding in one file. Shared state goes through a small context object, as `render.js` and `measure.js`
   already do; needs a browser pass of every mode after each step.
-- Yapı panel position: with the Yapı tool on, its panel (Duvar çiz, Kapı ekle, Pencere ekle, Odaları duvarlardan
-  oluştur) opens off to the right of the toolbar instead of centred under it; it should line up with `#tools`.
-- Render studio as a modal: today it covers the whole screen; open it as a large centred window over the app with
-  the page behind blurred (backdrop blur), close on ✕ / Esc / a click outside.
-- Camera button: the bottom-right Render button becomes a camera icon that opens a small menu with two choices:
-  Render (the render studio) and Anlık görüntü (the current view as an image, today's Görüntü al in the ⋯ menu).
-- Duvar çiz panel UX: the popover under the toolbar (hint line + Dış duvar 25 cm / İç duvar 10 cm / Bitir) is weak:
-  off-centre, wide, text-heavy, and covers the top of the plan. Redesign it as a compact bar centred under `#tools`
-  (wall type as a segmented control, typed length and the live segment length visible, Bitir / Esc), hints in the
-  hint bar only.
-- Full UI/UX scan: a detailed pass over every screen and mode (start screen, new project dialog, plan / 3D / Gez,
-  Yapı, catalog, render studio, Ayarlar, Liste, AI dock; desktop and phone widths) in a real browser through real UI
-  paths, findings ranked by severity, then fixed in small PRs.
 - Anti-slop pass: remove generic, templated "AI-made" look and copy across the UI: filler text, redundant labels,
   inconsistent spacing / radii / shadows, decorative noise; one consistent visual language.
-- No browser prompt/confirm boxes: the variant menu (Yeni varyant, Yeniden adlandır, Sil) and the start screen
-  (Yeniden adlandır, Kopyala, Sil) still use the browser's own "localhost:8780 web sitesinin mesajı" boxes. Replace
-  every `prompt`/`confirm` with the app's own modal (`dialogs.js`), same look as the rest.
-- General catalog on the start screen: next to the project cards, a "Katalog" section that shows every model in the
-  catalog (built-ins, drawn GLB models, the user's own models) with its thumbnail, size and category, browsable and
-  searchable without opening a project; a request's model appears there once it is drawn.
-- Tool bar to the right: move `#tools` (Taşı, Duvar boya, Zemin, Not, Ölç, Yapı) from the top centre to the right
-  edge, as a vertical bar next to the view controls (`#mapCtl`: reset, zoom, labels); tool popovers and the Yapı
-  panel then open beside it instead of over the top of the plan.
 - Marble: ready-made marble surfaces for walls and floors (e.g. Carrara, Calacatta, Emperador, Nero Marquina,
   travertine; CC0 photo textures instead of today's sparse drawn veins) and marble details: slab / tile size, grout
   width and colour, vein direction and scale, polished vs honed finish, bookmatched slabs.
@@ -100,7 +87,7 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - Sockets and switches: place electrical items on a wall face at a height (single / double / triple socket, USB,
   TV / data, light switch, two-way switch, thermostat), snapped to the wall like openings, shown in plan, 3D and the
   render, counted per room in the Liste.
-- UI polish: dialogs instead of `prompt`/`confirm`, keyboard access to file pickers, phone layout of Liste.
+- UI polish: keyboard access to file pickers, phone layout of Liste.
 
 ## Later (v0.3+)
 

@@ -1,6 +1,7 @@
 // Render studio: full-screen overlay (gallery, camera views, light, window view); Yeni render runs the path tracer (three-gpu-pathtracer, loaded on first use) in a modal with its own renderer, saved viewpoints
 // (state.views) and daylight from the real sun position (state.site). Wired up by initRender() from app.js.
 import * as THREE from 'three';
+import { ask } from './dialogs.js';
 import { sunPosition, sunVector, ISTANBUL } from './sun.js';
 import { SKIES, PHOTO, PHOTO_KEY, skyThumb, skyOf, setSky, isEvening, isPanorama, photoLayout } from './skies.js';
 import { lampPoints } from './lamps.js';
@@ -302,7 +303,7 @@ export function initRender(ctx) {
   $('#rpViewX').onclick = closeRender;
   $('#rpAgain').onclick = () => { const c = shown?.cam; if (!c) return; closeRender(); goView(c); startPT(); };
   $('#rpDel').onclick = async () => {
-    if (!shown || !confirm('Bu render silinsin mi?')) return;
+    if (!shown || !await ask('Bu render silinsin mi?')) return;
     const ok = (await fetch(RURL + shown.file, { method: 'DELETE' }).catch(() => ({}))).ok;
     if (!ok) return flash('Silinemedi.');
     closeRender(); loadGallery();
@@ -341,10 +342,41 @@ export function initRender(ctx) {
     $('#ptBtn').classList.toggle('on', open);
     if (open) { renderViews(); syncSite(); syncPT(); loadGallery(); readPhotoInfo(); } else invalidate();
   }
-  $('#ptBtn').onclick = () => { // bottom right next to Notlar in every mode: from the plan it opens the studio in 3D, where a render can start
-    if (studio.hidden && getMode() === 1) setMode(2);
-    openStudio(studio.hidden);
+  const cameraMenu = $('#cameraMenu'), cameraButton = $('#ptBtn');
+  const items = [...cameraMenu.querySelectorAll('[role=menuitem]')];
+  function showCamera(open, focus = true) {
+    cameraMenu.hidden = !open;
+    cameraButton.setAttribute('aria-expanded', String(open));
+    if (focus) (open ? items[0] : cameraButton).focus();
+  }
+  cameraButton.onclick = () => showCamera(cameraMenu.hidden);
+  cameraButton.onkeydown = (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); e.stopPropagation(); showCamera(true); }
   };
+  $('#cameraRender').onclick = () => {
+    showCamera(false);
+    if (getMode() === 1) setMode(2);
+    openStudio(true);
+  };
+  $('#shot').addEventListener('click', () => showCamera(false));
+  document.addEventListener('pointerdown', (e) => {
+    if (!cameraMenu.hidden && !cameraMenu.contains(e.target) && !cameraButton.contains(e.target)) showCamera(false, false);
+  });
+  cameraMenu.addEventListener('keydown', (e) => {
+    const i = items.indexOf(document.activeElement);
+    const next = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: items.length - 1 }[e.key];
+    if (next != null) {
+      e.preventDefault(); e.stopPropagation();
+      items[(next + items.length) % items.length].focus();
+    } else if (e.key === 'Escape' || (e.key === 'Tab' && e.shiftKey)) {
+      e.preventDefault(); e.stopPropagation();
+      showCamera(false);
+    }
+  });
+  cameraMenu.addEventListener('focusout', (e) => {
+    if (!cameraMenu.hidden && e.relatedTarget !== cameraButton && !cameraMenu.contains(e.relatedTarget)) showCamera(false, false);
+  });
+  studio.addEventListener('click', (e) => { if (e.target === studio) openStudio(false); });
   $('#rsClose').onclick = () => openStudio(false);
   $('#rpStart').onclick = startPT;
   $('#rpStop').onclick = requestClose;
