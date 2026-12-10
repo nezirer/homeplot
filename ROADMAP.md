@@ -80,6 +80,12 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   paths, findings ranked by severity, then fixed in small PRs.
 - Anti-slop pass: remove generic, templated "AI-made" look and copy across the UI: filler text, redundant labels,
   inconsistent spacing / radii / shadows, decorative noise; one consistent visual language.
+- No browser prompt/confirm boxes: the variant menu (Yeni varyant, Yeniden adlandır, Sil) and the start screen
+  (Yeniden adlandır, Kopyala, Sil) still use the browser's own "localhost:8780 web sitesinin mesajı" boxes. Replace
+  every `prompt`/`confirm` with the app's own modal (`dialogs.js`), same look as the rest.
+- General catalog on the start screen: next to the project cards, a "Katalog" section that shows every model in the
+  catalog (built-ins, drawn GLB models, the user's own models) with its thumbnail, size and category, browsable and
+  searchable without opening a project; a request's model appears there once it is drawn.
 - Rooms by hand: select a room in the plan and name it, and add the next room yourself; today a room only comes from
   closed walls (Duvar çiz / "Odaları duvarlardan oluştur"), so after one manual room there is no way to add another.
 - UI polish: dialogs instead of `prompt`/`confirm`, keyboard access to file pickers, phone layout of Liste.
