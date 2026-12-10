@@ -21,6 +21,7 @@ import { variantStore } from './variants.js';
 import { initVariants } from './variants-ui.js';
 import * as measure from './measure.js';
 import * as structure from './structure.js';
+import { initStructTab } from './struct-tab.js';
 import { footprint, labelPoint, freeSpot, passageZones } from './measure-geo.js';
 import { initRender } from './render.js';
 import { initAI, reqButton } from './ai-ui.js';
@@ -1271,6 +1272,7 @@ function buildUI() {
   });
   $('#catSearch').oninput = renderCatalog;
   renderCatalog();
+  initStructTab({ $, structure, mode: () => mode, flash });
   view.addEventListener('dragover', onDragOver);
   view.addEventListener('drop', onDrop);
   view.addEventListener('dragleave', (e) => { if (!view.contains(e.relatedTarget)) dropGhost(); });

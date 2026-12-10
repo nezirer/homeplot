@@ -4,7 +4,7 @@
 // Geometry is pure and tested: structure-geo.js. Undo is its own stack of plan snapshots (Cmd+Z / Geri al while the tool is on).
 import * as THREE from 'three';
 import { shiftDefaults, moveWall, setThickness, moveOpening, pick, frame, clone, hostWall, itemsOnWall, deleteWall, addWall, snapToWall,
-  moveWalls, collinearChain, splitRooms, roomAt, addOpening, setOpening } from './structure-geo.js';
+  moveWalls, collinearChain, splitRooms, roomAt, addOpening, setOpening, wallUnder } from './structure-geo.js';
 import { pendingKey, planHash, readPending, resolvePending, cleanName } from './projects.js';
 import { roomsAfterDraw, addMissingRooms } from './rooms-geo.js';
 import * as D from './structure-draw.js';
@@ -16,7 +16,7 @@ const SEL = mat('#2d7ff9', 0.55), HOV = mat('#ffb020', 0.45), CHAIN = mat('#2d7f
 const KIND = { D: 'Kapı', W: 'Pencere', G: 'Balkon kapısı', E: 'Giriş kapısı', P: 'Geçit' };
 let sel = null, hov = null, drag = null, saveTimer = null;
 let drawing = null; // Duvar çiz: structure-draw.js newDrawing() = { a, b, start, n, t, typed, outline }
-let placing = null; // Kapı / Pencere ekle: { kind, at: { o, wall } preview under the cursor or null }
+let placing = null; // Kapı / Pencere ekle: { kind, dims, at: { o, wall } preview under the cursor or null }
 const undoS = [], redoS = []; // entries { p: plan JSON, items: [[uid, dx, dz]] moved along with that edit }
 export const canUndo = () => undoS.length > 0, canRedo = () => redoS.length > 0;
 
@@ -93,7 +93,7 @@ function showPanel() {
   panel.insertAdjacentHTML('beforeend', '<span class="br"></span>');
   panel.querySelector('[data-a=draw]').onclick = () => { sel = hov = null; drawing = D.newDrawing(A.PLAN.faceWalls.length === 0); refresh(); };
   panel.querySelector('[data-a=rooms]').onclick = roomsFromWallsCmd;
-  for (const k of ['D', 'W']) panel.querySelector(`[data-a=add${k}]`).onclick = () => { sel = hov = null; placing = { kind: k, at: null }; refresh(); };
+  for (const k of ['D', 'W']) panel.querySelector(`[data-a=add${k}]`).onclick = () => { sel = hov = null; place(k); };
   if (sel?.wall != null) {
     const w = A.PLAN.faceWalls[sel.wall], f = frame(w);
     const n = chainOf(sel).length;
@@ -163,6 +163,17 @@ function drawTo(pt) {
   else if (msg.length) A.flash(saveNote = 'Oda bölündü: ' + msg.join(', ') + ' · adı için Yapı’da odaya tıkla');
   return true;
 }
+// Entry points of the sidebar's Yapı elemanları tab (struct-tab.js); the tool is already on.
+export function place(kind, dims) { if (!A.active()) return; sel = hov = drawing = null; placing = { kind, dims, at: null }; refresh(); }
+export function drawWalls(t) { if (!A.active()) return; sel = hov = placing = null; drawing = D.newDrawing(false); drawing.t = D.pref.t = t; refresh(); }
+export function dropAt(kind, dims, e) {
+  if (!A.active()) return;
+  const p = at(e); sel = hov = drawing = placing = null;
+  if (!p || wallUnder(plan(), p[0], p[1]) < 0) { A.flash('Bir duvarın üstüne bırak'); refresh(); return; }
+  const r = addOpening(plan(), kind, p[0], p[1], dims);
+  if (!r) { A.flash(`${KIND[kind]} buraya sığmıyor: duvarda boş bir yere bırak`); refresh(); return; }
+  sel = { opening: r.index }; commit(r.plan);
+}
 function stopPlacing() { placing = null; refresh(); }
 
 // Selected door/window: kind, width, height, sill (cm). A wider opening shifts along its wall to fit, else is refused.
@@ -181,7 +192,7 @@ function openingPanel(o) {
     if (next) commit(next); else { A.flash(f === 'w' && ok ? 'Bu genişlik duvara sığmıyor' : 'Geçersiz ölçü (parapet + yükseklik ≤ duvar yüksekliği)'); showPanel(); }
   }; });
 }
-function placeAt(p) { const r = addOpening(plan(), placing.kind, p[0], p[1]); return r && { o: r.plan.openings[r.index], wall: r.wall, r }; }
+function placeAt(p) { const r = addOpening(plan(), placing.kind, p[0], p[1], placing.dims); return r && { o: r.plan.openings[r.index], wall: r.wall, r }; }
 const refresh = () => { draw(); showPanel(); };
 
 // A drag step changes the data at once but redraws the scene at most once per frame (rebuild = all walls and rooms).

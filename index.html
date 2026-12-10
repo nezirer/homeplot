@@ -64,6 +64,11 @@
   #floorOpts button::before { content: ""; flex: none; width: 14px; height: 14px; border-radius: 4px; background: var(--sw); border: 1px solid rgba(0,0,0,.15); }
   #floorOpts button.on { background: var(--soft); color: var(--ink); border-color: var(--ink); }
   .chk { display: flex; gap: 6px; align-items: center; margin-top: 10px; color: var(--mute); }
+  /* side tabs */
+  #sideTabs { display: flex; gap: 4px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
+  #sideTabs button { flex: 1; border: 0; border-bottom: 2px solid transparent; border-radius: 6px 6px 0 0; padding: 6px 4px; background: none; }
+  #sideTabs button[aria-selected=true] { border-bottom-color: var(--ink); font-weight: 600; }
+  #structCards .card svg { width: 100%; aspect-ratio: 3 / 2; border-radius: 6px; background: var(--soft); margin-bottom: 3px; color: var(--ink); }
   /* catalog */
   #catSearch { width: 100%; font: inherit; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
   #catChips { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; }
@@ -523,6 +528,15 @@
 </div>
 <main>
   <aside id="side">
+    <div id="sideTabs" role="tablist" aria-label="Sol panel">
+      <button role="tab" id="tabBtnCat" data-tab="cat" aria-controls="tabCat" aria-selected="true">Katalog</button>
+      <button role="tab" id="tabBtnStruct" data-tab="struct" aria-controls="tabStruct" aria-selected="false" tabindex="-1">Yapı elemanları</button>
+    </div>
+    <div id="tabStruct" role="tabpanel" aria-labelledby="tabBtnStruct" hidden>
+      <h2>Yapı elemanları <small>tıkla ya da duvara sürükle</small></h2>
+      <div id="structCards" class="cat-grid"></div>
+    </div>
+    <div id="tabCat" role="tabpanel" aria-labelledby="tabBtnCat">
     <section>
       <h2>Katalog istekleri <small id="reqCount"></small></h2>
       <div id="reqList"></div>
@@ -556,6 +570,7 @@
           </div></div></div>
       </details>
     </section>
+    </div>
   </aside>
   <div id="view">
     <button id="sideToggle" class="ib" title="Katalog panelini aç/kapa (Katalog istekleri + Katalog)" aria-expanded="true" aria-controls="side"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11V8a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v3M3 13a2 2 0 0 1 4 0v2h10v-2a2 2 0 0 1 4 0v5H3zM6 18v2M18 18v2"/></svg><span class="lbl">Katalog</span></button>
