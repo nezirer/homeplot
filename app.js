@@ -672,6 +672,7 @@ function dropItemObj(uid) {
   const o = itemObjs.get(uid);
   if (!o) return;
   o.removeFromParent(); itemObjs.delete(uid);
+  o.traverse((x) => x.element?.remove()); // CSS2D labels (lock pin): three only fires 'removed' on the group, not on its children
   if (o.userData.ownGeo) o.traverse((x) => x.geometry?.dispose());
 }
 function buildItem(it) {
