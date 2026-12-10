@@ -1256,9 +1256,17 @@ function buildUI() {
   });
   $('#lowWalls').onchange = (e) => { try { localStorage.setItem('ev-lowwalls', e.target.checked ? '1' : '0'); } catch {} $('#lowBtn').setAttribute('aria-pressed', String(e.target.checked)); applyWallHeight(); };
   $('#lowBtn').onclick = toggleLow;
-  const setSide = (hide) => { document.body.classList.toggle('noside', hide); $('#sideToggle').setAttribute('aria-expanded', String(!hide)); resize(); try { localStorage.setItem('ev-noside', hide ? '1' : ''); } catch {} };
-  $('#sideToggle').onclick = () => setSide(!document.body.classList.contains('noside'));
-  try { if (localStorage.getItem('ev-noside')) setSide(true); } catch {}
+  // left edge tabs: Katalog and Yapı each open their own panel in the sidebar slot; the open one's tab closes it
+  let sidePanel = 'cat';
+  const EDGE = { cat: '#sideToggle', struct: '#structToggle' };
+  const setSide = (hide, panel = sidePanel) => {
+    sidePanel = panel; $('#tabCat').hidden = panel !== 'cat'; $('#tabStruct').hidden = panel !== 'struct';
+    document.body.classList.toggle('noside', hide);
+    for (const [k, b] of Object.entries(EDGE)) $(b).setAttribute('aria-expanded', String(!hide && k === panel));
+    resize(); try { localStorage.setItem('ev-noside', hide ? '1' : ''); localStorage.setItem('ev-sidetab', panel); } catch {}
+  };
+  for (const [k, b] of Object.entries(EDGE)) $(b).onclick = () => setSide(!document.body.classList.contains('noside') && sidePanel === k, k);
+  try { setSide(!!localStorage.getItem('ev-noside'), localStorage.getItem('ev-sidetab') === 'struct' ? 'struct' : 'cat'); } catch { setSide(false, 'cat'); }
   const setFov = (f) => { walkCam.fov = +f; walkCam.updateProjectionMatrix(); $('#fov').value = f; $('#fovVal').textContent = f; try { localStorage.setItem('ev-fov', f); } catch {} };
   $('#fov').oninput = (e) => setFov(e.target.value);
   setFov((() => { try { return localStorage.getItem('ev-fov'); } catch { return null; } })() || walkCam.fov);
