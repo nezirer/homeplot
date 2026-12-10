@@ -327,6 +327,7 @@ export function initNewDxf(form, { list, put, go }) {
 
   return {
     reset() { bytes = dxf = res = null; fname = ''; roles = new Map(); hidden = new Set(); err(''); drop.classList.remove('bad'); setPoor(''); setStep(1); $('#dxfStats').textContent = ''; showCheck(null);
+      $('#dxfSingle').checked = false; $('#dxfWidth').value = '10'; $('#dxfWidthLabel').hidden = true;
       ['#dxfHead', '#dxfWrap', '#dxfBar', '#dxfAiMore', '#dxfSteps'].forEach((s) => { $(s).hidden = true; }); sync(); },
     // Oluştur: writes the extracted plan as a new project and opens it. Errors stay in the dialog.
     async submit(name) {

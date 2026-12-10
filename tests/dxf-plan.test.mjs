@@ -12,7 +12,8 @@ const run = (f, extra = {}) => { const d = fx(f); return extractPlan(d, { ...gue
 const S = (x1, y1, x2, y2, layer = 'W') => ({ x1, y1, x2, y2, layer, kind: 'line', ins: -1 });
 
 test('single centre lines become walls only with an explicit thickness', () => {
-  const dxf = { segments: [S(0, 0, 4, 0), S(4, 0, 4, 3), S(4, 3, 0, 3), S(0, 3, 0, 0)], texts: [], inserts: [] };
+  const dxf = { segments: [S(0, 0, 4, 0), S(4, 0, 4, 3), S(4, 3, 0, 3), S(0, 3, 0, 0),
+    { ...S(1, 1, 1.3, 1.2), kind: 'circle' }], texts: [], inserts: [] };
   assert.equal(extractPlan(dxf, { walls: ['W'] }).plan, null);
   const p = extractPlan(dxf, { walls: ['W'], singleWidth: 0.15 }).plan;
   assert.equal(p.faceWalls.length, 4);
