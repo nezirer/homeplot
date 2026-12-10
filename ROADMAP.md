@@ -71,6 +71,10 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   the page behind blurred (backdrop blur), close on ✕ / Esc / a click outside.
 - Camera button: the bottom-right Render button becomes a camera icon that opens a small menu with two choices:
   Render (the render studio) and Anlık görüntü (the current view as an image, today's Görüntü al in the ⋯ menu).
+- Duvar çiz panel UX: the popover under the toolbar (hint line + Dış duvar 25 cm / İç duvar 10 cm / Bitir) is weak:
+  off-centre, wide, text-heavy, and covers the top of the plan. Redesign it as a compact bar centred under `#tools`
+  (wall type as a segmented control, typed length and the live segment length visible, Bitir / Esc), hints in the
+  hint bar only.
 - Rooms by hand: select a room in the plan and name it, and add the next room yourself; today a room only comes from
   closed walls (Duvar çiz / "Odaları duvarlardan oluştur"), so after one manual room there is no way to add another.
 - UI polish: dialogs instead of `prompt`/`confirm`, keyboard access to file pickers, phone layout of Liste.
