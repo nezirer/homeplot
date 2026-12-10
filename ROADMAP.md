@@ -75,6 +75,11 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   off-centre, wide, text-heavy, and covers the top of the plan. Redesign it as a compact bar centred under `#tools`
   (wall type as a segmented control, typed length and the live segment length visible, Bitir / Esc), hints in the
   hint bar only.
+- Full UI/UX scan: a detailed pass over every screen and mode (start screen, new project dialog, plan / 3D / Gez,
+  Yapı, catalog, render studio, Ayarlar, Liste, AI dock; desktop and phone widths) in a real browser through real UI
+  paths, findings ranked by severity, then fixed in small PRs.
+- Anti-slop pass: remove generic, templated "AI-made" look and copy across the UI: filler text, redundant labels,
+  inconsistent spacing / radii / shadows, decorative noise; one consistent visual language.
 - Rooms by hand: select a room in the plan and name it, and add the next room yourself; today a room only comes from
   closed walls (Duvar çiz / "Odaları duvarlardan oluştur"), so after one manual room there is no way to add another.
 - UI polish: dialogs instead of `prompt`/`confirm`, keyboard access to file pickers, phone layout of Liste.
