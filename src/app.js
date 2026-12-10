@@ -254,7 +254,8 @@ function stoneTexture(spec) {
   const grout = Math.max(0, Math.min(0.03, Number(spec.grout) || 0));
   const vein = Math.max(0.25, Math.min(4, Number(spec.scale) || 1));
   const canvas = document.createElement('canvas'); canvas.width = 1024; canvas.height = 512;
-  const ctx = canvas.getContext('2d'), texture = new THREE.CanvasTexture(canvas);
+  const ctx = canvas.getContext('2d'); ctx.fillStyle = entry.c; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace; texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
   texture.repeat.set(1 / (width * 2), 1 / height); texture.center.set(0.5, 0.5);
   texture.anisotropy = MAX_ANISO;
@@ -492,6 +493,10 @@ function addDoorLeaf(w, t, c, f) {
   if (style.door === 'sliding' || style.door === 'barn') {
     const leaf = boxAlongWall(w, T, c.s + f, c.e - f, 0, H, doorMat);
     wallGroup.add(leaf); colliders.push(rectOf(leaf));
+    for (const side of [-1, 1]) {
+      const h = boxAlongWall(w, 0.02, c.e - f - 0.15, c.e - f - 0.05, Math.min(1, H * 0.5), Math.min(1, H * 0.5) + 0.025, handleMat);
+      offsetNormal(h, w, side * (T / 2 + 0.015)); wallGroup.add(h);
+    }
     if (style.door === 'barn') wallGroup.add(boxAlongWall(w, 0.05, c.s, c.e, H + 0.04, H + 0.09, handleMat));
     return;
   }
@@ -1484,6 +1489,7 @@ function buildUI() {
     const old = selected[k];
     selected[k] = mm(Math.max(k === 'y' ? 0 : 1, Math.min(max, v)) / 100);
     if (CATALOG[selected.type]?.electrical && !wallSnap(selected)) { if (old == null) delete selected[k]; else selected[k] = old; flash('Bu yükseklikte uygun duvar yok'); }
+    e.target.value = Math.round(props(selected)[k] * 100);
     refreshSelected(); save();
   };
   $('#sel-color').oninput = (e) => { if (selected) { selected.color = e.target.value; refreshSelected(); } };
