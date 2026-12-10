@@ -348,7 +348,8 @@ function buildWalls() {
       if (c.kind === 'W' || c.kind === 'G') {
         // Draw the glazing above all 3D geometry so it remains legible in the overhead view.
         for (const offset of [-0.025, 0.025]) {
-          const line = boxAlongWall(w, 0.012, c.s, c.e, WALL_H + 0.03, WALL_H + 0.04, FRAME_MAT);
+          const top = Math.max(WALL_H, wallH);
+          const line = boxAlongWall(w, 0.012, c.s, c.e, top + 0.03, top + 0.04, FRAME_MAT);
           line.position.x -= uy * offset; line.position.z -= ux * offset;
           line.userData.plan = 'only'; line.visible = mode === 1; wallGroup.add(line);
         }

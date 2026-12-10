@@ -1,7 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { roomsFromWalls, addMissingRooms, roomsAfterDraw, signedArea, coverage, centreOf } from '../src/rooms-geo.js';
+import { roomsFromWalls, addMissingRooms, addManualRoom, roomsAfterDraw, signedArea, coverage, centreOf } from '../src/rooms-geo.js';
+
+test('manual rooms can be added repeatedly and reject invalid outlines', () => {
+  const plan = { rooms: [], faceWalls: [], openings: [], defaultItems: [] };
+  const first = addManualRoom(plan, [[0, 0], [3, 0], [3, 3], [0, 3]]);
+  const second = addManualRoom(first, [[3, 0], [6, 0], [6, 3], [3, 3]]);
+  assert.deepEqual(second.rooms.map((r) => r[0]), ['Oda', 'Oda 2']);
+  assert.equal(plan.rooms.length, 0);
+  assert.equal(addManualRoom(plan, [[0, 0], [2, 2], [0, 2], [2, 0]]), null);
+  assert.equal(addManualRoom(plan, [[0, 0], [1, 0], [2, 0]]), null);
+  assert.equal(addManualRoom(plan, [[0, 0], [2, 0], [2, 0], [0, 2]]), null);
+});
 import { addWall } from '../src/structure-geo.js';
 import { buildWalls } from '../src/plan.js';
 import { checkPlan } from '../tools/check-plan.mjs';

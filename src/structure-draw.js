@@ -41,9 +41,11 @@ export function typedPoint(d) {
 // Where the preview segment ends: the typed length if any, else the cursor.
 export const target = (d) => (d.typed && typedPoint(d)) || d.b;
 
-export function panelHTML(d) {
+export function lengthText(d) {
   const b = target(d), live = d.a && b ? Math.hypot(b[0] - d.a[0], b[1] - d.a[1]) : null;
-  const len = d.typed ? `${d.typed} cm · Enter` : live == null ? '— cm' : `${(live * 100).toFixed(0)} cm`;
+  return d.typed ? `${d.typed} cm · Enter` : live == null ? '— cm' : `${(live * 100).toFixed(0)} cm`;
+}
+export function panelHTML(d) {
   const tb = (t, name) => `<button type="button" data-t="${t}" class="${Math.abs(d.t - t) < 1e-9 ? 'on' : ''}" aria-pressed="${Math.abs(d.t - t) < 1e-9}">${name} ${Math.round(t * 100)} cm</button>`;
-  return `<span class="draw-types" role="group" aria-label="Duvar türü">${tb(OUTER_T, 'Dış')}${tb(INNER_T, 'İç')}</span><span data-a="length" aria-label="Duvar uzunluğu">${len}</span><button type="button" data-a="stop">Bitir <kbd>Esc</kbd></button>`;
+  return `<span class="draw-types" role="group" aria-label="Duvar türü">${tb(OUTER_T, 'Dış')}${tb(INNER_T, 'İç')}</span><span data-a="length" aria-label="Duvar uzunluğu">${lengthText(d)}</span><button type="button" data-a="stop">Bitir <kbd>Esc</kbd></button>`;
 }

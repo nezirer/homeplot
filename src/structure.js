@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { shiftDefaults, moveWall, setThickness, moveOpening, pick, frame, clone, hostWall, itemsOnWall, deleteWall, addWall, snapToWall,
   moveWalls, collinearChain, splitRooms, roomAt, addOpening, setOpening, wallUnder } from './structure-geo.js';
 import { pendingKey, planHash, readPending, resolvePending, cleanName } from './projects.js';
-import { roomsAfterDraw, addMissingRooms } from './rooms-geo.js';
+import { roomsAfterDraw, addMissingRooms, addManualRoom } from './rooms-geo.js';
 import * as D from './structure-draw.js';
 
 let A; // deps from app.js
@@ -17,6 +17,7 @@ const KIND = { D: 'Kapı', W: 'Pencere', G: 'Balkon kapısı', E: 'Giriş kapıs
 let sel = null, hov = null, drag = null, saveTimer = null;
 let drawing = null; // Duvar çiz: structure-draw.js newDrawing() = { a, b, start, n, t, typed, outline }
 let placing = null; // Kapı / Pencere ekle: { kind, dims, at: { o, wall } preview under the cursor or null }
+let roomDraw = null; // manually traced room: { points, cursor }
 const undoS = [], redoS = []; // entries { p: plan JSON, items: [[uid, dx, dz]] moved along with that edit }
 export const canUndo = () => undoS.length > 0, canRedo = () => redoS.length > 0;
 
@@ -43,6 +44,15 @@ function markOpening(group, o, wi, m) { const f = frame(A.PLAN.faceWalls[wi]); b
 function draw() {
   G.traverse((o) => o.geometry?.dispose()); G.clear();
   if (!A.active()) return;
+  if (roomDraw) {
+    const pts = roomDraw.points, all = roomDraw.cursor ? [...pts, roomDraw.cursor] : pts;
+    for (let i = 1; i < all.length; i++) {
+      const [x, y] = all[i - 1], [x2, y2] = all[i], L = Math.hypot(x2 - x, y2 - y);
+      if (L > 0.01) box(G, (x + x2) / 2, (y + y2) / 2, L, 0.06, Math.atan2(y2 - y, x2 - x), SEL);
+    }
+    if (pts.length) box(G, pts[0][0], pts[0][1], 0.2, 0.2, Math.PI / 4, CHAIN);
+    return;
+  }
   if (placing) { if (placing.at) markOpening(G, placing.at.o, placing.at.wall, SEL); return; }
   if (drawing) {
     const { a } = drawing, b = D.target(drawing);
@@ -76,6 +86,11 @@ function roomPanel() { // selected room: rename it
 function showPanel() {
   panel.hidden = !A.active();
   if (panel.hidden) return;
+  if (roomDraw) {
+    panel.innerHTML = '<span>Oda köşelerine tıkla · ilk köşeye tıklayarak kapat</span><button type="button" data-a="stop">Vazgeç</button>';
+    panel.querySelector('[data-a=stop]').onclick = () => { roomDraw = null; refresh(); };
+    return;
+  }
   if (drawing) {
     panel.innerHTML = D.panelHTML(drawing);
     panel.querySelector('[data-a=stop]').onclick = stopDrawing;
@@ -88,11 +103,12 @@ function showPanel() {
     return;
   }
   // row 1: actions; .br breaks the line so the selection's fields form row 2 (hidden when nothing is selected)
-  panel.innerHTML = '<button type="button" data-a="draw">Duvar çiz</button><button type="button" data-a="addD">Kapı ekle</button><button type="button" data-a="addW">Pencere ekle</button><button type="button" data-a="rooms" title="Duvarların kapattığı, odası olmayan alanlara oda ekler (var olan odalara dokunmaz)">Odaları duvarlardan oluştur</button>';
+  panel.innerHTML = '<button type="button" data-a="draw">Duvar çiz</button><button type="button" data-a="addD">Kapı ekle</button><button type="button" data-a="addW">Pencere ekle</button><button type="button" data-a="manual">Oda çiz</button><button type="button" data-a="rooms" title="Duvarların kapattığı, odası olmayan alanlara oda ekler (var olan odalara dokunmaz)">Odaları duvarlardan oluştur</button>';
   rejectedPanel();
   panel.insertAdjacentHTML('beforeend', '<span class="br"></span>');
   panel.querySelector('[data-a=draw]').onclick = () => { sel = hov = null; drawing = D.newDrawing(A.PLAN.faceWalls.length === 0); refresh(); };
   panel.querySelector('[data-a=rooms]').onclick = roomsFromWallsCmd;
+  panel.querySelector('[data-a=manual]').onclick = () => { sel = hov = null; roomDraw = { points: [], cursor: null }; refresh(); };
   for (const k of ['D', 'W']) panel.querySelector(`[data-a=add${k}]`).onclick = () => { sel = hov = null; place(k); };
   if (sel?.wall != null) {
     const w = A.PLAN.faceWalls[sel.wall], f = frame(w);
@@ -164,11 +180,11 @@ function drawTo(pt) {
   return true;
 }
 // Entry points of the sidebar's Yapı elemanları tab (struct-tab.js); the tool is already on.
-export function place(kind, dims) { if (!A.active()) return; sel = hov = drawing = null; placing = { kind, dims, at: null }; refresh(); }
-export function drawWalls(t) { if (!A.active()) return; sel = hov = placing = null; drawing = D.newDrawing(false); drawing.t = D.pref.t = t; refresh(); }
+export function place(kind, dims) { if (!A.active()) return; sel = hov = drawing = roomDraw = null; placing = { kind, dims, at: null }; refresh(); }
+export function drawWalls(t) { if (!A.active()) return; sel = hov = placing = roomDraw = null; drawing = D.newDrawing(false); drawing.t = D.pref.t = t; refresh(); }
 export function dropAt(kind, dims, e) {
   if (!A.active()) return;
-  const p = at(e); sel = hov = drawing = placing = null;
+  const p = at(e); sel = hov = drawing = placing = roomDraw = null;
   if (!p || wallUnder(plan(), p[0], p[1]) < 0) { A.flash('Bir duvarın üstüne bırak'); refresh(); return; }
   const r = addOpening(plan(), kind, p[0], p[1], dims);
   if (!r) { A.flash(`${KIND[kind]} buraya sığmıyor: duvarda boş bir yere bırak`); refresh(); return; }
@@ -316,6 +332,16 @@ function drawPoint(e, p) {
 export function down(e) {
   flushRebuild();
   const p = at(e); if (!p) return;
+  if (roomDraw) {
+    const q = (v) => e.altKey ? v : Math.round(v / A.step()) * A.step();
+    const pt = p.map(q), pts = roomDraw.points;
+    if (pts.length >= 3 && Math.hypot(p[0] - pts[0][0], p[1] - pts[0][1]) < 0.3) {
+      const next = addManualRoom(clone(plan()), pts);
+      if (!next) { A.flash('Oda çizgileri kesişmemeli ve en az 0,1 m² alan kaplamalı'); return; }
+      roomDraw = null; sel = { room: next.rooms.length - 1 }; commit(next); A.flash('Oda eklendi · adını panelden değiştirebilirsin');
+    } else { pts.push(pt); roomDraw.cursor = pt; draw(); }
+    return;
+  }
   if (placing) {
     const pl = placeAt(p);
     if (!pl) { A.flash(`${KIND[placing.kind]} buraya sığmıyor: duvarda boş bir yere tıkla`); return; }
@@ -339,7 +365,13 @@ export function down(e) {
 function move(e) {
   if (!A.active()) return;
   const p = at(e); if (!p) return;
-  if (drawing) { drawing.b = drawPoint(e, p); draw(); const length = panel.querySelector('[data-a=length]'); if (length) { const b = D.target(drawing), a = drawing.a; if (!drawing.typed) length.textContent = a && b ? `${(Math.hypot(b[0] - a[0], b[1] - a[1]) * 100).toFixed(0)} cm` : '— cm'; } return; }
+  if (roomDraw) { const q = (v) => e.altKey ? v : Math.round(v / A.step()) * A.step(); roomDraw.cursor = p.map(q); draw(); return; }
+  if (drawing) {
+    drawing.b = drawPoint(e, p); draw();
+    const length = panel.querySelector('[data-a=length]');
+    if (length) length.textContent = D.lengthText(drawing);
+    return;
+  }
   if (placing) { placing.at = placeAt(p); draw(); return; }
   if (!drag) { const h = pick(plan(), A.WALLS, p[0], p[1]); if (JSON.stringify(h) !== JSON.stringify(hov)) { hov = h; draw(); } return; }
   const { base, p0 } = drag, q = (v) => (e.altKey ? v : Math.round(v / A.step()) * A.step());
@@ -401,8 +433,8 @@ export function init(deps) {
     if (!A.active() || e.target.matches('input, select, textarea')) return;
     if (e.code === 'Backspace') e.preventDefault(); // not a delete key here: one slip took a wall away (Delete or Sil do)
     if (e.code === 'Delete') { e.preventDefault(); delSel(); }
-    if (e.code === 'Escape') { flushRebuild(); if (drawing) stopDrawing(); else if (placing) stopPlacing(); else { sel = null; refresh(); } }
+    if (e.code === 'Escape') { flushRebuild(); if (roomDraw) { roomDraw = null; refresh(); } else if (drawing) stopDrawing(); else if (placing) stopPlacing(); else { sel = null; refresh(); } }
   });
 }
 // the tool was switched on or off (or the mode changed)
-export function sync() { flushRebuild(); if (!A.active()) { sel = hov = drag = drawing = placing = null; } refresh(); }
+export function sync() { flushRebuild(); if (!A.active()) { sel = hov = drag = drawing = placing = roomDraw = null; } refresh(); }
