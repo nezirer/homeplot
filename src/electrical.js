@@ -16,9 +16,45 @@ export function snapElectrical(plan, item, width, depth, bottom = 0, height = 0)
   return best && bottom + height <= best.wallHeight + 1e-9 ? best : null;
 }
 
+// Choose one actual host by matching the fitting's facing normal as well as proximity.
+export function hostedElectrical(plan, wi, polys) {
+  return polys.filter((item) => {
+    let best = null;
+    for (let i = 0; i < plan.faceWalls.length; i++) {
+      const f = frame(plan.faceWalls[i]);
+      if (!itemsOnWall(plan, i, [item]).length) continue;
+      const r = (item.rot || 0) * Math.PI / 180, fx = Math.sin(r), fy = -Math.cos(r);
+      const off = item.poly.reduce((sum, [x, y]) => sum + local(f, x, y).off, 0) / item.poly.length;
+      const side = off > f.t / 2 ? 1 : -1;
+      if ((fx * f.nx + fy * f.ny) * side < 0.95) continue;
+      const gap = Math.abs(off - (side > 0 ? f.t : 0));
+      if (!best || gap < best.gap) best = { i, gap };
+    }
+    return best?.i === wi;
+  }).map(({ uid }) => uid);
+}
+
 // Only the far face moves when thickness changes; return reversible three-coordinate deltas.
 export function electricalThicknessMoves(plan, wi, polys, thickness) {
-  const f = frame(plan.faceWalls[wi]), ids = new Set(itemsOnWall(plan, wi, polys)), dt = thickness - f.t;
+  const f = frame(plan.faceWalls[wi]), ids = new Set(hostedElectrical(plan, wi, polys)), dt = thickness - f.t;
   return polys.filter(({ uid, poly }) => ids.has(uid) && poly.reduce((sum, p) => sum + local(f, p[0], p[1]).off, 0) / poly.length > f.t / 2)
     .map(({ uid }) => [uid, f.nx * dt, -f.ny * dt]);
+}
+
+// For thickness-only edits the near face does not move. Other wall edits affect both faces.
+export function affectedElectrical(plan, wi, polys, nextWall) {
+  const wall = plan.faceWalls[wi];
+  if (nextWall && wall.slice(0, 4).every((v, i) => v === nextWall[i]) && wall[4] !== nextWall[4])
+    return electricalThicknessMoves(plan, wi, polys, nextWall[4]).map(([uid]) => uid);
+  return hostedElectrical(plan, wi, polys);
+}
+// Refuse reused ids and leave fittings that have been moved since the original edit untouched.
+export function eligibleElectrical(meta, moves, items, sign) {
+  const byId = new Map(items.map((item) => [item.uid, item])), out = new Set();
+  for (const [uid, dx, dz] of moves) {
+    const old = meta.find((v) => v.uid === uid); if (!old) continue;
+    const item = byId.get(uid), x = old.x + (sign < 0 ? dx : 0), z = old.z + (sign < 0 ? dz : 0);
+    if (item?.type === old.type && Math.abs(item.x - x) < 0.002 && Math.abs(item.z - z) < 0.002) out.add(uid);
+  }
+  return out;
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { snapElectrical, electricalThicknessMoves } from '../src/electrical.js';
+import { snapElectrical, electricalThicknessMoves, affectedElectrical, eligibleElectrical, hostedElectrical } from '../src/electrical.js';
 import { listRows } from '../src/shoplist.js';
 
 const plan = { faceWalls: [[0, 0, 4, 0, 0.2]], openings: [['D', 2, 0.1, 0, 0.9, 2, 0]] };
@@ -24,11 +24,34 @@ test('fittings are counted by type and room in the shopping list', () => {
 
 test('thickness moves only fittings on the far face, and the delta can be reversed', () => {
   const polys = [
-    { uid: 1, poly: [[0.96, -0.02], [1.04, -0.02], [1.04, -0.005], [0.96, -0.005]] },
-    { uid: 2, poly: [[0.96, 0.205], [1.04, 0.205], [1.04, 0.22], [0.96, 0.22]] },
+    { uid: 1, rot: 0, poly: [[0.96, -0.02], [1.04, -0.02], [1.04, -0.005], [0.96, -0.005]] },
+    { uid: 2, rot: 180, poly: [[0.96, 0.205], [1.04, 0.205], [1.04, 0.22], [0.96, 0.22]] },
   ];
   const moves = electricalThicknessMoves(plan, 0, polys, 0.3);
   assert.equal(moves.length, 1); assert.equal(moves[0][0], 2);
   assert.ok(Math.abs(moves[0][1]) < 1e-9); assert.ok(Math.abs(moves[0][2] + 0.1) < 1e-9);
   assert.ok(Math.abs(-moves[0][2] - 0.1) < 1e-9);
+});
+
+test('thickness guard ignores near-face fittings and checks far-face fittings on undo and redo', () => {
+  const polys = [
+    { uid: 1, rot: 0, poly: [[0.96, -0.02], [1.04, -0.02], [1.04, -0.005], [0.96, -0.005]] },
+    { uid: 2, rot: 180, poly: [[0.96, 0.205], [1.04, 0.205], [1.04, 0.22], [0.96, 0.22]] },
+  ];
+  assert.deepEqual(affectedElectrical(plan, 0, polys, [0, 0, 4, 0, 0.3]), [2]);
+  const newPlan = { ...plan, faceWalls: [[0, 0, 4, 0, 0.3]] };
+  const moved = [polys[0], { ...polys[1], poly: polys[1].poly.map(([x, y]) => [x, y + 0.1]) }];
+  assert.deepEqual(affectedElectrical(newPlan, 0, moved, plan.faceWalls[0]), [2]);
+});
+test('carry rejects reused types and moved fittings', () => {
+  const meta = [{ uid: 2, type: 'socket1', x: 1, z: -0.215 }], moves = [[2, 0, -0.1]];
+  assert.ok(eligibleElectrical(meta, moves, [{ uid: 2, type: 'socket1', x: 1, z: -0.315 }], -1).has(2));
+  assert.equal(eligibleElectrical(meta, moves, [{ uid: 2, type: 'switch1', x: 1, z: -0.315 }], -1).size, 0);
+  assert.equal(eligibleElectrical(meta, moves, [{ uid: 2, type: 'socket1', x: 2, z: -0.315 }], -1).size, 0);
+});
+test('a fitting near a corner has only the wall matching its facing direction as host', () => {
+  const corner = { faceWalls: [[0, 0, 4, 0, 0.2], [0, 0, 0, 4, 0.2]], openings: [] };
+  const polys = [{ uid: 3, rot: 0, poly: [[0, -0.02], [0.08, -0.02], [0.08, -0.005], [0, -0.005]] }];
+  assert.deepEqual(hostedElectrical(corner, 0, polys), [3]);
+  assert.deepEqual(hostedElectrical(corner, 1, polys), []);
 });

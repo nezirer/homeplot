@@ -2174,10 +2174,12 @@ measure.init({ scene, renderer, view, WALLS, OPENINGS, ROOMS, doorSwings, catalo
   mode: () => mode, tool: () => tool, ptOn: () => R.on, version: () => lastSaved, floorPoint: (e) => { setRay(e); return ray.ray.intersectPlane(floorPlane, hitP); } });
 structure.init({ scene, renderer, PLAN, PROJECT, WALLS, OPENINGS, WALL_H, applyPlan, rebuild: rebuildStructure, active: () => tool === 'struct' && mode === 1,
   floorPoint: (e) => { setRay(e); return ray.ray.intersectPlane(floorPlane, hitP); }, step: () => SNAP.step, flash, syncUndo,
-  itemPolys: () => state.items.filter((it) => CATALOG[it.type]).map((it) => ({ uid: it.uid, poly: footprint({ ...props(it), x: it.x, z: it.z, rot: it.rot }) })),
+  itemPolys: () => state.items.filter((it) => CATALOG[it.type]).map((it) => ({ uid: it.uid, electrical: !!CATALOG[it.type]?.electrical, rot: it.rot || 0, poly: footprint({ ...props(it), x: it.x, z: it.z, rot: it.rot }) })),
   defaultPolys: () => (PLAN.defaultItems || []).map((d, uid) => ({ uid, d })).filter(({ d }) => CATALOG[d.type]).map(({ uid, d }) => ({ uid, poly: footprint({ ...props(d), x: d.x, z: d.z, rot: d.rot || 0 }) })),
+  activeVariant: () => variants.active(),
+  carryMetadata: (ids) => state.items.filter((it) => ids.includes(it.uid)).map(({ uid, type, x, z }) => ({ uid, type, x, z, electrical: !!CATALOG[type]?.electrical })),
   electricalPolys: () => {
-    const poly = (items) => (items || []).filter((it) => CATALOG[it.type]?.electrical).map((it) => ({ uid: it.uid, poly: footprint({ ...props(it), x: it.x, z: it.z, rot: it.rot || 0 }) }));
+    const poly = (items) => (items || []).filter((it) => CATALOG[it.type]?.electrical).map((it) => ({ uid: it.uid, rot: it.rot || 0, poly: footprint({ ...props(it), x: it.x, z: it.z, rot: it.rot || 0 }) }));
     const active = poly(state.items), inactive = poly(PLAN.defaultItems);
     try {
       for (const { id } of variants.index().list) if (id !== variants.active()) inactive.push(...poly(variants.read(id)?.items));

@@ -8,7 +8,7 @@ import { shiftDefaults, moveWall, setThickness, moveOpening, pick, frame, clone,
 import { pendingKey, planHash, readPending, resolvePending, cleanName } from './projects.js';
 import { roomsAfterDraw, addMissingRooms } from './rooms-geo.js';
 import * as D from './structure-draw.js';
-import { electricalThicknessMoves } from './electrical.js';
+import { electricalThicknessMoves, affectedElectrical, eligibleElectrical, hostedElectrical } from './electrical.js';
 import { DOOR_STYLES, WINDOW_STYLES, COLOURS, GLASS, HANDLES } from './opening-style.js';
 
 let A; // deps from app.js
@@ -76,16 +76,16 @@ function roomPanel() { // selected room: rename it
 }
 
 // Existing electrical items use geometric attachment; preserve them across structure edits.
-function electricalOn(wi, source = plan()) {
-  const all = A.electricalPolys(); if (!all) return null;
-  return { active: itemsOnWall(source, wi, all.active), inactive: itemsOnWall(source, wi, all.inactive), polys: all.active };
+function electricalOn(wi, source = plan(), all = A.electricalPolys()) { if (!all) return null;
+  return { active: hostedElectrical(source, wi, all.active), inactive: hostedElectrical(source, wi, all.inactive), polys: all.active };
 }
 function electricalBlocked() { A.flash('Bu duvardaki elektrik elemanlarını önce başka bir duvara taşıyın'); }
 function changeThickness(wi, t) {
   const before = plan(), found = electricalOn(wi, before);
   if (!found || found.inactive.length) { electricalBlocked(); showPanel(); return; }
   const moving = electricalThicknessMoves(before, wi, found.polys, t);
-  commit(setThickness(before, wi, t), moving);
+  const meta = A.carryMetadata(moving.map(([uid]) => uid));
+  commit(setThickness(before, wi, t), moving, { carryMeta: meta, carryVariant: A.activeVariant() });
   if (moving.length) A.shiftItems(moving);
 }
 
@@ -248,18 +248,29 @@ function step(from, to, sign) { // items keep deltas, not positions, so later Ta
   const e = from[from.length - 1], next = JSON.parse(e.p), current = plan();
   const removed = next.faceWalls.length < current.faceWalls.length;
   const affected = removed ? [e.del ?? next.faceWalls.length] : current.faceWalls.map((w, i) => next.faceWalls[i] && JSON.stringify(w) !== JSON.stringify(next.faceWalls[i]) ? i : -1).filter((i) => i >= 0);
-  const carried = new Set((e.items || []).map(([uid]) => uid));
-  if (affected.some((wi) => { const found = electricalOn(wi, current); return !found || found.inactive.length || found.active.some((uid) => removed || !carried.has(uid)); })) return electricalBlocked();
+  if (e.items?.length && e.carryVariant != null && e.carryVariant !== A.activeVariant()) return electricalBlocked();
+  const all = affected.length ? A.electricalPolys() : { active: [], inactive: [] };
+  if (!all) return electricalBlocked();
+  const meta = e.carryMeta || [], valid = eligibleElectrical(meta, e.items || [], A.carryMetadata((e.items || []).map(([uid]) => uid)), sign);
+  const carried = new Set((e.items || []).filter(([uid]) => {
+    const m = meta.find((entry) => entry.uid === uid), now = A.carryMetadata([uid])[0];
+    return !m ? false : now?.type === m.type && (!m.electrical || valid.has(uid));
+  }).map(([uid]) => uid));
+  if (affected.some((wi) => {
+    const found = electricalOn(wi, current, all);
+    const required = removed ? found.active : affectedElectrical(current, wi, found.polys, next.faceWalls[wi]);
+    return found.inactive.length || required.some((uid) => removed || !carried.has(uid));
+  })) return electricalBlocked();
   from.pop();
   // walls/rooms this step removes (an undone Duvar çiz / room split): their paint/floor keys leave every design, so a
   // later wall or room with the same index starts clean; they come back when the step is redone
   const cut = e.del == null ? dropRemoved(next) : null;
   // a wall delete renumbers paint: undo gives every design its old paint back, redo renumbers again
-  to.push({ p: snap(), items: e.items, del: e.del, paint: sign < 0 || e.del == null ? null : A.paintDelete(e.del), cut });
+  to.push({ p: snap(), items: e.items, carryMeta: e.carryMeta, carryVariant: e.carryVariant, del: e.del, paint: sign < 0 || e.del == null ? null : A.paintDelete(e.del), cut });
   if (sign < 0 && e.paint) A.paintRestore(e.paint);
   if (e.cut) for (const [field, kept] of Object.entries(e.cut)) A.designAdd(field, kept);
   apply(next);
-  if (e.items.length) A.shiftItems(e.items.map(([u, dx, dz]) => [u, sign * dx, sign * dz]));
+  if (e.items.length) A.shiftItems(e.items.filter(([u]) => carried.has(u)).map(([u, dx, dz]) => [u, sign * dx, sign * dz]));
   scheduleSave(); A.syncUndo();
 }
 
@@ -368,9 +379,11 @@ export function down(e) {
   if (!sel) { const ri = roomAt(plan(), p[0], p[1]); sel = ri >= 0 ? { room: ri } : null; }
   if (sel?.wall != null || sel?.opening != null) {
     const base = clone(plan()), walls = sel.wall == null ? [] : e.shiftKey ? [sel.wall] : collinearChain(base, sel.wall);
-    const on = (polys) => [...new Set(walls.flatMap((wi) => itemsOnWall(base, wi, polys)))];
-    if (walls.some((wi) => { const found = electricalOn(wi, base); return !found || found.inactive.length; })) { electricalBlocked(); refresh(); return; }
-    drag = { base, p0: p, moved: false, last: 0, applied: [0, 0], walls: sel.wall != null ? walls : null, carry: on(A.itemPolys()), carryDef: on(A.defaultPolys()) };
+    const on = (polys) => [...new Set(walls.flatMap((wi) => itemsOnWall(base, wi, polys.filter((p) => !p.electrical || hostedElectrical(base, wi, [p]).length))))];
+    const electrical = walls.length ? A.electricalPolys() : { active: [], inactive: [] };
+    if (!electrical || walls.some((wi) => electricalOn(wi, base, electrical).inactive.length)) { electricalBlocked(); refresh(); return; }
+    drag = { base, p0: p, moved: false, last: 0, applied: [0, 0], walls: sel.wall != null ? walls : null, carry: on(A.itemPolys()), carryDef: on(A.defaultPolys()), carryVariant: A.activeVariant(), electrical };
+    drag.carryMeta = A.carryMetadata(drag.carry);
   }
   refresh();
 }
@@ -392,8 +405,15 @@ function move(e) {
     next = () => moveOpening(base, sel.opening, o[1] + f.ux * d, o[2] + f.uy * d);
   }
   if (d === drag.last) return;
-  drag.last = d; drag.moved = true;
   const moved = next();
+  if (sel.wall != null) {
+    // A joined perpendicular wall can shorten while the selected wall moves. Do not strand its fittings.
+    const fixed = [...drag.electrical.active.filter((p) => !drag.carry.includes(p.uid)), ...drag.electrical.inactive];
+    const stranded = base.faceWalls.some((_, wi) => !drag.walls.includes(wi) && fixed.some((p) =>
+      hostedElectrical(base, wi, [p]).length && !hostedElectrical(moved, wi, [p]).length));
+    if (stranded) { electricalBlocked(); return; }
+  }
+  drag.last = d; drag.moved = true;
   if (sel.wall != null && drag.carryDef.length) { const f = frame(base.faceWalls[sel.wall]); moved.defaultItems = shiftDefaults(base.defaultItems, drag.carryDef, f.nx * d, -f.ny * d); }
   A.applyPlan(moved); if (moved.defaultItems) A.PLAN.defaultItems.splice(0, Infinity, ...moved.defaultItems); rebuildSoon(); refresh();
   if (drag.carry.length) { // plan offset (nx, ny)·d is three (x, z) = (nx·d, −ny·d)
@@ -406,7 +426,7 @@ function up() {
   if (!drag) return;
   if (drag.moved) {
     const [dx, dz] = drag.applied, items = dx || dz ? drag.carry.map((u) => [u, dx, dz]) : [];
-    undoS.push({ p: JSON.stringify(drag.base), items }); redoS.length = 0; scheduleSave(); A.syncUndo();
+    undoS.push({ p: JSON.stringify(drag.base), items, carryMeta: drag.carryMeta, carryVariant: drag.carryVariant }); redoS.length = 0; scheduleSave(); A.syncUndo();
   }
   drag = null; refresh();
 }
