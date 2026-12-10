@@ -11,6 +11,8 @@ test('electrical fittings snap to either wall face and avoid openings', () => {
   assert.ok(Math.abs(b.z + 0.215) < 0.001); assert.equal(b.rot, 180);
   const c = snapElectrical(plan, { x: 2, z: 1 }, 0.08, 0.02);
   assert.ok(Math.abs(c.x - 2) >= 0.54 - 1e-6);
+  assert.equal(snapElectrical({ faceWalls: [[0, 0, 4, 0, 0.2, 1]], openings: [], wallH: 2.7 }, { x: 1, z: 1 }, 0.08, 0.02, 1, 0.08), null);
+  assert.equal(snapElectrical({ faceWalls: [[0, 0, 4, 0, 0.2, 1], [0, 2, 4, 2, 0.2, 2.7]], openings: [], wallH: 2.7 }, { x: 1, z: 0.015 }, 0.08, 0.02, 1, 0.08), null);
   assert.equal(snapElectrical({ faceWalls: [], openings: [] }, { x: 0, z: 0 }, 0.08, 0.02), null);
 });
 test('fittings are counted by type and room in the shopping list', () => {

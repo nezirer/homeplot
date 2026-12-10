@@ -59,6 +59,9 @@
   body[data-tool="floor"] #floorOpts { display: grid; grid-template-columns: repeat(2, 148px); gap: 3px; }
   /* Zemin: the list docks at the view's left edge (not over the middle of the plan), full names */
   @media (min-width: 761px) { body[data-tool="floor"] #toolOpts { left: 44px; transform: none; max-height: calc(100% - var(--ot) - 56px); overflow-y: auto; } }
+  #floorStone { grid-column: 1 / -1; }
+  #floorStone label, #wallStone label { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0; }
+  #floorStone input[type="number"], #wallStone input[type="number"] { width: 64px; }
   #floorOpts button { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 3px 6px; font-size: 12px; text-align: left; border-radius: 6px; }
   #floorOpts button span { overflow-wrap: anywhere; line-height: 1.2; }
   #floorOpts button::before { content: ""; flex: none; width: 14px; height: 14px; border-radius: 4px; background: var(--sw); border: 1px solid rgba(0,0,0,.15); }
@@ -624,10 +627,11 @@
     <div id="toolOpts" role="group" aria-label="Araç seçenekleri">
       <div id="paintOpts" class="sub">
         <div id="swatches"></div>
+        <details id="wallStone"><summary>Mermer ayrıntıları</summary></details>
         <label>Yüzey <select id="paintMaterial"><option value="">Boya</option><option>Carrara</option><option>Calacatta</option><option>Emperador</option><option>Nero Marquina</option><option>Traverten</option></select></label>
         <div class="row"><input type="color" id="paintColor" value="#b5c4b1" title="Özel renk" aria-label="Özel renk"><button id="allWalls" title="Tüm duvarları bu renge boya">Tüm duvarlar</button></div>
       </div>
-      <div id="floorOpts" class="sub"></div>
+      <div id="floorOpts" class="sub"><details id="floorStone"><summary>Mermer ayrıntıları</summary></details></div>
       <div id="measureOpts" class="sub"><button id="measureClear">Ölçüleri temizle</button></div>
     </div>
     <div id="mapCtl" role="group" aria-label="Görünüm">

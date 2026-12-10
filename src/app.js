@@ -161,6 +161,7 @@ scene.add(paintGroup);
 const texCache = {};
 const texLoader = new THREE.TextureLoader();
 function floorTexture(name) {
+  if (name && typeof name === 'object') return stoneTexture(name);
   if (texCache[name]) return texCache[name];
   const { k, c, len = 1, ph, file } = FLOORS[name] || FLOORS['Meşe'];
   if (file) {
@@ -242,9 +243,49 @@ function floorTexture(name) {
   return (texCache[name] = new THREE.MeshStandardMaterial({ map: t, roughness: k === 'marble' ? 0.25 : 0.7 }));
 }
 
+// A configured stone surface is stored with its material name, so wall/room reindexing and variant copies keep it.
+function stoneTexture(spec) {
+  const entry = FLOORS[spec.name];
+  if (!entry || entry.k !== 'stone') return floorTexture('Meşe');
+  const key = 'stone:' + JSON.stringify(spec);
+  if (texCache[key]) return texCache[key];
+  const width = Math.max(0.2, Math.min(3, Number(spec.width) || 1.2));
+  const height = Math.max(0.2, Math.min(3, Number(spec.height) || 0.6));
+  const grout = Math.max(0, Math.min(0.03, Number(spec.grout) || 0));
+  const vein = Math.max(0.25, Math.min(4, Number(spec.scale) || 1));
+  const canvas = document.createElement('canvas'); canvas.width = 1024; canvas.height = 512;
+  const ctx = canvas.getContext('2d'), texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace; texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(1 / (width * 2), 1 / height); texture.center.set(0.5, 0.5);
+  texture.anisotropy = MAX_ANISO;
+  const material = new THREE.MeshStandardMaterial({ map: texture, roughness: spec.finish === 'honed' ? 0.75 : 0.2 });
+  texCache[key] = material;
+  const image = new Image();
+  image.onload = () => {
+    for (let i = 0; i < 2; i++) {
+      ctx.save(); ctx.beginPath(); ctx.rect(i * 512, 0, 512, 512); ctx.clip();
+      ctx.translate(i * 512 + 256, 256);
+      if (spec.bookmatch && i) ctx.scale(-1, 1);
+      ctx.rotate((Number(spec.direction) || 0) * Math.PI / 180);
+      const size = 512 * vein;
+      for (let y = -768; y < 768; y += size) for (let x = -768; x < 768; x += size)
+        ctx.drawImage(image, x, y, size, size);
+      ctx.restore();
+    }
+    if (grout) {
+      ctx.fillStyle = /^#[0-9a-f]{6}$/i.test(spec.groutColor) ? spec.groutColor : '#c9c5bf';
+      const gx = Math.min(70, grout / width * 512), gy = Math.min(70, grout / height * 512);
+      ctx.fillRect(0, 0, 1024, gy); ctx.fillRect(0, 0, gx, 512); ctx.fillRect(512, 0, gx, 512);
+    }
+    texture.needsUpdate = true; invalidate();
+  };
+  image.src = `assets/marble/${entry.file}.jpg`;
+  return material;
+}
+
 // ---------- walls ----------
 const wallMats = {};
-const wallMat = (c) => FLOORS[c]?.k === 'stone' ? floorTexture(c) : (wallMats[c] ||= new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 }));
+const wallMat = (c) => (c && typeof c === 'object') || FLOORS[c]?.k === 'stone' ? floorTexture(c) : (wallMats[c] ||= new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 }));
 const TOP_MAT = new THREE.MeshStandardMaterial({ color: '#4a4a4a' });
 const GLASS_MAT = new THREE.MeshStandardMaterial({ color: '#bcd8e6', transparent: true, opacity: 0.3, roughness: 0.05, depthWrite: false });
 const DOOR_MAT = new THREE.MeshStandardMaterial({ color: '#f4f3ef', roughness: 0.4 }); // 1.6 white steel entrance door
@@ -388,6 +429,10 @@ function buildWalls() {
       if (y0 >= cut) continue;
       y1p = Math.min(y1p, cut); // section cut: a real top face instead of squashing the wall (doors and windows keep their size)
       const m = boxAlongWall(w, t, s, e, y0, y1p, mats);
+      if (mats[4].map || mats[5].map) {
+        const uv = m.geometry.attributes.uv, pos = m.geometry.attributes.position;
+        for (let i = 16; i < 24; i++) uv.setXY(i, s + pos.getX(i) + (e - s) / 2, y0 + pos.getY(i) + (y1p - y0) / 2);
+      }
       m.userData.wall = wi;
       if (overDoor) planHide(m);
       wallGroup.add(m);
@@ -437,7 +482,6 @@ function addDoorLeaf(w, t, c, f) {
     const score = (room[0].includes('Hol') ? 1000 : 0) + polyArea(room[2]);
     if (!best || score < best.score) best = { score, nx, ny };
   }
-  if (!best) return;
   const W = c.e - c.s - 2 * f, H = c.z1 - f - 0.01, T = 0.04;
   const style = c.style || {}, doorMat = appearanceMat(COLOUR_HEX[style.colour], DOOR_MAT), handleMat = appearanceMat(HANDLE_HEX[style.handle], HANDLE_MAT);
   if (style.door === 'sliding' || style.door === 'barn') {
@@ -446,6 +490,7 @@ function addDoorLeaf(w, t, c, f) {
     if (style.door === 'barn') wallGroup.add(boxAlongWall(w, 0.05, c.s, c.e, H + 0.04, H + 0.09, handleMat));
     return;
   }
+  if (!best) return;
   // hinge on the end whose open leaf clears the furniture (e.g. Ebv. banyo leaf landed on the vanity)
   const hits = (hs) => state.items.filter((it) => {
     if (!CATALOG[it.type] || CATALOG[it.type].noCollide) return false; // old saves may hold removed types
@@ -494,7 +539,7 @@ function addEntrancePanels(w, c, f) { // three raised panels + horizontal bar ha
       const m = boxAlongWall(w, 0.006, c.s + f + 0.12, c.e - f - 0.12, p0, p1, PANEL_MAT);
       offsetNormal(m, w, off); wallGroup.add(m);
     }
-    const hnd = boxAlongWall(w, 0.02, c.s + f + W * 0.25, c.s + f + W * 0.6, 1.02, 1.04, Object.assign(new THREE.MeshStandardMaterial({ color: '#c9c9c9', metalness: 0.8, roughness: 0.3 }), { userData: { own: true } }));
+    const hnd = boxAlongWall(w, 0.02, c.s + f + W * 0.25, c.s + f + W * 0.6, 1.02, 1.04, appearanceMat(HANDLE_HEX[c.style.handle], LEVER_MAT));
     offsetNormal(hnd, w, off * 1.8); wallGroup.add(hnd);
   }
 }
@@ -953,7 +998,7 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
   if (tool === 'paint') {
     const f = paintTarget();
     if (f) {
-      state.paint[`${f.wall}:${f.face}`] = $('#paintMaterial').value || $('#paintColor').value;
+      state.paint[`${f.wall}:${f.face}`] = $('#paintMaterial').value ? stoneSpec($('#paintMaterial').value, 'wallStone') : $('#paintColor').value;
       buildWalls(); save(); paintMarks(f); // buildWalls drew them without the hover strip
     } else if (mode === 1) flash('Boyamak için duvarın boyanacak yüzüne yakın tıkla');
     return;
@@ -962,8 +1007,8 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
     const h = ray.intersectObject(roomGroup, true).find((x) => x.object.userData.room != null);
     if (h) {
       const ri = h.object.userData.room;
-      state.floors[ri] = currentFloor;
-      roomMeshes[ri].material = floorTexture(currentFloor); save();
+      state.floors[ri] = FLOORS[currentFloor]?.k === 'stone' ? stoneSpec(currentFloor, 'floorStone') : currentFloor;
+      roomMeshes[ri].material = floorTexture(state.floors[ri]); save();
     }
     return;
   }
@@ -1003,8 +1048,11 @@ renderer.domElement.addEventListener('pointermove', (e) => {
   setRay(e);
   if (drag.resize) return resizeDrag(drag, e.shiftKey);
   if (!ray.ray.intersectPlane(floorPlane, hitP)) return;
+  const oldX = selected.x, oldZ = selected.z;
   selected.x = snap(hitP.x + drag.ox); selected.z = snap(hitP.z + drag.oz);
-  if (!e.altKey || CATALOG[selected.type]?.electrical) wallSnap(selected);
+  if (!e.altKey || CATALOG[selected.type]?.electrical) {
+    if (!wallSnap(selected) && CATALOG[selected.type]?.electrical) { selected.x = oldX; selected.z = oldZ; }
+  }
   placeObj(selected);
   syncSel();
   drag.moved = true;
@@ -1059,7 +1107,7 @@ function paintMarks(hov = null) {
     const m = boxAlongWall([x1 + nx, y1 + ny, x2 + nx, y2 + ny], d, 0, L, WALL_H + 0.02 + lift, WALL_H + 0.03 + lift, STRIP_MATS.get(color));
     m.castShadow = m.receiveShadow = false; m.renderOrder = 5 + lift * 100; paintGroup.add(m);
   };
-  for (const [k, c] of Object.entries(state.paint)) { const [wi, f] = k.split(':').map(Number); strip(wi, f, FLOORS[c]?.c || c, 0.06); }
+  for (const [k, c] of Object.entries(state.paint)) { const [wi, f] = k.split(':').map(Number); strip(wi, f, FLOORS[typeof c === 'object' ? c?.name : c]?.c || (typeof c === 'string' ? c : '#aaaaaa'), 0.06); }
   if (hov) { strip(hov.wall, hov.face, '#2f6fde', 0.14, 0.01); strip(hov.wall, hov.face, $('#paintColor').value, 0.08, 0.02); } // blue frame, picked colour inside
 }
 renderer.domElement.addEventListener('pointerleave', () => { if (tool === 'paint') paintMarks(); });
@@ -1087,7 +1135,7 @@ function wallSnap(it) {
   const def = CATALOG[it.type];
   if (!def?.wall) return false;
   if (def.electrical) {
-    const p = props(it), target = snapElectrical(PLAN, it, p.w, p.d);
+    const p = props(it), target = snapElectrical(PLAN, it, p.w, p.d, p.y, p.h);
     if (!target) return false;
     it.x = mm(target.x); it.z = mm(target.z); it.rot = target.rot; return true;
   }
@@ -1154,8 +1202,8 @@ function toggleLock() { // lock: true only for normal items; a fitted built-in i
   refreshSelected(); save(); renderSelPanel();
 }
 function rotateSel(deg) { if (!selected || lockedMsg('döndürmek')) return; if (CATALOG[selected.type]?.electrical) return flash('Elektrik elemanı duvara bakar'); selected.rot = (((selected.rot || 0) + deg) % 360 + 360) % 360; refreshSelected(); save(); renderSelPanel(); }
-function nudge(dx, dz) { if (lockedMsg('taşımak')) return; selected.x = snap(selected.x + dx); selected.z = snap(selected.z + dz); if (CATALOG[selected.type]?.electrical) wallSnap(selected); refreshSelected(); save(); }
-function dupSel() { const c = newItem({ ...selected, uid: uidSeq++, lock: undefined, fitted: undefined, x: mm(selected.x + 0.3), z: mm(selected.z + 0.3) }); if (CATALOG[c.type]?.electrical) wallSnap(c); state.items.push(c); buildItem(c); select(c.uid); save(); }
+function nudge(dx, dz) { if (lockedMsg('taşımak')) return; const x = selected.x, z = selected.z; selected.x = snap(x + dx); selected.z = snap(z + dz); if (CATALOG[selected.type]?.electrical && !wallSnap(selected)) { selected.x = x; selected.z = z; } refreshSelected(); save(); }
+function dupSel() { const c = newItem({ ...selected, uid: uidSeq++, lock: undefined, fitted: undefined, x: mm(selected.x + 0.3), z: mm(selected.z + 0.3) }); if (CATALOG[c.type]?.electrical && !wallSnap(c)) return flash('Bu yükseklikte uygun duvar yok'); state.items.push(c); buildItem(c); select(c.uid); save(); }
 function delSel() { if (!selected || lockedMsg('silmek')) return; state.items = state.items.filter((i) => i !== selected); dropItemObj(selected.uid); select(null); save(); }
 function restore(from, to) {
   flushShift();
@@ -1295,7 +1343,9 @@ function buildUI() {
   });
   $('#paintColor').oninput = () => { $('#paintMaterial').value = ''; };
   $('#allWalls').onclick = () => { state.wallColor = $('#paintColor').value; state.paint = {}; buildWalls(); save(); };
+  initStoneControls($('#wallStone'), 'wallStone');
   const fo = $('#floorOpts');
+  initStoneControls($('#floorStone'), 'floorStone');
   Object.keys(FLOORS).forEach((n) => {
     const b = document.createElement('button');
     b.append(Object.assign(document.createElement('span'), { textContent: n })); b.title = n; b.className = n === currentFloor ? 'on' : '';
@@ -1408,7 +1458,9 @@ function buildUI() {
     if (!selected || !Number.isFinite(v)) return;
     if (lockedMsg(k === 'y' ? 'yüksekliği değiştirmek' : 'boyutu değiştirmek')) { renderSelPanel(); return; }
     const max = CATALOG[selected.type]?.electrical && k === 'y' ? Math.max(0, (WALL_H - props(selected).h) * 100) : 800;
+    const old = selected[k];
     selected[k] = mm(Math.max(k === 'y' ? 0 : 1, Math.min(max, v)) / 100);
+    if (CATALOG[selected.type]?.electrical && !wallSnap(selected)) { if (old == null) delete selected[k]; else selected[k] = old; flash('Bu yükseklikte uygun duvar yok'); }
     refreshSelected(); save();
   };
   $('#sel-color').oninput = (e) => { if (selected) { selected.color = e.target.value; refreshSelected(); } };
@@ -1459,6 +1511,30 @@ function initFileMenu() {
   $('#importBtn').onclick = () => $('#import').click();
 }
 
+function initStoneControls(host, prefix) {
+  const fields = [
+    ['width', 'Plaka eni (cm)', 'number', '120'], ['height', 'Plaka boyu (cm)', 'number', '60'],
+    ['grout', 'Derz (mm)', 'number', '2'], ['groutColor', 'Derz rengi', 'color', '#c9c5bf'],
+    ['direction', 'Damar yönü (°)', 'number', '0'], ['scale', 'Damar ölçeği', 'number', '1'],
+    ['finish', 'Yüzey', 'select', 'polished'], ['bookmatch', 'Kitap eşleme', 'checkbox', ''],
+  ];
+  for (const [name, text, type, value] of fields) {
+    const label = document.createElement('label'); label.textContent = text + ' ';
+    const input = document.createElement(type === 'select' ? 'select' : 'input'); input.id = `${prefix}-${name}`;
+    if (type === 'select') { input.add(new Option('Parlak', 'polished')); input.add(new Option('Mat', 'honed')); }
+    else { input.type = type; if (type !== 'checkbox') input.value = value; if (name === 'scale') input.step = '0.25'; }
+    label.append(input); host.append(label);
+  }
+}
+function stoneSpec(name, prefix) {
+  const val = (key) => document.getElementById(`${prefix}-${key}`).value;
+  return { name, width: Math.max(0.2, Math.min(3, (+val('width') || 120) / 100)),
+    height: Math.max(0.2, Math.min(3, (+val('height') || 60) / 100)),
+    grout: Math.max(0, Math.min(0.03, (+val('grout') || 0) / 1000)), groutColor: val('groutColor'),
+    direction: Math.max(-360, Math.min(360, +val('direction') || 0)), scale: Math.max(0.25, Math.min(4, +val('scale') || 1)),
+    finish: val('finish'), bookmatch: document.getElementById(`${prefix}-bookmatch`).checked };
+}
+
 let flashTimer;
 function flash(msg) { const h = $('#hint'); h.textContent = msg; h.classList.add('flash'); clearTimeout(flashTimer); flashTimer = setTimeout(showHint, 3000); }
 
@@ -1474,7 +1550,7 @@ function addItem(type) {
   others.push(...passageZones(WALLS, OPENINGS, ROOMS).map((z) => z.poly)); // and not in front of a door
   const spot = freeSpot({ x: it.x, z: it.z, ...props(it), rot: 0 }, { rooms: ROOMS, walls: WALLS, items: others });
   if (spot) { it.x = snap(spot.x); it.z = snap(spot.z); }
-  if (!wallSnap(it) && CATALOG[it.type]?.electrical) return flash('Önce bir duvar çiz');
+  if (!wallSnap(it) && CATALOG[it.type]?.electrical) return flash('Bu yükseklikte uygun duvar yok');
   state.items.push(it); buildItem(it); select(it.uid); save();
   if (tool !== 'move') $('#tools [data-tool=move]').click();
 }
@@ -1710,13 +1786,16 @@ function onDragOver(e) { // live ghost under the cursor while dragging a catalog
   if (!ray.ray.intersectPlane(floorPlane, hitP)) return;
   if (!ghost) { ghost = newItem({ type: dragType, x: hitP.x, z: hitP.z }); buildItem(ghost); }
   ghost.x = snap(hitP.x); ghost.z = snap(hitP.z); ghost.rot = 0;
-  if (!e.altKey || CATALOG[ghost.type]?.electrical) wallSnap(ghost);
+  let valid = true;
+  if (!e.altKey || CATALOG[ghost.type]?.electrical) valid = wallSnap(ghost) || !CATALOG[ghost.type]?.electrical;
+  itemObjs.get(ghost.uid).visible = valid;
   placeObj(ghost);
 }
 function onDrop(e) {
   e.preventDefault(); view.classList.remove('dropping');
   if (!ghost) return;
-  if (CATALOG[ghost.type]?.electrical && !wallSnap(ghost)) { dropGhost(); dragType = null; return flash('Önce bir duvar çiz'); }
+  if (CATALOG[ghost.type]?.electrical && !wallSnap(ghost)) { dropGhost(); dragType = null; return flash('Bu yükseklikte uygun duvar yok'); }
+  itemObjs.get(ghost.uid).visible = true;
   const it = ghost; ghost = null; dragType = null;
   if (tool !== 'move') $('#tools [data-tool=move]').click();
   state.items.push(it); select(it.uid); save();
