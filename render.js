@@ -17,7 +17,14 @@ const DEFAULT_SITE = (north = 0) => ({ north, date: new Date().toLocaleDateStrin
 const WARM = new THREE.Color('#ff9a52'), NIGHT_BG = new THREE.Color('#1c2230');
 
 export function initRender(ctx) {
-  const { renderer, scene, sun, noteGroup, labelR, $, flash, getMode, setMode, activeCam, activeCtl, getState, save, renderFrame, syncSel, CX, CZ, ceilGroup, invalidate } = ctx;
+  const { renderer, scene, sun, noteGroup, labelR, $, flash: pageFlash, getMode, setMode, activeCam, activeCtl, getState, save, renderFrame, syncSel, CX, CZ, ceilGroup, invalidate } = ctx;
+
+  // Messages: the page's hint bar is under the studio, so while it is open they go to its own status line.
+  let sayT = 0;
+  const flash = (m) => {
+    if ($('#rpStudio').hidden) return pageFlash(m);
+    const el = $('#rsStatus'); el.textContent = m; clearTimeout(sayT); sayT = setTimeout(() => (el.textContent = ''), 6000);
+  };
 
   // ---------- light: the fixed default sun, or the computed one when state.site is set ----------
   const rasterEnv = scene.environment, rasterBg = scene.background, bgColor = rasterBg.clone();
@@ -322,8 +329,8 @@ export function initRender(ctx) {
   addEventListener('keydown', (e) => { // while a render runs, keys must not edit the scene behind the modal
     if (ptOn && e.code === 'Escape') { e.stopImmediatePropagation(); if (asking()) askClose(false); else requestClose(); } // Esc = Vazgeç; again = Devam et
     else if (ptOn && e.code !== 'Tab') e.stopImmediatePropagation();
-    else if (e.code === 'Escape' && !$('#rpView').hidden) closeRender();
-    else if (e.code === 'Escape' && !studio.hidden) { e.stopImmediatePropagation(); openStudio(false); }
+    else if (e.code === 'Escape' && !$('#rpView').hidden) { e.stopImmediatePropagation(); closeRender(); }
+    else if (e.code === 'Escape' && !studio.hidden) { e.stopImmediatePropagation(); document.activeElement?.blur(); openStudio(false); } // blur: an edited view name commits first
   }, true);
 
   // ---------- studio overlay: the main view is covered, so app.js skips drawing it while this is open ----------
@@ -387,7 +394,9 @@ export function initRender(ctx) {
     list.innerHTML = vs.length ? '' : '<div class="empty">Kamerayı ayarla, “Bu açıyı kaydet” ile sakla.</div>';
     for (const v of vs) {
       const card = document.createElement('div'); card.className = 'vw';
-      const img = document.createElement('img'); img.src = v.thumb || ''; img.alt = `${v.name}: bu açıya git`; img.title = 'Bu açıya git (stüdyo kapanır)'; img.onclick = () => { goView(v); openStudio(false); };
+      const img = document.createElement('img'); img.src = v.thumb || ''; img.alt = '';
+      const goBtn = document.createElement('button'); goBtn.type = 'button'; goBtn.className = 'vw-go'; goBtn.title = 'Bu açıya git (stüdyo kapanır)'; goBtn.setAttribute('aria-label', `${v.name} açısına git`);
+      goBtn.onclick = () => { goView(v); openStudio(false); }; goBtn.append(img);
       const name = document.createElement('input'); name.value = v.name; name.setAttribute('aria-label', 'Görünüm adı');
       name.onchange = () => { v.name = name.value.trim() || `Görünüm ${v.id}`; saveKeep(); };
       const sub = document.createElement('small'); sub.textContent = ['', 'Plan', '3D Dekor', 'Gez'][v.mode];
@@ -396,7 +405,7 @@ export function initRender(ctx) {
       const del = document.createElement('button'); del.textContent = '✕'; del.className = 'danger'; del.setAttribute('aria-label', `${v.name} sil`);
       del.onclick = () => { getState().views = vs.filter((x) => x !== v); saveKeep(); renderViews(); };
       const row = document.createElement('div'); row.className = 'row'; row.append(go, del);
-      card.append(img, name, sub, row);
+      card.append(goBtn, name, sub, row);
       list.append(card);
     }
   }
@@ -429,14 +438,15 @@ export function initRender(ctx) {
 
   // ---------- window view and evening lamps: state.sky = { bg, turn, evening } (skies.js) ----------
   // Radio group of buttons (cards, segmented control): aria-checked, roving tabindex, arrows move and pick.
+  let viaKey = false; // arrow / Home / End move the choice but never open the photo picker
   function radios(box) {
     const items = () => [...box.querySelectorAll('[role=radio]')];
     box.addEventListener('keydown', (e) => {
       const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key], all = items();
-      if (!d) return;
+      if (!d && e.key !== 'Home' && e.key !== 'End') return;
       e.preventDefault(); e.stopPropagation();
-      const n = all[(all.indexOf(document.activeElement) + d + all.length) % all.length];
-      n.focus(); n.click();
+      const n = e.key === 'Home' ? all[0] : e.key === 'End' ? all.at(-1) : all[(all.indexOf(document.activeElement) + d + all.length) % all.length];
+      n.focus(); viaKey = true; n.click(); viaKey = false;
     });
     return (val) => items().forEach((b) => { const on = b.dataset.v === val; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; });
   }
@@ -475,8 +485,8 @@ export function initRender(ctx) {
   $('#skyCards').onclick = (e) => {
     const v = e.target.closest('[role=radio]')?.dataset.v;
     if (!v) return;
+    if (v === PHOTO && !photoInfo) { if (!viaKey) $('#skyPhotoIn').click(); return; } // no photo yet: only a click / Enter / Space asks for one; bg becomes 'photo' once it is stored
     editSky('bg', v);
-    if (v === PHOTO && !photoInfo) $('#skyPhotoIn').click(); // no photo yet: the card asks for one; "Fotoğrafı değiştir" replaces a stored one
   };
   $('#skyEve').onclick = (e) => { const v = e.target.closest('[role=radio]')?.dataset.v; if (v) editSky('evening', v); };
   $('#skyTurn').oninput = (e) => editSky('turn', +e.target.value, false); $('#skyTurn').onchange = () => saveKeep();
