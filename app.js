@@ -825,10 +825,10 @@ function resize() {
   invalidate();
 }
 addEventListener('resize', resize);
-// Free area of #view for the plan: below the toolbar, above the hint, left of the map controls and the render panel (--rr).
+// Free area of #view for the plan: below the toolbar, above the hint, left of the map controls.
 function freeRect() {
-  const w = view.clientWidth, h = view.clientHeight, rr = parseFloat(getComputedStyle(view).getPropertyValue('--rr')) || 0;
-  const L = 16, R = Math.max(L + 80, w - rr - 60), T = Math.min(60, h / 4), B = Math.max(T + 80, h - 50);
+  const w = view.clientWidth, h = view.clientHeight;
+  const L = 16, R = Math.max(L + 80, w - 60), T = Math.min(60, h / 4), B = Math.max(T + 80, h - 50);
   return { w, h, L, R, T, B };
 }
 const fitted = { plan: null, d3: null }; // camera pose right after the last fit; a resize refits only while the camera is still there
@@ -868,13 +868,12 @@ function refit() {
   if (fitted.plan === pose(ortho, planCtl.target)) fitPlan();
   if (fitted.d3 === pose(persp, orbit.target)) fit3D();
 }
-// sidebar toggle, render panel (narrow desktop collapses the sidebar), window size: canvas and untouched views follow
+// sidebar toggle, window size: canvas and untouched views follow
 new ResizeObserver(() => { resize(); refit(); }).observe(view);
-new MutationObserver(refit).observe(document.body, { attributes: true, attributeFilter: ['class'] }); // body.rp changes --rr
 
-// ---------- render studio (render.js): path tracer panel, saved viewpoints, daylight ----------
+// ---------- render studio (render.js): full-screen overlay, path tracer, saved viewpoints, daylight ----------
 const R = initRender({ renderer, scene, sun, noteGroup, labelR, $, flash, getMode: () => mode, setMode, activeCam, activeCtl, walkCam,
-  getState: () => state, save, renderFrame, syncSel, CX, CZ, north: PLAN.north, project: PROJECT, variants, ceilGroup, photoDB: KEYS.photos });
+  getState: () => state, save, renderFrame, syncSel, CX, CZ, north: PLAN.north, project: PROJECT, variants, ceilGroup, photoDB: KEYS.photos, invalidate });
 const stopPT = () => R.stopPT();
 
 // ---------- pointer: select / drag / paint ----------
@@ -1062,7 +1061,7 @@ const keys = {};
 // typing into a field (note, request, panel inputs…) must never trigger a shortcut
 const typing = (e) => e.target instanceof Element && !!e.target.closest('input, select, textarea, [contenteditable]:not([contenteditable="false"])');
 addEventListener('keydown', (e) => {
-  if (typing(e)) return;
+  if (typing(e) || R.studio) return; // the render studio covers the view: no shortcuts behind it
   keys[e.code] = true;
   if (['Digit1', 'Digit2', 'Digit3'].includes(e.code)) return setMode(+e.code.slice(5));
   if ((e.metaKey || e.ctrlKey) && e.code === 'KeyZ') { e.preventDefault(); return e.shiftKey ? redo() : undo(); }
@@ -1254,7 +1253,7 @@ function buildUI() {
   document.querySelectorAll('[data-q]').forEach((b) => (b.onclick = () => setQuality(b.dataset.q))); // header pill + settings
   // Settings modal (⚙): app preferences, each kept per browser in localStorage
   const pref = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, setPref = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
-  modals('#setModal', '#reqModal', '#umModal', '#modelModal', '#listModal'); // focus in on open, Tab stays inside, back on close
+  modals('#setModal', '#reqModal', '#umModal', '#modelModal', '#listModal', '#rpStudio', '#rpView'); // focus in on open, Tab stays inside, back on close
   $('#setBtn').onclick = () => { $('#setModal').hidden = false; };
   $('#setModal').onclick = (e) => { if (e.target.id === 'setModal' || e.target.classList.contains('x')) $('#setModal').hidden = true; };
   addEventListener('keydown', (e) => { if (e.code === 'Escape') $('#setModal').hidden = true; });
@@ -2007,7 +2006,7 @@ renderer.setAnimationLoop(() => {
   activeCtl()?.update();
   const changed = measure.update(), now = performance.now(), cv = renderer.domElement;
   const moved = camMoved(activeCam()), sized = cv.width !== lastDraw.w || cv.height !== lastDraw.h;
-  if (!(moved || sized || changed || now < drawUntil || now - lastDraw.t >= DRAW_BEAT)) return;
+  if (R.studio || !(moved || sized || changed || now < drawUntil || now - lastDraw.t >= DRAW_BEAT)) return; // studio open: the view is covered
   lastDraw.w = cv.width; lastDraw.h = cv.height;
   renderFrame();
   if (!R.on) { labelR.render(scene, activeCam()); declutterLabels(); }
