@@ -305,16 +305,21 @@ export function parseDXF(input, opts = {}) {
   };
 
   function emit(e, m0, parent, ins, depth) {
-    if (num(e, 67) === 1) return; // paper space
+    const t = e.type;
+    let hatch = t === 'HATCH' ? hatchCache.get(e) : null;
+    if (t === 'HATCH' && !hatch) {
+      hatch = { paper: num(e, 67) === 1, layer: str(e, 8, '0'), ocs: ocsOf(e), data: null };
+      hatchCache.set(e, hatch);
+    }
+    if (hatch ? hatch.paper : num(e, 67) === 1) return; // paper space
     if (++visits > MAX_VISITS) budget();
-    const layer = lay(e, parent), t = e.type;
+    const layer = hatch ? (hatch.layer === '0' && parent ? parent : hatch.layer) : lay(e, parent);
     // OCS entities: their points are mapped through the extrusion first (MTEXT, LINE, ELLIPSE, SPLINE, DIMENSION are WCS)
-    const m = ['LWPOLYLINE', 'ARC', 'CIRCLE', 'INSERT', 'TEXT', 'HATCH'].includes(t) ? mul(m0, ocsOf(e, t === 'LWPOLYLINE' ? 38 : 30))
+    const m = hatch ? mul(m0, hatch.ocs) : ['LWPOLYLINE', 'ARC', 'CIRCLE', 'INSERT', 'TEXT'].includes(t) ? mul(m0, ocsOf(e, t === 'LWPOLYLINE' ? 38 : 30))
       : t === 'POLYLINE' && !(num(e, 70) & 8) ? mul(m0, ocsOf(e)) : m0;
     if (t === 'LINE') seg(m, [num(e, 10), num(e, 20)], [num(e, 11), num(e, 21)], layer, 'line', ins);
     else if (t === 'HATCH') {
-      let h = hatchCache.get(e);
-      if (!h) { h = hatchPaths(e); hatchCache.set(e, h); }
+      const h = hatch.data || (hatch.data = hatchPaths(e));
       for (const pts of h.paths) chain(m, pts, true, layer, 'hatch', ins);
       if (h.skipped) skipped.set('HATCH boundary', (skipped.get('HATCH boundary') || 0) + h.skipped);
     } else if (t === 'LWPOLYLINE') {

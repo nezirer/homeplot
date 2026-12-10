@@ -32,6 +32,12 @@ test('HATCH reads closed straight polyline and edge paths, and skips unsupported
   assert.deepEqual(d.warnings, ['2 × HATCH boundary skipped']);
   const mirrored = parseDXF(doc({ header: [['9', '$INSUNITS', '70', 6]], ents: [[...poly, '210', 0, '220', 0, '230', -1]] }));
   assert.equal(Math.min(...mirrored.segments.flatMap((s) => [s.x1, s.x2])), -4);
+  const repeated = parseDXF(doc({ header: [['9', '$INSUNITS', '70', 6]],
+    blocks: [['0', 'BLOCK', '2', 'B', '10', 0, '20', 0, ...poly, '210', 0, '220', 0, '230', -1, '0', 'ENDBLK']],
+    ents: [['0', 'INSERT', '8', 'W', '2', 'B', '10', 10, '20', 0, '70', 2, '71', 1, '44', 5]] }));
+  assert.equal(repeated.segments.length, 8);
+  assert.deepEqual([Math.min(...repeated.segments.map((s) => s.x1)), Math.max(...repeated.segments.map((s) => s.x1))], [6, 15]);
+  assert.equal(parseDXF(doc({ ents: [[...poly, '67', 1]] })).segments.length, 0);
   const multiple = [...poly.slice(0, poly.indexOf('91') + 1), 2, ...poly.slice(poly.indexOf('92')), ...poly.slice(poly.indexOf('92'))];
   assert.equal(parseDXF(doc({ ents: [multiple] })).segments.length, 8);
   const open = [...poly]; open[open.indexOf('73') + 1] = 0;
@@ -52,6 +58,16 @@ test('MINSERT hatch work is bounded even if every transformed edge collapses', (
     ents: [['0', 'INSERT', '8', 'W', '2', 'B', '10', 10, '20', 10, '41', scale, '42', scale, '70', cols, '71', rows, '44', 1, '45', 1]] });
   assert.equal(parseDXF(make(2, 3, 1)).segments.length, 192);
   assert.throws(() => parseDXF(make(100, 100, 1e-320)), (e) => e instanceof DxfError && e.code === 'toobig');
+});
+
+test('repeated empty HATCH paths do not rescan entity metadata for each insert', () => {
+  const hatch = ['0', 'HATCH', '91', 0, ...Array.from({ length: 20000 }, () => ['999', 'padding']).flat()];
+  const input = doc({ blocks: [['0', 'BLOCK', '2', 'B', '10', 0, '20', 0, ...hatch, '0', 'ENDBLK']],
+    ents: [['0', 'INSERT', '8', 'W', '2', 'B', '10', 0, '20', 0, '70', 100, '71', 100]] });
+  const t0 = Date.now(), d = parseDXF(input);
+  assert.equal(d.segments.length, 0);
+  assert.equal(d.inserts.length, 10000);
+  assert.ok(Date.now() - t0 < 5000, 'repeated empty hatches finish quickly');
 });
 
 test('DWG and binary DXF are detected, not parsed', () => {
