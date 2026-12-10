@@ -315,14 +315,14 @@
   #mapCtl { position: absolute; top: 12px; right: 12px; z-index: 3; display: flex; flex-direction: column; gap: 2px; padding: 3px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,.12); }
   #mapCtl button { border: 0; background: transparent; } #mapCtl button[aria-pressed="true"] { background: var(--soft); color: var(--mute); }
   body[data-mode="3"] #mapCtl :is(#vReset, #vZoomIn, #vZoomOut), body[data-mode="3"] #tools { display: none; }
-  #toolOpts { position: absolute; top: 12px; right: 108px; z-index: 3; display: none; max-width: calc(100% - 24px); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,.12); padding: 8px; }
+  #toolOpts { position: absolute; top: 12px; right: 108px; z-index: 3; display: none; max-width: calc(100% - 120px); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,.12); padding: 8px; }
   body:is([data-tool="paint"], [data-tool="floor"], [data-tool="measure"]) #toolOpts { display: block; }
   body[data-mode="3"] #toolOpts { display: none; }
   #toolOpts .row button { flex: 1; }
   body.nolabels .room-label { display: none; }
   body.noarea .room-label span, body.nopins .pin { display: none; }
   body.nohint #hint:not(.flash) { display: none; }
-  #hint { position: absolute; left: 16px; bottom: 16px; z-index: 2; pointer-events: none; color: #fff; background: rgba(20,22,25,.72); padding: 3px 8px; font-size: 13px; line-height: 1.3; border-radius: 6px; width: fit-content; max-width: min(720px, calc(100% - 112px)); transition: opacity .3s; } /* 112: clear of the Notlar button */
+  #hint { position: absolute; left: 16px; bottom: 16px; z-index: 2; pointer-events: none; color: #fff; background: rgba(20,22,25,.72); padding: 3px 8px; font-size: 13px; line-height: 1.3; border-radius: 6px; width: fit-content; max-width: min(720px, calc(100% - 144px)); transition: opacity .3s; }
   #hint.dim { opacity: .35; }
   /* Gez on touch screens (app.js): drag the view to look, hold these to walk (collisions as in ⚙ Gez) */
   #walkPad { position: absolute; right: 16px; bottom: 60px; z-index: 3; display: grid; grid-template-columns: repeat(3, 52px); grid-template-rows: repeat(2, 52px); gap: 6px; touch-action: none; user-select: none; -webkit-user-select: none; }
@@ -331,7 +331,7 @@
   #walkPad button.on { background: var(--acc); color: #fff; border-color: var(--acc); }
   #walkPad [data-k=KeyW] { grid-column: 2; grid-row: 1; } #walkPad [data-k=KeyA] { grid-column: 1; grid-row: 2; } #walkPad [data-k=KeyS] { grid-column: 2; grid-row: 2; } #walkPad [data-k=KeyD] { grid-column: 3; grid-row: 2; }
   body[data-tool="struct"] #view canvas { cursor: pointer; }
-  #structPanel { position: absolute; right: 108px; top: 12px; z-index: 3; width: max-content; max-width: min(540px, calc(100% - 72px)); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,.12); padding: 8px 10px; font-size: 13px; display: flex; gap: 6px 8px; align-items: center; flex-wrap: wrap; }
+  #structPanel { position: absolute; right: 108px; top: 12px; z-index: 3; width: max-content; max-width: min(360px, calc(100% - 120px)); max-height: calc(100% - 24px); overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,.12); padding: 8px 10px; font-size: 13px; display: flex; gap: 6px 8px; align-items: center; flex-wrap: wrap; }
   #structPanel[hidden] { display: none; } #structPanel input[type=number] { width: 52px; } #structPanel select { max-width: 96px; }
   #structPanel button { padding: 5px 9px; } #structPanel .br { flex-basis: 100%; height: 0; } #structPanel .br:last-child { display: none; }
   #structPanel .info { flex-basis: 100%; color: var(--mute); font-size: 12px; } #structPanel label { white-space: nowrap; }
@@ -420,6 +420,7 @@
     #selPanel, #noteBox, #notesPanel, #structPanel, #toolOpts { position: fixed; left: 0; right: 0; bottom: 0; top: auto; transform: none; width: auto; max-width: none; overflow-y: auto; z-index: 6; border-radius: 12px 12px 0 0; }
     #selPanel, #noteBox, #notesPanel, #structPanel, #toolOpts { max-height: 40%; }
     #selPanel.left { left: 0; right: 0; }
+    #view:has(#structPanel:not([hidden])) #hint { top: 58px; bottom: auto; max-width: calc(100% - 132px); }
     body > header { padding: 8px 10px; gap: 8px; } .actions { gap: 4px; } #varBtn { max-width: 104px; }
     .tabs button { padding: 6px 9px; }
   }
@@ -535,7 +536,7 @@
     <button id="listBtn" class="ib" title="Yerleştirilen ürünlerin listesi: ölçü, fiyat, link; CSV ya da PDF" aria-label="Liste"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg><span class="lbl">Liste</span></button>
     <button id="setBtn" class="ib" title="Uygulama ayarları" aria-label="Ayarlar"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="lbl">Ayarlar</span></button>
     <div id="fileWrap">
-      <button id="fileBtn" title="Dosya: görüntü al, dışa / içe aktar, sıfırla" aria-label="Dosya menüsü" aria-haspopup="menu" aria-expanded="false" aria-controls="fileMenu"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></svg></button>
+      <button id="fileBtn" title="Dosya: dışa / içe aktar, sıfırla" aria-label="Dosya menüsü" aria-haspopup="menu" aria-expanded="false" aria-controls="fileMenu"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></svg></button>
       <div id="fileMenu" role="menu" aria-label="Dosya" hidden>
         <button id="export" role="menuitem" tabindex="-1" title="Bu tasarımı JSON dosyası olarak indir">Dışa aktar <small>JSON</small></button>
         <button id="importBtn" role="menuitem" tabindex="-1" title="Dışa aktarılmış bir JSON tasarımını yükle">İçe aktar…</button>
@@ -605,8 +606,8 @@
     </div>
     <button id="lowBtn" aria-pressed="true" title="Duvarları alçalt / tam yükseklik (H)">Yarım duvar <small>H</small></button>
     <div id="viewBR">
-      <button id="ptBtn" title="Kamera" aria-label="Kamera" aria-haspopup="menu" aria-expanded="false" aria-controls="cameraMenu">📷</button>
-      <div id="cameraMenu" role="menu" hidden><button id="cameraRender" role="menuitem">Render</button><button id="shot" role="menuitem">Anlık görüntü</button></div>
+      <button id="ptBtn" title="Kamera" aria-label="Kamera" aria-haspopup="menu" aria-expanded="false" aria-controls="cameraMenu"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="4"/></svg></button>
+      <div id="cameraMenu" role="menu" aria-label="Kamera" hidden><button id="cameraRender" role="menuitem" tabindex="-1">Render</button><button id="shot" role="menuitem" tabindex="-1">Anlık görüntü</button></div>
       <button id="notesBtn" aria-expanded="false" aria-controls="notesPanel">Notlar</button>
     </div>
     <div id="notesPanel" hidden>

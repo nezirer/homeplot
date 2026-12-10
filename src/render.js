@@ -343,24 +343,38 @@ export function initRender(ctx) {
     if (open) { renderViews(); syncSite(); syncPT(); loadGallery(); readPhotoInfo(); } else invalidate();
   }
   const cameraMenu = $('#cameraMenu'), cameraButton = $('#ptBtn');
-  const closeCamera = () => { cameraMenu.hidden = true; cameraButton.setAttribute('aria-expanded', 'false'); };
-  cameraButton.onclick = () => {
-    cameraMenu.hidden = !cameraMenu.hidden;
-    cameraButton.setAttribute('aria-expanded', String(!cameraMenu.hidden));
-    if (!cameraMenu.hidden) $('#cameraRender').focus();
+  const items = [...cameraMenu.querySelectorAll('[role=menuitem]')];
+  function showCamera(open, focus = true) {
+    cameraMenu.hidden = !open;
+    cameraButton.setAttribute('aria-expanded', String(open));
+    if (focus) (open ? items[0] : cameraButton).focus();
+  }
+  cameraButton.onclick = () => showCamera(cameraMenu.hidden);
+  cameraButton.onkeydown = (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); e.stopPropagation(); showCamera(true); }
   };
   $('#cameraRender').onclick = () => {
-    closeCamera(); cameraButton.focus();
+    showCamera(false);
     if (getMode() === 1) setMode(2);
     openStudio(true);
   };
-  $('#shot').addEventListener('click', closeCamera);
-  document.addEventListener('pointerdown', (e) => { if (!cameraMenu.contains(e.target) && e.target !== cameraButton) closeCamera(); });
+  $('#shot').addEventListener('click', () => showCamera(false));
+  document.addEventListener('pointerdown', (e) => {
+    if (!cameraMenu.hidden && !cameraMenu.contains(e.target) && !cameraButton.contains(e.target)) showCamera(false, false);
+  });
   cameraMenu.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { e.stopPropagation(); closeCamera(); cameraButton.focus(); return; }
-    const items = [...cameraMenu.querySelectorAll('[role=menuitem]')], i = items.indexOf(document.activeElement);
-    const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : e.key === 'ArrowDown' ? (i + 1) % items.length : e.key === 'ArrowUp' ? (i - 1 + items.length) % items.length : -1;
-    if (next >= 0) { e.preventDefault(); items[next].focus(); }
+    const i = items.indexOf(document.activeElement);
+    const next = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: items.length - 1 }[e.key];
+    if (next != null) {
+      e.preventDefault(); e.stopPropagation();
+      items[(next + items.length) % items.length].focus();
+    } else if (e.key === 'Escape' || (e.key === 'Tab' && e.shiftKey)) {
+      e.preventDefault(); e.stopPropagation();
+      showCamera(false);
+    }
+  });
+  cameraMenu.addEventListener('focusout', (e) => {
+    if (!cameraMenu.hidden && e.relatedTarget !== cameraButton && !cameraMenu.contains(e.relatedTarget)) showCamera(false, false);
   });
   studio.addEventListener('click', (e) => { if (e.target === studio) openStudio(false); });
   $('#rsClose').onclick = () => openStudio(false);

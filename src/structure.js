@@ -384,7 +384,7 @@ export function init(deps) {
   cv.addEventListener('pointerleave', () => { if (hov && !drag) { hov = null; draw(); } });
   addEventListener('pagehide', flush);
   addEventListener('keydown', (e) => { // Duvar çiz: type a length (cm) + Enter = segment of that length towards the cursor
-    if (!A.active() || !drawing?.a || e.metaKey || e.ctrlKey || e.target.matches('input, select, textarea')) return;
+    if (!A.active() || !drawing?.a || e.metaKey || e.ctrlKey || e.target.closest?.('input, select, textarea, #cameraMenu, #ptBtn')) return;
     const r = D.typeKey(drawing, e.key);
     if (!r) return;
     e.preventDefault(); e.stopImmediatePropagation();
@@ -399,7 +399,7 @@ export function init(deps) {
   recoverPending();
   addEventListener('visibilitychange', (e) => { if (document.visibilityState === 'hidden') flush(e); });
   addEventListener('keydown', (e) => {
-    if (!A.active() || e.target.matches('input, select, textarea')) return;
+    if (!A.active() || e.target.closest?.('input, select, textarea, #cameraMenu, #ptBtn')) return;
     if (e.code === 'Backspace') e.preventDefault(); // not a delete key here: one slip took a wall away (Delete or Sil do)
     if (e.code === 'Delete') { e.preventDefault(); delSel(); }
     if (e.code === 'Escape') { flushRebuild(); if (drawing) stopDrawing(); else if (placing) stopPlacing(); else { sel = null; refresh(); } }

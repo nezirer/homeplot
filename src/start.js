@@ -131,12 +131,12 @@ async function showStart(msg = '') {
     card.querySelector('[data-a=open]').onclick = () => go(p.id);
     card.querySelector('[data-a=rename]').onclick = () => act(async () => {
       const name = cleanName(await ask('Projenin yeni adı', { value: p.name }));
-      if (!name || name === p.name) return;
+      if (!name || name === p.name) return null;
       await putPlan(p.id, { ...(await planOf(p.id)), name });
     });
     card.querySelector('[data-a=copy]').onclick = () => act(async () => {
       const name = cleanName(await ask('Kopyanın adı (proje kimliği bu addan oluşur)', { value: cleanName(`${p.name} (kopya)`) }));
-      if (!name) return; // cancelled
+      if (!name) return null; // cancelled
       const id = slug(name, list.map((x) => x.id));
       await putPlan(id, { ...(await planOf(p.id)), name }, { create: true });
       try { copyData(ls, p.id, id); } catch { return `Plan kopyalandı ama tasarım kopyalanamadı (tarayıcı depolaması dolu).`; }
@@ -145,7 +145,7 @@ async function showStart(msg = '') {
       if (!r?.ok) return 'Proje kopyalandı ama renderlar kopyalanamadı' + (r ? ` (HTTP ${r.status}).` : '.');
     });
     del.onclick = () => p.id !== HOME && act(async () => {
-      if (!await ask(`"${p.name}" projesi silinsin mi? Planı, renderları ve bu tarayıcıdaki tasarımı, varyantları, notları silinir. Bu geri alınamaz.`)) return;
+      if (!await ask(`"${p.name}" projesi silinsin mi? Planı, renderları ve bu tarayıcıdaki tasarımı, varyantları, notları silinir. Bu geri alınamaz.`)) return null;
       const r = await fetch(`projects/${p.id}`, { method: 'DELETE' }).catch(() => null);
       if (!r?.ok) throw new Error('Proje klasörü silinemedi' + (r ? ` (HTTP ${r.status})` : ''));
       try { removeData(ls, p.id); } catch {}
@@ -194,8 +194,8 @@ async function copyPhotos(from, to) {
 // Runs a card action, then redraws the list; a returned string or thrown error is shown above the cards.
 async function act(fn) {
   let msg = '';
-  try { msg = (await fn()) || ''; } catch (e) { msg = e.message; }
-  await showStart(msg);
+  try { msg = await fn(); } catch (e) { msg = e.message; }
+  if (msg !== null) await showStart(msg || '');
 }
 
 const GO = { rect: 'Oluştur ve aç', draw: 'Oluştur ve çizmeye başla', photo: 'Yapay zekâyla oluştur', dxf: 'Oluştur ve aç' };

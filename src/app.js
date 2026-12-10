@@ -1076,7 +1076,7 @@ const keys = {};
 // typing into a field (note, request, panel inputs…) must never trigger a shortcut
 const typing = (e) => e.target instanceof Element && !!e.target.closest('input, select, textarea, [contenteditable]:not([contenteditable="false"])');
 addEventListener('keydown', (e) => {
-  if (typing(e) || R.studio) return; // the render studio covers the view: no shortcuts behind it
+  if (typing(e) || R.studio || e.target.closest?.('#cameraMenu, #ptBtn')) return; // the render studio covers the view: no shortcuts behind it
   keys[e.code] = true;
   if (['Digit1', 'Digit2', 'Digit3'].includes(e.code)) return setMode(+e.code.slice(5));
   if ((e.metaKey || e.ctrlKey) && e.code === 'KeyZ') { e.preventDefault(); return e.shiftKey ? redo() : undo(); }
