@@ -341,10 +341,22 @@ export function initRender(ctx) {
     $('#ptBtn').classList.toggle('on', open);
     if (open) { renderViews(); syncSite(); syncPT(); loadGallery(); readPhotoInfo(); } else invalidate();
   }
-  $('#ptBtn').onclick = () => { // bottom right next to Notlar in every mode: from the plan it opens the studio in 3D, where a render can start
-    if (studio.hidden && getMode() === 1) setMode(2);
-    openStudio(studio.hidden);
+  const cameraMenu = $('#cameraMenu'), cameraButton = $('#ptBtn');
+  const closeCamera = () => { cameraMenu.hidden = true; cameraButton.setAttribute('aria-expanded', 'false'); };
+  cameraButton.onclick = () => {
+    cameraMenu.hidden = !cameraMenu.hidden;
+    cameraButton.setAttribute('aria-expanded', String(!cameraMenu.hidden));
+    if (!cameraMenu.hidden) $('#cameraRender').focus();
   };
+  $('#cameraRender').onclick = () => {
+    closeCamera();
+    if (getMode() === 1) setMode(2);
+    openStudio(true);
+  };
+  $('#shot').addEventListener('click', closeCamera);
+  document.addEventListener('pointerdown', (e) => { if (!cameraMenu.contains(e.target) && e.target !== cameraButton) closeCamera(); });
+  cameraMenu.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeCamera(); cameraButton.focus(); } });
+  studio.addEventListener('click', (e) => { if (e.target === studio) openStudio(false); });
   $('#rsClose').onclick = () => openStudio(false);
   $('#rpStart').onclick = startPT;
   $('#rpStop').onclick = requestClose;
