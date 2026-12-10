@@ -29,6 +29,8 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   The Render window uses a blurred backdrop and closes with ✕, Esc or a click outside.
 - **Project and design actions**: in-app naming and confirmation dialogs, with keyboard isolation for nested prompts.
   The start screen has a searchable catalog with thumbnails, categories and measured dimensions.
+- **Browser review**: exercised projects, the new project dialog, Plan / 3D / Gez, Yapı, catalog, Render, Ayarlar,
+  Liste and AI jobs at desktop and phone widths. Repaired camera menu keyboard isolation and panel overlap.
 - **AI with Claude Code**: `CLAUDE.md`/`AGENTS.md` rules, `glb` workflow (photos → exact-size 3D model).
 - **Platform**: macOS double-click launcher (`Homeplot.command`, finds or installs Python), local HTTP API, live reload,
   CI on macOS (Python 3.9 / 3.12) plus a Linux dev check.
@@ -74,9 +76,6 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   off-centre, wide, text-heavy, and covers the top of the plan. Redesign it as a compact bar centred under `#tools`
   (wall type as a segmented control, typed length and the live segment length visible, Bitir / Esc), hints in the
   hint bar only.
-- Full UI/UX scan: a detailed pass over every screen and mode (start screen, new project dialog, plan / 3D / Gez,
-  Yapı, catalog, render studio, Ayarlar, Liste, AI dock; desktop and phone widths) in a real browser through real UI
-  paths, findings ranked by severity, then fixed in small PRs.
 - Anti-slop pass: remove generic, templated "AI-made" look and copy across the UI: filler text, redundant labels,
   inconsistent spacing / radii / shadows, decorative noise; one consistent visual language.
 - Marble: ready-made marble surfaces for walls and floors (e.g. Carrara, Calacatta, Emperador, Nero Marquina,
