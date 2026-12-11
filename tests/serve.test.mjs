@@ -38,9 +38,13 @@ test('PUT rejects odd ids, traversal, bad JSON and incomplete plans', async () =
 });
 
 test('PUT + list + DELETE round trip; ev and traversal are never deleted', async () => {
-  assert.equal(await put(`/projects/${TID}/plan.json`, blankPlan('Deneme ğü', 4, 3)), 204);
+  const plan = blankPlan('Deneme ğü', 4, 3);
+  plan.openings.push(['D', 1, 0, 0, 0.9, 2.1, 0, { door: 'glazed', glass: 'frosted' }]);
+  assert.equal(await put(`/projects/${TID}/plan.json`, plan), 204);
   const saved = JSON.parse(fs.readFileSync(new URL(`projects/${TID}/plan.json`, ROOT), 'utf8'));
   assert.equal(saved.name, 'Deneme ğü');
+  assert.deepEqual(saved.openings, plan.openings);
+  assert.deepEqual((await (await fetch(base + `/projects/${TID}/plan.json`)).json()).openings, plan.openings);
   assert.ok((await (await fetch(base + '/__projects')).json()).some((p) => p.id === TID));
   assert.equal(await del('/projects/ev'), 403);
   assert.equal(await del('/projects/..'), 400);

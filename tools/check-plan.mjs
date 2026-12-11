@@ -1,3 +1,4 @@
+import { validOpeningStyle } from '../src/opening-style.js';
 // Validator for projects/<id>/plan.json, the gate every AI-generated (or hand-written) plan passes before it lands
 // in projects/. Strict (errors) on what breaks the app, lenient (warnings) on style.
 // Run: node tools/check-plan.mjs <plan.json>  → one JSON line { ok, errors, warnings }; exit 0 ok, 1 not ok, 2 unreadable.
@@ -10,7 +11,7 @@ import { frame, local, inPoly, polyArea } from '../src/structure-geo.js';
 // Floor presets: the keys of FLOORS in app.js (tests/check-plan.test.mjs fails when the two lists drift apart).
 export const FLOORS = ['Meşe', 'Ceviz', 'Açık ahşap', 'Gri ahşap', 'Beyaz mermer', 'Gri mermer', 'Gri seramik', 'Bej seramik',
   'Antrasit seramik', 'Beton', 'Laminat meşe', 'Koyu ahşap seramik', 'Ahşap seramik', 'Foto laminat', 'Foto balıksırtı',
-  'Foto mermer', 'Foto seramik'];
+  'Foto mermer', 'Foto seramik', 'Carrara', 'Calacatta', 'Emperador', 'Nero Marquina', 'Traverten'];
 export const KINDS = ['D', 'W', 'G', 'E', 'P'];
 const KEYS = ['name', 'wallH', 'faceWalls', 'openings', 'rooms', 'defaultItems', 'center', 'walk', 'north', 'notes'];
 const ROOM_OPTS = ['trim', 'tile', 'coffer', 'drop', 'tray', 'beam'];
@@ -125,8 +126,9 @@ export function checkPlan(plan, opts = {}) {
   let opsOk = true;
   plan.openings.forEach((o, i) => {
     const bad = (m) => { E(`opening ${i} ${m}`); opsOk = false; };
-    if (!Array.isArray(o) || o.length !== 7) return bad('must be [kind, x, y, sill, w, h, rot]');
-    const [kind, ...nums] = o;
+    if (!Array.isArray(o) || (o.length !== 7 && o.length !== 8)) return bad('must be [kind, x, y, sill, w, h, rot, style?]');
+    if (o.length === 8 && !validOpeningStyle(o[7])) bad('has invalid appearance');
+    const [kind, ...nums] = o.slice(0, 7);
     if (!KINDS.includes(kind)) bad(`kind ${JSON.stringify(kind)} is not one of ${KINDS.join(' ')}`);
     if (!nums.every(fin)) return bad('has a non-number or non-finite value');
     const [, , sill, w, h, rot] = nums;

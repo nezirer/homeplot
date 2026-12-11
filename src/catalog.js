@@ -134,8 +134,33 @@ function shower(g, { w, d, h }) {
   Cy(g, 0.01, 0.01, h * 0.45, w / 2 - 0.1, h * 0.8, -d / 2 + 0.05, METAL, { m: 0.8, r: 0.3 });
 }
 
+// Wall plates are modeled as shallow fittings, with their front facing +z like other catalog objects.
+function electrical(kind, count = 1) {
+  return (g, { w, d, h, color }) => {
+    B(g, w, h, d, 0, h / 2, 0, color, { r: 0.35 });
+    for (let i = 0; i < count; i++) {
+      const x = (i + 0.5) * w / count - w / 2, z = d / 2 + 0.001;
+      if (kind === 'socket') {
+        B(g, 0.046, 0.046, 0.003, x, h / 2, z, '#deded9');
+        for (const dx of [-0.01, 0.01]) B(g, 0.004, 0.008, 0.004, x + dx, h / 2, z + 0.003, '#555555');
+      } else if (kind === 'switch' || kind === 'two-way') {
+        B(g, 0.045, 0.05, 0.004, x, h / 2, z, '#e0e0dc');
+        if (kind === 'two-way') B(g, 0.002, 0.05, 0.005, x, h / 2, z + 0.003, '#888888');
+      } else {
+        B(g, 0.04, 0.023, 0.004, x, h / 2, z, kind === 'thermostat' ? '#4c6065' : '#555555');
+      }
+    }
+  };
+}
+const electricalEntry = (name, kind, count = 1, y = 0.3) => ({ electrical: true, wall: true, noCollide: true,
+  name, cat: 'Elektrik', w: 0.08 * count, d: 0.015, h: 0.08, y, color: '#f2f2ee', build: electrical(kind, count) });
+
 // y = default elevation (wall/ceiling items)
 export const CATALOG = {
+  socket1: electricalEntry('Tekli priz', 'socket'), socket2: electricalEntry('İkili priz', 'socket', 2),
+  socket3: electricalEntry('Üçlü priz', 'socket', 3), socketUsb: electricalEntry('USB prizi', 'usb'),
+  socketData: electricalEntry('TV / data prizi', 'data'), switch1: electricalEntry('Işık anahtarı', 'switch', 1, 1.1),
+  switch2: electricalEntry('Vavien anahtar', 'two-way', 1, 1.1), thermostat: electricalEntry('Termostat', 'thermostat', 1, 1.4),
   sofa: { wall: true, name: 'Kanepe (3 kişilik)', cat: 'Salon', w: 2.6, d: 1.0, h: 0.72, color: '#2e2019', build: sofa },
 
   vestiyer: { wall: true, name: 'Vestiyer (boy)', cat: 'Hol', w: 1.3, d: 0.55, h: 2.6, color: '#f3f3f1', build: (g, p) => twoTone(g, p, 0.65, '#151515', 3) },
