@@ -1,5 +1,6 @@
 import { snapElectrical } from './electrical.js';
 import { COLOUR_HEX, HANDLE_HEX } from './opening-style.js';
+import { thumb, disposeModel } from './catalog-thumbs.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
@@ -27,7 +28,7 @@ import { initStructTab } from './struct-tab.js';
 import { footprint, labelPoint, freeSpot, passageZones } from './measure-geo.js';
 import { initRender } from './render.js';
 import { initAI, reqButton } from './ai-ui.js';
-import { modals, MOD } from './dialogs.js';
+import { modals, MOD, ask } from './dialogs.js';
 
 const $ = (s) => document.querySelector(s);
 const DEG = Math.PI / 180;
@@ -398,8 +399,8 @@ function buildWalls() {
     let cur = 0;
     for (const c of cuts) {
       if (c.s > cur) pieces.push([cur, c.s, 0, wallH]);
-      if (c.z0 > 0.01) pieces.push([c.s, c.e, 0, c.z0]);
-      if (c.z1 < wallH - 0.01) pieces.push([c.s, c.e, c.z1, wallH, c.kind !== 'W' && c.kind !== 'G']); // over a door: hidden in plan, which reads as a cut
+      if (c.z0 > 0.01) pieces.push([c.s, c.e, 0, c.z0, true]);
+      if (c.z1 < wallH - 0.01) pieces.push([c.s, c.e, c.z1, wallH, true]); // plan reads every opening as a cut
       if (c.kind === 'W') {
         addAll(glazing(w, t, c.s, c.e, c.z0, c.z1, false, c.style).meshes);
         addWindowSill(w, t, c);
@@ -413,6 +414,15 @@ function buildWalls() {
           planHide(boxAlongWall(w, fd, c.s, c.e, c.z1 - f, c.z1, casing))]);
         if ((c.kind === 'E' && !c.style.door) || (c.kind === 'E' && c.style.door === 'default')) { const d = boxAlongWall(w, 0.06, c.s + f, c.e - f, 0, c.z1 - f, appearanceMat(COLOUR_HEX[c.style.colour], DOOR_MAT)); wallGroup.add(d); colliders.push(rectOf(d)); addEntrancePanels(w, c, f); }
         else if (c.kind === 'D' || c.kind === 'E') addDoorLeaf(w, t, c, f);
+      }
+      if (c.kind === 'W' || c.kind === 'G') {
+        // Draw the glazing above all 3D geometry so it remains legible in the overhead view.
+        for (const offset of [-0.025, 0.025]) {
+          const top = Math.max(WALL_H, wallH);
+          const line = boxAlongWall(w, 0.012, c.s, c.e, top + 0.03, top + 0.04, FRAME_MAT);
+          line.position.x -= uy * offset; line.position.z -= ux * offset;
+          line.userData.plan = 'only'; line.visible = mode === 1; wallGroup.add(line);
+        }
       }
       cur = Math.max(cur, c.e);
     }
@@ -465,7 +475,7 @@ function addWindowSill(w, t, c) {
   const a = Math.min(t, 0.08) / 2, b = t / 2 + 0.03, off = (a + b) / 2;
   const m = boxAlongWall(w, b - a, c.s - 0.02, c.e + 0.02, c.z0 - 0.01, c.z0 + 0.02, floorTexture('Gri mermer'));
   m.position.x += -uy * sgn * off; m.position.z -= ux * sgn * off;
-  wallGroup.add(m);
+  wallGroup.add(planHide(m));
 }
 const HANDLE_MAT = new THREE.MeshStandardMaterial({ color: '#1a1a1a', roughness: 0.4, metalness: 0.4 });
 const PANEL_MAT = new THREE.MeshStandardMaterial({ color: '#fbfbf9', roughness: 0.45 });
@@ -1199,7 +1209,7 @@ const keys = {};
 // typing into a field (note, request, panel inputs…) must never trigger a shortcut
 const typing = (e) => e.target instanceof Element && !!e.target.closest('input, select, textarea, [contenteditable]:not([contenteditable="false"])');
 addEventListener('keydown', (e) => {
-  if (typing(e) || R.studio) return; // the render studio covers the view: no shortcuts behind it
+  if (typing(e) || R.studio || e.target.closest?.('#cameraMenu, #ptBtn')) return; // the render studio covers the view: no shortcuts behind it
   keys[e.code] = true;
   if (['Digit1', 'Digit2', 'Digit3'].includes(e.code)) return setMode(+e.code.slice(5));
   if ((e.metaKey || e.ctrlKey) && e.code === 'KeyZ') { e.preventDefault(); return e.shiftKey ? redo() : undo(); }
@@ -1511,11 +1521,11 @@ function buildUI() {
       if (!s || !Array.isArray(s.items)) throw new Error('items listesi yok');
       const keep = !Array.isArray(s.notes) && !Array.isArray(s.requests) ? 'Notlar ve katalog istekleri korunur.'
         : `Dosyadaki ${[Array.isArray(s.notes) && 'notlar', Array.isArray(s.requests) && 'katalog istekleri'].filter(Boolean).join(' ve ')} evdekilerin yerine geçer.`;
-      if (confirm(`Tasarım "${f.name}" dosyasıyla değiştirilsin mi? ${keep} (Geri al ile dönebilirsin)`)) loadState(s);
+      if (await ask(`Tasarım "${f.name}" dosyasıyla değiştirilsin mi? ${keep} (Geri al ile dönebilirsin)`)) loadState(s);
     } catch (err) { flash('Dosya okunamadı: ' + err.message); }
     e.target.value = '';
   };
-  $('#reset').onclick = () => { if (confirm('Tüm değişiklikler silinip başlangıç planına dönülsün mü? Notlar ve katalog istekleri korunur. (Geri al ile dönebilirsin)')) { flushShift(); history.push(lastSaved); state = { ...freshState(), notes: state.notes || [], requests: state.requests || [] }; save(false); applyAll(); } };
+  $('#reset').onclick = async () => { if (await ask('Tüm değişiklikler silinip başlangıç planına dönülsün mü? Notlar ve katalog istekleri korunur. (Geri al ile dönebilirsin)')) { flushShift(); history.push(lastSaved); state = { ...freshState(), notes: state.notes || [], requests: state.requests || [] }; save(false); applyAll(); } };
   $('#noteCopy').onclick = copyNotes;
   $('#noteShowDone').onchange = () => { renderNotes(); buildNotes(); };
 }
@@ -1614,52 +1624,6 @@ function renderSelPanel() {
 const ITEM_SWATCHES = ['#f4f3ef', '#e8e2d8', '#d8c3a5', '#b88a5a', '#8a6545', '#5a3e2b', '#2b2b2b', '#111111', '#7d8a8f',
   '#9fb4c7', '#5d7287', '#2f3e46', '#8fa89a', '#3f5e4a', '#c98a6b', '#a8574a', '#e2c290', '#6b5b95'];
 let catFilter = 'Tümü', dragType = null, ghost = null;
-// Catalog thumbnails: each model rendered once by a small offscreen renderer, one per task (queued, so the first load
-// and typing in the search box are not blocked by all of them at once), the PNG encoded off the main thread (toBlob
-// snapshots the canvas at the call, so the next thumbnail can reuse it). Resolves with an object URL kept for the page's
-// life (cached). Rendering + toDataURL of the 17 cards in one go used to block the first load for ~2 s.
-const thumbs = new Map(), thumbQueue = [];
-let thumbKit = null;
-// Free a throwaway model's geometries. Materials come from catalog.js's shared cache and GLB clones share geometry with the
-// loaded scene, so those stay.
-const disposeModel = (g, d) => { if (!d.glb) g.traverse((o) => o.geometry?.dispose()); };
-// view = camera direction from the model centre (x, y, z), scaled by the model size; the default is the catalog 3/4 view.
-function thumb(id, view = [0.85, 0.6, 1.7]) {
-  const key = id + view;
-  if (!thumbs.has(key)) thumbs.set(key, new Promise((ok, fail) => { if (thumbQueue.push({ id, view, ok, fail }) === 1) setTimeout(thumbNext); }));
-  return thumbs.get(key);
-}
-function thumbNext() {
-  const job = thumbQueue[0];
-  try { job.ok(thumbDraw(job.id, job.view)); } catch (err) { job.fail(err); }
-  thumbQueue.shift();
-  if (thumbQueue.length) setTimeout(thumbNext); else setTimeout(thumbFree, 2000);
-}
-// Queue drained: give the second GL context back (thumbDraw recreates it on the next thumbnail). toBlob has already snapshotted.
-function thumbFree() {
-  if (thumbQueue.length || !thumbKit) return;
-  thumbKit.sc.environment.dispose(); thumbKit.r.dispose(); thumbKit.r.forceContextLoss(); thumbKit = null;
-}
-function thumbDraw(id, view) {
-  if (!thumbKit) {
-    const r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
-    r.setSize(240, 180, false); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.95;
-    const sc = new THREE.Scene(); sc.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture;
-    const sunT = new THREE.DirectionalLight('#ffffff', 1.4); sunT.position.set(-2, 4, 3); sc.add(sunT);
-    thumbKit = { r, sc, cam: new THREE.PerspectiveCamera(30, 4 / 3, 0.05, 50) };
-  }
-  const { r, sc, cam } = thumbKit, d = CATALOG[id], g = new THREE.Group();
-  d.build(g, { w: d.w, d: d.d, h: d.h, color: d.color });
-  sc.add(g);
-  const box = new THREE.Box3().setFromObject(g), c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3()).length();
-  cam.position.set(c.x + size * view[0], c.y + size * view[1], c.z + size * view[2]);
-  cam.up.set(0, 1, 0); if (!view[0] && !view[2]) cam.up.set(0, 0, -1); // straight down: keep the front at the bottom
-  cam.lookAt(c);
-  r.render(sc, cam);
-  const url = new Promise((ok) => r.domElement.toBlob((b) => ok(b ? URL.createObjectURL(b) : '')));
-  sc.remove(g); disposeModel(g, d);
-  return url;
-}
 const VIEWS = { '3/4': [0.85, 0.6, 1.7], 'Ön': [0, 0.15, 2], 'Yan': [2, 0.15, 0], 'Arka': [-0.85, 0.6, -1.7], 'Üst': [0, 2, 0] };
 function showModel(id) { // double-clicked catalog card: the model from every side, its size and request photos
   const d = CATALOG[id], box = $('#modelBox');
@@ -1777,7 +1741,7 @@ async function saveUserModel() {
 }
 async function delUserModel(id) {
   const n = state.items.filter((i) => i.type === id).length;
-  if (!confirm(`"${CATALOG[id].name}" modeli bu tarayıcıdan silinsin mi?${n ? ` Bu tasarıma yerleştirilmiş ${n} kopyası da kalkar.` : ''} Model dosyası geri alınamaz: Geri al eşyaları geri getirir ama model yeniden eklenmeden görünmezler.`)) return;
+  if (!await ask(`"${CATALOG[id].name}" modeli bu tarayıcıdan silinsin mi?${n ? ` Bu tasarıma yerleştirilmiş ${n} kopyası da kalkar.` : ''} Model dosyası geri alınamaz: Geri al eşyaları geri getirir ama model yeniden eklenmeden görünmezler.`)) return;
   await deleteModel(id).catch(() => {});
   unregisterUserModel(id);
   state.items = state.items.filter((i) => i.type !== id); applyAll(); save(); renderCatalog();
