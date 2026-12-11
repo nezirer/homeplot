@@ -330,8 +330,8 @@ function buildWalls() {
     let cur = 0;
     for (const c of cuts) {
       if (c.s > cur) pieces.push([cur, c.s, 0, wallH]);
-      if (c.z0 > 0.01) pieces.push([c.s, c.e, 0, c.z0]);
-      if (c.z1 < wallH - 0.01) pieces.push([c.s, c.e, c.z1, wallH, c.kind !== 'W' && c.kind !== 'G']); // over a door: hidden in plan, which reads as a cut
+      if (c.z0 > 0.01) pieces.push([c.s, c.e, 0, c.z0, true]);
+      if (c.z1 < wallH - 0.01) pieces.push([c.s, c.e, c.z1, wallH, true]); // plan reads every opening as a cut
       if (c.kind === 'W') {
         addAll(glazing(w, t, c.s, c.e, c.z0, c.z1).meshes);
         addWindowSill(w, t, c);
@@ -345,6 +345,15 @@ function buildWalls() {
           planHide(boxAlongWall(w, fd, c.s, c.e, c.z1 - f, c.z1, DOORFRAME_MAT))]);
         if (c.kind === 'E') { const d = boxAlongWall(w, 0.06, c.s + f, c.e - f, 0, c.z1 - f, DOOR_MAT); wallGroup.add(d); colliders.push(rectOf(d)); addEntrancePanels(w, c, f); }
         if (c.kind === 'D') addDoorLeaf(w, t, c, f);
+      }
+      if (c.kind === 'W' || c.kind === 'G') {
+        // Draw the glazing above all 3D geometry so it remains legible in the overhead view.
+        for (const offset of [-0.025, 0.025]) {
+          const top = Math.max(WALL_H, wallH);
+          const line = boxAlongWall(w, 0.012, c.s, c.e, top + 0.03, top + 0.04, FRAME_MAT);
+          line.position.x -= uy * offset; line.position.z -= ux * offset;
+          line.userData.plan = 'only'; line.visible = mode === 1; wallGroup.add(line);
+        }
       }
       cur = Math.max(cur, c.e);
     }
@@ -393,7 +402,7 @@ function addWindowSill(w, t, c) {
   const a = Math.min(t, 0.08) / 2, b = t / 2 + 0.03, off = (a + b) / 2;
   const m = boxAlongWall(w, b - a, c.s - 0.02, c.e + 0.02, c.z0 - 0.01, c.z0 + 0.02, floorTexture('Gri mermer'));
   m.position.x += -uy * sgn * off; m.position.z -= ux * sgn * off;
-  wallGroup.add(m);
+  wallGroup.add(planHide(m));
 }
 const HANDLE_MAT = new THREE.MeshStandardMaterial({ color: '#1a1a1a', roughness: 0.4, metalness: 0.4 });
 const PANEL_MAT = new THREE.MeshStandardMaterial({ color: '#fbfbf9', roughness: 0.45 });

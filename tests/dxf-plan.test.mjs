@@ -11,6 +11,51 @@ const close = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} ≉ $
 const run = (f, extra = {}) => { const d = fx(f); return extractPlan(d, { ...guessRoles(d), name: 'zz ' + f, ...extra }); };
 const S = (x1, y1, x2, y2, layer = 'W') => ({ x1, y1, x2, y2, layer, kind: 'line', ins: -1 });
 
+test('wall-layer HATCH rectangles extract a room but do not become single-line walls', () => {
+  const hatch = (points) => ['0', 'HATCH', '8', 'W', '91', '1', '92', '2', '72', '0', '73', '1', '93', String(points.length),
+    ...points.flatMap(([x, y]) => ['10', String(x), '20', String(y)]), '97', '0'];
+  const edges = (points) => ['0', 'HATCH', '8', 'W', '91', '1', '92', '1', '93', String(points.length),
+    ...points.flatMap(([x, y], i) => ['72', '1', '10', String(x), '20', String(y), '11', String(points[(i + 1) % points.length][0]), '21', String(points[(i + 1) % points.length][1])]), '97', '0'];
+  for (const build of [hatch, edges]) {
+    const rect = (x0, y0, x1, y1) => build([[x0, y0], [x1, y0], [x1, y1], [x0, y1]]);
+    const ents = [rect(0, 0, 4, 0.2), rect(0, 2.8, 4, 3), rect(0, 0.2, 0.2, 2.8), rect(3.8, 0.2, 4, 2.8)];
+    const input = ['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '6', '0', 'ENDSEC',
+      '0', 'SECTION', '2', 'ENTITIES', ...ents.flat(), '0', 'ENDSEC', '0', 'EOF', ''].join('\n');
+    const dxf = parseDXF(input), p = extractPlan(dxf, { walls: ['W'] }).plan;
+    assert.equal(p.faceWalls.length, 4);
+    assert.equal(p.rooms.length, 1);
+    assert.deepEqual(checkPlan(p).errors, []);
+    assert.equal(extractPlan(dxf, { walls: ['W'], singleWidth: 0.15 }).plan, null);
+  }
+});
+
+test('single centre lines become walls only with an explicit thickness', () => {
+  const dxf = { segments: [S(0, 0, 4, 0), S(4, 0, 4, 3), S(4, 3, 0, 3), S(0, 3, 0, 0),
+    { ...S(1, 1, 1.3, 1.2), kind: 'circle' }], texts: [], inserts: [] };
+  assert.equal(extractPlan(dxf, { walls: ['W'] }).plan, null);
+  const p = extractPlan(dxf, { walls: ['W'], singleWidth: 0.15 }).plan;
+  assert.equal(p.faceWalls.length, 4);
+  assert.ok(p.faceWalls.every((w) => w[4] === 0.15));
+  assert.equal(p.rooms.length, 1);
+  assert.deepEqual(checkPlan(p).errors, []);
+  const thin = extractPlan(dxf, { walls: ['W'], singleWidth: 0.05 }).plan;
+  assert.ok(thin.faceWalls.every((w) => w[4] === 0.05));
+  assert.deepEqual(checkPlan(thin).errors, []);
+});
+
+test('an opt-in single-line semicircle closes a room as chord walls', () => {
+  const segments = [S(-3, 0, 3, 0)];
+  for (let i = 0; i < 24; i++) {
+    const a = Math.PI * i / 24, b = Math.PI * (i + 1) / 24;
+    segments.push({ ...S(3 * Math.cos(a), 3 * Math.sin(a), 3 * Math.cos(b), 3 * Math.sin(b)), kind: 'arc' });
+  }
+  const dxf = { segments, texts: [], inserts: [] };
+  const { plan } = extractPlan(dxf, { walls: ['W'], singleWidth: 0.15 });
+  assert.equal(plan.faceWalls.length, 25);
+  assert.equal(plan.rooms.length, 1);
+  assert.deepEqual(checkPlan(plan).errors, []);
+});
+
 test('collinear pieces merge; parallel lines pair nearest first into centre line + thickness', () => {
   const lines = mergeLines([S(0, 0, 2, 0), S(1.5, 0, 4, 0), S(4, 0, 2, 0), S(0, 0.2, 4, 0.2), S(0, 0.9, 4, 0.9)]);
   assert.equal(lines.length, 3);

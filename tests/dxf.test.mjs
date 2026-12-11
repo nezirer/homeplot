@@ -12,6 +12,64 @@ const doc = ({ header = [], blocks = [], ents = [] }) => [
   '0', 'SECTION', '2', 'ENTITIES', ...ents.flat(), '0', 'ENDSEC', '0', 'EOF', ''].join('\n');
 const L = (layer, x1, y1, x2, y2) => ['0', 'LINE', '8', layer, '10', x1, '20', y1, '11', x2, '21', y2];
 
+test('HATCH reads closed straight polyline and edge paths, and skips unsupported paths', () => {
+  const poly = ['0', 'HATCH', '8', 'W', '91', 1, '92', 2, '72', 0, '73', 1, '93', 4,
+    '10', 0, '20', 0, '10', 4, '20', 0, '10', 4, '20', 0.2, '10', 0, '20', 0.2, '97', 0];
+  const edge = ['0', 'HATCH', '8', 'W', '91', 1, '92', 1, '93', 4,
+    '72', 1, '10', 0, '20', 0, '11', 4, '21', 0,
+    '72', 1, '10', 4, '20', 0, '11', 4, '21', 0.2,
+    '72', 1, '10', 4, '20', 0.2, '11', 0, '21', 0.2,
+    '72', 1, '10', 0, '20', 0.2, '11', 0, '21', 0, '97', 0];
+  for (const ent of [poly, edge]) {
+    const d = parseDXF(doc({ header: [['9', '$INSUNITS', '70', 6]], ents: [ent] }));
+    assert.equal(d.segments.length, 4);
+    assert.ok(d.segments.every((s) => s.kind === 'hatch' && s.layer === 'W'));
+  }
+  const bulge = [...poly]; bulge.splice(bulge.indexOf('20') + 2, 0, '42', '1');
+  const curved = [...edge]; curved[curved.indexOf('72') + 1] = 2;
+  const d = parseDXF(doc({ ents: [bulge, curved] }));
+  assert.equal(d.segments.length, 0);
+  assert.deepEqual(d.warnings, ['2 × HATCH boundary skipped']);
+  const mirrored = parseDXF(doc({ header: [['9', '$INSUNITS', '70', 6]], ents: [[...poly, '210', 0, '220', 0, '230', -1]] }));
+  assert.equal(Math.min(...mirrored.segments.flatMap((s) => [s.x1, s.x2])), -4);
+  const repeated = parseDXF(doc({ header: [['9', '$INSUNITS', '70', 6]],
+    blocks: [['0', 'BLOCK', '2', 'B', '10', 0, '20', 0, ...poly, '210', 0, '220', 0, '230', -1, '0', 'ENDBLK']],
+    ents: [['0', 'INSERT', '8', 'W', '2', 'B', '10', 10, '20', 0, '70', 2, '71', 1, '44', 5]] }));
+  assert.equal(repeated.segments.length, 8);
+  assert.deepEqual([Math.min(...repeated.segments.map((s) => s.x1)), Math.max(...repeated.segments.map((s) => s.x1))], [6, 15]);
+  assert.equal(parseDXF(doc({ ents: [[...poly, '67', 1]] })).segments.length, 0);
+  const multiple = [...poly.slice(0, poly.indexOf('91') + 1), 2, ...poly.slice(poly.indexOf('92')), ...poly.slice(poly.indexOf('92'))];
+  assert.equal(parseDXF(doc({ ents: [multiple] })).segments.length, 8);
+  const open = [...poly]; open[open.indexOf('73') + 1] = 0;
+  assert.deepEqual(parseDXF(doc({ ents: [open] })).warnings, ['1 × HATCH boundary skipped']);
+  const blank = [...poly]; blank[blank.indexOf('10') + 1] = '';
+  const blankEdge = [...edge]; blankEdge[blankEdge.indexOf('11') + 1] = ' ';
+  const flat = ['0', 'HATCH', '8', 'W', '91', 1, '92', 2, '72', 0, '73', 1, '93', 3,
+    '10', 0, '20', 0, '10', 1, '20', 0, '10', 2, '20', 0, '97', 0];
+  const bad = parseDXF(doc({ ents: [blank, blankEdge, flat] }));
+  assert.equal(bad.segments.length, 0);
+  assert.deepEqual(bad.warnings, ['3 × HATCH boundary skipped']);
+});
+
+test('MINSERT hatch work is bounded even if every transformed edge collapses', () => {
+  const vertices = Array.from({ length: 32 }, (_, i) => ['10', Math.cos(i * Math.PI / 16), '20', Math.sin(i * Math.PI / 16)]).flat();
+  const hatch = ['0', 'HATCH', '8', '0', '91', 1, '92', 2, '72', 0, '73', 1, '93', 32, ...vertices, '97', 0];
+  const make = (cols, rows, scale) => doc({ blocks: [['0', 'BLOCK', '2', 'B', '10', 0, '20', 0, ...hatch, '0', 'ENDBLK']],
+    ents: [['0', 'INSERT', '8', 'W', '2', 'B', '10', 10, '20', 10, '41', scale, '42', scale, '70', cols, '71', rows, '44', 1, '45', 1]] });
+  assert.equal(parseDXF(make(2, 3, 1)).segments.length, 192);
+  assert.throws(() => parseDXF(make(100, 100, 1e-320)), (e) => e instanceof DxfError && e.code === 'toobig');
+});
+
+test('repeated empty HATCH paths do not rescan entity metadata for each insert', () => {
+  const hatch = ['0', 'HATCH', '91', 0, ...Array.from({ length: 20000 }, () => ['999', 'padding']).flat()];
+  const input = doc({ blocks: [['0', 'BLOCK', '2', 'B', '10', 0, '20', 0, ...hatch, '0', 'ENDBLK']],
+    ents: [['0', 'INSERT', '8', 'W', '2', 'B', '10', 0, '20', 0, '70', 100, '71', 100]] });
+  const t0 = Date.now(), d = parseDXF(input);
+  assert.equal(d.segments.length, 0);
+  assert.equal(d.inserts.length, 10000);
+  assert.ok(Date.now() - t0 < 5000, 'repeated empty hatches finish quickly');
+});
+
 test('DWG and binary DXF are detected, not parsed', () => {
   assert.throws(() => parseDXF(fx('plan.dwg')), (e) => e instanceof DxfError && e.code === 'dwg');
   assert.throws(() => parseDXF(fx('binary.dxf')), (e) => e.code === 'binary');
