@@ -80,11 +80,18 @@ function electricalOn(wi, source = plan(), all = A.electricalPolys()) { if (!all
   return { active: hostedElectrical(source, wi, all.active), inactive: hostedElectrical(source, wi, all.inactive), polys: all.active };
 }
 function electricalBlocked() { A.flash('Bu duvardaki elektrik elemanlarını önce başka bir duvara taşıyın'); }
+function carryMetadata(ids, source, all) {
+  return A.carryMetadata(ids).map((m) => {
+    if (!m.electrical) return m;
+    const poly = all.active.find((p) => p.uid === m.uid);
+    return { ...m, host: poly ? source.faceWalls.findIndex((_, wi) => hostedElectrical(source, wi, [poly]).length) : -1 };
+  });
+}
 function changeThickness(wi, t) {
   const before = plan(), found = electricalOn(wi, before);
   if (!found || found.inactive.length) { electricalBlocked(); showPanel(); return; }
   const moving = electricalThicknessMoves(before, wi, found.polys, t);
-  const meta = A.carryMetadata(moving.map(([uid]) => uid));
+  const meta = carryMetadata(moving.map(([uid]) => uid), before, { active: found.polys });
   commit(setThickness(before, wi, t), moving, { carryMeta: meta, carryVariant: A.activeVariant() });
   if (moving.length) A.shiftItems(moving);
 }
@@ -254,7 +261,7 @@ function step(from, to, sign) { // items keep deltas, not positions, so later Ta
   const meta = e.carryMeta || [], valid = eligibleElectrical(meta, e.items || [], A.carryMetadata((e.items || []).map(([uid]) => uid)), sign);
   const carried = new Set((e.items || []).filter(([uid]) => {
     const m = meta.find((entry) => entry.uid === uid), now = A.carryMetadata([uid])[0];
-    return !m ? false : now?.type === m.type && (!m.electrical || valid.has(uid));
+    return !m ? false : now?.type === m.type && (!m.electrical || (valid.has(uid) && m.host >= 0 && hostedElectrical(current, m.host, all.active).includes(uid)));
   }).map(([uid]) => uid));
   if (affected.some((wi) => {
     const found = electricalOn(wi, current, all);
@@ -383,7 +390,7 @@ export function down(e) {
     const electrical = walls.length ? A.electricalPolys() : { active: [], inactive: [] };
     if (!electrical || walls.some((wi) => electricalOn(wi, base, electrical).inactive.length)) { electricalBlocked(); refresh(); return; }
     drag = { base, p0: p, moved: false, last: 0, applied: [0, 0], walls: sel.wall != null ? walls : null, carry: on(A.itemPolys()), carryDef: on(A.defaultPolys()), carryVariant: A.activeVariant(), electrical };
-    drag.carryMeta = A.carryMetadata(drag.carry);
+    drag.carryMeta = carryMetadata(drag.carry, base, electrical);
   }
   refresh();
 }
