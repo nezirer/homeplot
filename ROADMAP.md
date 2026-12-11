@@ -22,6 +22,10 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - **Furniture**: catalog with search and room filters, drag, resize, rotate, duplicate, lock built-ins; GLB pipeline
   (`models/`), user-added `.glb` models, model export/import.
 - **Surfaces**: per-face wall paint (plan and 3D), floor per room, CC0 photo textures.
+- **Stone surfaces**: five CC0 stone presets for walls and floors, with slab size, grout, vein orientation and
+  scale, finish and bookmatching.
+- **Opening appearance**: per-opening door and window styles, colour and frame options, plus handle and glass choices.
+- **Electrical fittings**: wall-face snapping, height, and per-room counts in Liste for sockets, switches and thermostats.
 - **Notes and requests**: pins with photos on plan/3D, catalog requests with sizes and photos, mirrored to `notlar/`
   for agents.
 - **Render studio**: path tracing in its own window, gallery, saved viewpoints, real sun from north/date/time, window
@@ -78,15 +82,10 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   already do; needs a browser pass of every mode after each step.
 - Anti-slop pass: remove generic, templated "AI-made" look and copy across the UI: filler text, redundant labels,
   inconsistent spacing / radii / shadows, decorative noise; one consistent visual language.
-- Marble: ready-made marble surfaces for walls and floors (e.g. Carrara, Calacatta, Emperador, Nero Marquina,
-  travertine; CC0 photo textures instead of today's sparse drawn veins) and marble details: slab / tile size, grout
-  width and colour, vein direction and scale, polished vs honed finish, bookmatched slabs.
-- Door and window styles: ready-made door types (flat, panelled, glazed, pocket / sliding, double, barn) with
-  colour, frame and handle choices, and glass / window types (single or multi-pane, fixed, tilt-and-turn, sliding,
-  frosted / tinted glass, frame colour), picked per opening in the Yapı panel and drawn in 3D and the render.
-- Sockets and switches: place electrical items on a wall face at a height (single / double / triple socket, USB,
-  TV / data, light switch, two-way switch, thermostat), snapped to the wall like openings, shown in plan, 3D and the
-  render, counted per room in the Liste.
+- Finish opening geometry: model the recessed cavity for pocket doors and refine the moving sashes on sliding
+  and tilt-and-turn windows.
+- Electrical attachments: support cross-variant wall moves and protect fittings when changing nearby openings.
+  Wall deletion currently requires moving its fittings first.
 - UI polish: keyboard access to file pickers, phone layout of Liste.
 
 ## Later (v0.3+)
