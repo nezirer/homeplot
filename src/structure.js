@@ -3,6 +3,7 @@
 // scene (deps.rebuild) and are written back to projects/<id>/plan.json a moment after each change.
 // Geometry is pure and tested: structure-geo.js. Undo is its own stack of plan snapshots (Cmd+Z / Geri al while the tool is on).
 import * as THREE from 'three';
+import { ask } from './dialogs.js';
 import { shiftDefaults, moveWall, setThickness, moveOpening, pick, frame, clone, hostWall, itemsOnWall, deleteWall, addWall, snapToWall,
   moveWalls, collinearChain, splitRooms, roomAt, addOpening, setOpening, wallUnder } from './structure-geo.js';
 import { pendingKey, planHash, readPending, resolvePending, cleanName } from './projects.js';
@@ -128,8 +129,8 @@ function rejectedPanel() {
     } }));
     box.append(row);
   });
-  box.append(mk('button', { type: 'button', textContent: 'Temizle', onclick: () => {
-    if (!confirm(`Kaydedilemeyen ${rej.length} Yapı değişikliği silinsin mi? (İndirmediysen geri gelmez.)`)) return;
+  box.append(mk('button', { type: 'button', textContent: 'Temizle', onclick: async () => {
+    if (!await ask(`Kaydedilemeyen ${rej.length} Yapı değişikliği silinsin mi? (İndirmediysen geri gelmez.)`)) return;
     editPending((s) => { s.rejected = []; }); showRejected = false; showPanel();
   } }));
   panel.append(box);
@@ -383,7 +384,7 @@ export function init(deps) {
   cv.addEventListener('pointerleave', () => { if (hov && !drag) { hov = null; draw(); } });
   addEventListener('pagehide', flush);
   addEventListener('keydown', (e) => { // Duvar çiz: type a length (cm) + Enter = segment of that length towards the cursor
-    if (!A.active() || !drawing?.a || e.metaKey || e.ctrlKey || e.target.matches('input, select, textarea')) return;
+    if (!A.active() || !drawing?.a || e.metaKey || e.ctrlKey || e.target.closest?.('input, select, textarea, #cameraMenu, #ptBtn')) return;
     const r = D.typeKey(drawing, e.key);
     if (!r) return;
     e.preventDefault(); e.stopImmediatePropagation();
@@ -398,7 +399,7 @@ export function init(deps) {
   recoverPending();
   addEventListener('visibilitychange', (e) => { if (document.visibilityState === 'hidden') flush(e); });
   addEventListener('keydown', (e) => {
-    if (!A.active() || e.target.matches('input, select, textarea')) return;
+    if (!A.active() || e.target.closest?.('input, select, textarea, #cameraMenu, #ptBtn')) return;
     if (e.code === 'Backspace') e.preventDefault(); // not a delete key here: one slip took a wall away (Delete or Sil do)
     if (e.code === 'Delete') { e.preventDefault(); delSel(); }
     if (e.code === 'Escape') { flushRebuild(); if (drawing) stopDrawing(); else if (placing) stopPlacing(); else { sel = null; refresh(); } }
