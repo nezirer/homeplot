@@ -130,6 +130,17 @@ Design: `ARCHITECTURE.md` → AI runners. Code: `ai/` (`config.py` keys and sett
   (its subscription login). No other `*_API_KEY` / `*_TOKEN`: in particular `ANTHROPIC_API_KEY` is never passed to
   `claude`, which would otherwise bill that API key instead of the user's Claude subscription.
 
+### Catalog references
+
+- `GET /api/catalog/<model>/references` returns `{ photos: number }` for an available drawing record.
+  `GET /api/catalog/<model>/references/<number>` returns the original image for the 1-based slot. Both require the access token.
+- A successful model job stores its drawing input and photos in `jobs/catalog-references/<model>/` (or under
+  `HOMEPLOT_JOBS_DIR`). These folders outlive the job history's 50-entry limit. Earlier models can use their original job
+  folder while it is retained.
+- Submit a `model-from-request` job with `input: { referenceModel: "<model>" }` to draw a new catalog entry with the original
+  text, measurements and photos. A running or queued redraw of the same entry returns 409, as does a duplicate active
+  job for a project request. Previously completed jobs can be redrawn.
+
 ### Job kinds
 
 | Kind | `input` | `result` | Checks before anything is written |

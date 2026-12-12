@@ -152,7 +152,7 @@ function renderSettings(i) {
 
 // ---------- jobs ----------
 // POST /api/jobs; resolves with the job id, rejects with a readable Turkish message.
-export async function startJob(kind, input, { project: p = project, runner } = {}) {
+export async function startJob(kind, input, { project: p = project, runner, showJobs = true } = {}) {
   const i = await aiInfo(), st = runnerStatus(i, kind, runner);
   if (!st.usable) throw new Error(st.reason);
   const body = { kind, input, runner: st.runner };
@@ -162,9 +162,10 @@ export async function startJob(kind, input, { project: p = project, runner } = {
   const { id } = (await json(r)) || {};
   if (!id) throw new Error('İş başlatılamadı: sunucu iş numarası vermedi.');
   const title = kind === 'plan-from-image' ? input.name : kind === 'model-from-request' ? String(input.text || '').split('\n')[0].slice(0, 80) : null;
-  jobs.set(id, { id, kind, project: body.project || null, runner: body.runner, state: 'queued', created: Date.now(), log: [], ...(title ? { title } : {}) });
+  jobs.set(id, { id, kind, project: body.project || null, runner: body.runner, state: 'queued', created: Date.now(), log: [], ...(title ? { title } : {}), ...(input.requestKey ? { requestKey: input.requestKey } : {}) });
   if (kind === 'plan-from-image') retries.set(id, input);
-  setDockOpen(true, false); renderDock(); poll();
+  if (showJobs) setDockOpen(true, false);
+  renderDock(); poll();
   return id;
 }
 
@@ -281,6 +282,16 @@ function renderDock() {
   if (focusId) ul.querySelector(`.job[data-id="${CSS.escape(focusId)}"] [data-a="${focusA}"]`)?.focus(); // re-render keeps focus
   dispatchEvent(new CustomEvent('ai-jobs')); // start.js redraws its ghost cards
 }
+export function modelRequestJobs() {
+  const byRequest = new Map();
+  for (const job of jobs.values()) {
+    if (job.kind !== 'model-from-request' || job.project !== project || !job.requestKey) continue;
+    const previous = byRequest.get(job.requestKey);
+    if (!previous || job.created >= previous.created) byRequest.set(job.requestKey, job);
+  }
+  return byRequest;
+}
+
 // Running or queued plan-from-image jobs, for the start screen's ghost cards.
 export const planJobs = () => [...jobs.values()].filter((j) => j.kind === 'plan-from-image' && isActive(j)).map((j) => ({ id: j.id, title: jobTitle(j), state: j.state }));
 export const openDock = () => { setDockOpen(true); renderDock(); };
@@ -358,6 +369,7 @@ function initAppHooks() {
     const run = runnerStatus(i, 'model-from-request').runner;
     const bar = $('#reqBarRunner'), row = $('#reqRunRow'), draw = $('#reqDraw');
     if (bar) bar.hidden = !i;
+    if ($('#reqBatch')) $('#reqBatch').hidden = !i;
     if (row) row.hidden = !i;
     if (draw) draw.hidden = !i;
     document.querySelectorAll('.ai-pick').forEach((g) => {
@@ -402,10 +414,10 @@ export async function requestRunner() {
   if (!st.usable) throw new Error(st.reason);
   return st.runner;
 }
-export async function drawRequest(r, photos, runner) {
+export async function drawRequest(r, photos, runner, showJobs = true) {
   const pics = await photos().catch(() => []);
-  await startJob('model-from-request', requestInput(r, await Promise.all(pics.map(shrinkData))), { runner });
-  flash(`Model çizimi başladı (${RUNNERS[runner] || runner}): ${r.name}`);
+  await startJob('model-from-request', requestInput(r, await Promise.all(pics.filter(Boolean).slice(0, MAX_IMAGES).map(shrinkData))), { runner, showJobs });
+  if (showJobs) flash(`Model çizimi başladı (${RUNNERS[runner] || runner}): ${r.name}`);
 }
 // "Yapay zekâ ile çiz" / "Yeniden çiz" for one catalog request row; photos() resolves to the request's photos as data URLs.
 export function reqButton(r, photos, ensureKey, isDrawn = false) {
@@ -420,7 +432,7 @@ export function reqButton(r, photos, ensureKey, isDrawn = false) {
       await drawRequest(r, photos, runner);
     }
     catch (e) { flash(e.message); }
-    b.disabled = false;
+    b.disabled = isActive(modelRequestJobs().get(r.requestKey));
   };
   return b;
 }

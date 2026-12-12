@@ -194,13 +194,42 @@
     .setpanes { min-height: 0; }
   }
   /* start screen (start.js): project cards */
-  body.start > :not(#start, #newModal, #setModal, #aiJobs, .ask-dialog, script) { display: none !important; }
+  body.start > :not(#start, #newModal, #setModal, #aiJobs, #catalogDetail, .ask-dialog, script) { display: none !important; }
   body.start { display: block; overflow: auto; }
   #start[hidden] { display: none; }
   #start > header .brand { flex: 1; }
   #startMsg { margin: 14px 18px 0; color: #b3261e; } #startMsg:empty { display: none; }
   #projGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; padding: 18px; }
-  #startCatalog { padding: 0 18px 24px; } #startCatalog h2 { margin: 0 0 12px; } #startCatSearch { display: block; width: min(360px, 100%); margin: 6px 0 14px; } #startCatGrid .card { cursor: default; } #startCatGrid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+  #startCatalog { margin: 12px 18px 28px; padding: clamp(14px, 2.5vw, 28px); background: var(--panel); border: 1px solid var(--line); border-radius: 16px; }
+  .catalog-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 18px; }
+  .catalog-head h2 { margin: 0; font-size: 23px; }
+  .catalog-filters { display: grid; grid-template-columns: minmax(160px, 2fr) repeat(3, minmax(120px, 1fr)); gap: 10px; max-width: 860px; }
+  .catalog-filters label, .catalog-form label { display: grid; gap: 4px; font-weight: 600; }
+  .catalog-filters input, .catalog-filters select, .catalog-form :is(input,textarea) { box-sizing: border-box; width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; font-weight: 400; }
+  #startCatCount { display: block; margin: 12px 0; color: var(--mute); }
+  #startCatGrid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 156px), 1fr)); gap: 10px; }
+  #startCatGrid .card { position: relative; width: 100%; cursor: pointer; padding: 8px; border-radius: 12px; }
+  #startCatGrid .card:hover { border-color: var(--acc); }
+  #startCatGrid .card b { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+  #startCatGrid .card img { display: block; }
+  #startCatGrid .card .aib { position: absolute; top: 14px; left: auto; right: 14px; background: #59429c; color: white; }
+  .catalog-dialog { width: min(560px, calc(100% - 32px)); max-height: calc(100% - 32px); box-sizing: border-box; padding: 18px; border: 1px solid var(--line); border-radius: 16px; color: var(--ink); background: var(--panel); }
+  .catalog-dialog::backdrop { background: #22262a88; }
+  .catalog-dialog .catalog-head { margin-bottom: 12px; }
+  .catalog-dialog h2 { font-size: 19px; }
+  .catalog-form { display: grid; gap: 10px; }
+  .catalog-form textarea { resize: vertical; }
+  .catalog-preview { display: block; width: 100%; height: 160px; object-fit: contain; background: var(--soft); border-radius: 8px; }
+  .catalog-references { display: flex; flex-wrap: wrap; gap: 6px; }
+  .catalog-references img { display: block; width: 64px; height: 64px; object-fit: cover; border-radius: 6px; }
+  #reqBatch { margin: 8px 0; }
+  #reqBatch button { padding: 4px 8px; }
+  #reqBatchStatus, .req .req-select { grid-column: 1 / -1; color: var(--mute); }
+  .req .req-select[hidden] { display: none; }
+  .req-state { display: block; }
+  .req-state:empty { display: none; }
+  .req .req-select { display: flex; gap: 6px; align-items: center; }
+  @media (max-width: 640px) { .catalog-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } #startCatGrid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 130px), 1fr)); } }
   .proj { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
   .proj svg { width: 100%; aspect-ratio: 4 / 3; background: var(--soft); border-radius: 8px; cursor: pointer; }
   .proj svg .wall { stroke: var(--ink); stroke-linecap: square; fill: none; } .proj svg .room { fill: #e9e2d6; }
@@ -615,6 +644,10 @@
       <summary><b>Katalog istekleri</b> <small id="reqCount"></small></summary>
       <div id="claudeLimit" hidden></div>
       <div class="pill ai-pick" id="reqBarRunner" role="radiogroup" aria-label="Yapay zekâ çalıştırıcısı" hidden><button type="button" role="radio" aria-checked="false" data-runner="claude-code">Claude</button><button type="button" role="radio" aria-checked="false" data-runner="codex">Codex</button><button type="button" role="radio" aria-checked="false" data-runner="gemini">Gemini</button><button type="button" role="radio" aria-checked="false" data-runner="api">API</button></div>
+      <div id="reqBatch" hidden>
+        <div class="row"><button id="reqSelectAll" type="button">Bekleyenleri seç</button><button id="reqBatchGo" type="button" class="on" disabled>Seçilenleri çiz</button></div>
+        <small id="reqBatchStatus" role="status"></small>
+      </div>
       <div id="reqList"></div>
       <button id="reqOpen" class="btnlike">+ Yeni çizim isteği</button>
       <div id="reqModal" hidden><div id="reqBox" role="dialog" aria-label="Yeni çizim isteği"><header><h2>Yeni çizim isteği</h2><button class="x" aria-label="Kapat">✕</button></header>
@@ -763,7 +796,7 @@
       </div>
     </div>
     </div>
-    <div id="modelModal" hidden><div id="modelBox" role="dialog" aria-label="Model detayı"><header><h2></h2><button class="add">Ekle</button><button class="x" aria-label="Kapat">✕</button></header><p></p><div class="mv"></div></div></div>
+    <div id="modelModal" hidden><div id="modelBox" role="dialog" aria-label="Model detayı"><header><h2></h2><button class="add">Ekle</button><button class="product" type="button">Ürün bilgileri</button><button class="x" aria-label="Kapat">✕</button></header><p></p><div class="mv"></div></div></div>
     <div id="viewer" hidden><header><b></b><small>sürükle = döndür · tekerlek = yakınlaş · sağ tık = kaydır</small><button class="x" aria-label="Kapat">✕</button></header></div>
     <div id="rpModal" hidden role="dialog" aria-label="Render"><div id="rpCanvas"></div><div class="rp-bar"><i id="rpBar"></i></div><small id="rpStat"></small><div class="row"><button id="rpFinish" title="Şimdiki görüntüyü galeriye kaydet">Bitir ve kaydet</button><button id="rpStop" class="danger">Vazgeç</button></div><div id="rpAsk" class="row" hidden role="alertdialog" aria-labelledby="rpAskQ"><span id="rpAskQ"></span><button id="rpAskSave" class="on">Kaydet ve kapat</button><button id="rpAskDrop" class="danger">Kaydetmeden kapat</button><button id="rpAskGo">Devam et</button></div></div>
     <div id="rpView" hidden role="dialog" aria-label="Render"><img alt="Render"><div class="row"><b id="rpViewInfo"></b><button id="rpAgain">Bu açıdan yeniden render</button><a id="rpDl" class="btn" download>İndir</a><button id="rpDel" class="danger">Sil</button><button id="rpViewX">Kapat</button></div></div>
@@ -784,8 +817,46 @@
   <header><h1 class="brand">Homeplot · Projeler</h1><button id="startSet" title="Yapay zekâ ayarları">Ayarlar</button><button id="restoreProject">Yedekten aç</button><input id="restoreFile" type="file" accept=".json,application/json" hidden><button id="newProj" class="on">Yeni proje</button></header>
   <p id="startMsg" role="alert"></p>
   <div id="projGrid" aria-label="Projeler"></div>
-  <section id="startCatalog"><h2>Katalog</h2><label for="startCatSearch">Model ara</label><input id="startCatSearch" type="search" placeholder="Model veya kategori"><div id="startCatGrid" class="cat-grid"></div></section>
+  <section id="startCatalog" aria-labelledby="startCatTitle">
+    <div class="catalog-head"><h2 id="startCatTitle">Katalog</h2><button id="catalogBatchOpen" class="on" type="button" hidden>Toplu model üret</button></div>
+    <div class="catalog-filters">
+      <label>Model ara<input id="startCatSearch" type="search" placeholder="Ad veya marka"></label>
+      <label>Kategori<select id="startCatCategory"><option value="">Tümü</option></select></label>
+      <label>Kaynak<select id="startCatSource"><option value="">Tümü</option><option value="builtin">Yerleşik</option><option value="ai">Yapay zekâ</option><option value="user">Modellerim</option><option value="glb">Diğer GLB</option></select></label>
+      <label>Sırala<select id="startCatSort"><option value="name">Ada göre</option><option value="category">Kategoriye göre</option></select></label>
+    </div>
+    <small id="startCatCount" role="status">Katalog yükleniyor…</small>
+    <div id="startCatGrid" class="cat-grid"></div>
+    <dialog id="catalogBatch" class="catalog-dialog" aria-labelledby="catalogBatchTitle">
+      <div class="catalog-head"><h2 id="catalogBatchTitle">Toplu model üret</h2><form method="dialog"><button aria-label="Kapat">✕</button></form></div>
+      <form id="catalogBatchForm" class="catalog-form">
+        <label>Her satıra bir model yaz. Ölçüleri cm olarak ekleyebilirsin.
+          <textarea name="models" rows="7" placeholder="Meşe TV ünitesi, 180 × 40 × 50 cm&#10;Siyah kitaplık, 80 × 30 × 190 cm" required></textarea>
+        </label>
+        <button type="submit" class="on">Sıraya al</button>
+        <small id="catalogBatchStatus" role="status"></small>
+        <ul id="catalogBatchErrors" hidden></ul>
+      </form>
+    </dialog>
+  </section>
 </div>
+    <dialog id="catalogDetail" class="catalog-dialog" aria-labelledby="catalogDetailTitle">
+      <div class="catalog-head"><h2 id="catalogDetailTitle"></h2><form method="dialog"><button aria-label="Kapat">✕</button></form></div>
+      <form id="catalogProductForm" class="catalog-form">
+        <img class="catalog-preview" id="catalogDetailImage" alt="">
+        <span id="catalogDetailInfo"></span>
+        <label>Ürün linki<input name="link" type="url" placeholder="https://…" maxlength="2048"></label>
+        <label>Marka<input name="brand" maxlength="100"></label>
+        <label>Fiyat (₺)<input name="price" type="number" min="0" step="0.01"></label>
+        <div class="row"><button type="submit" class="on">Ürün bilgilerini kaydet</button><a id="catalogProductLink" target="_blank" rel="noopener noreferrer" hidden>Ürün sayfası ↗</a></div>
+        <div id="catalogReferenceBlock" hidden>
+          <h3>Çizim referansları</h3><div id="catalogReferences" class="catalog-references"></div>
+          <button type="button" id="catalogRegenerate">Yeniden çiz</button>
+          <small id="catalogReferenceStatus" role="status"></small>
+        </div>
+        <small id="catalogProductStatus" role="status"></small>
+      </form>
+    </dialog>
 <div id="newModal" hidden><form id="newBox" role="dialog" aria-modal="true" aria-labelledby="newTitle" data-step="1" data-kind="rect">
   <header><button type="button" class="linkb" id="newBack" hidden>← Geri</button><h2 id="newTitle">Yeni proje</h2><button type="button" class="x" aria-label="Kapat">✕</button></header>
   <div id="newStep1">
@@ -847,7 +918,7 @@
       if (g !== gen) return;
       if (v === null) v = n;
       else if (localStorage.getItem('ev-livereload') === '0') v = n; // turned off in ⚙ Ayarlar
-      else if (n !== v && !window.evHold && !document.activeElement?.matches('input, textarea, select, [contenteditable]')) location.reload();
+      else if (n !== v && !window.evHold && !window.evCatalogSubmitting && !document.querySelector('.catalog-dialog[open]') && !document.activeElement?.matches('input, textarea, select, [contenteditable]')) location.reload();
     } catch {}
   }, 1000);
 })();

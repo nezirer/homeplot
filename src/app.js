@@ -19,7 +19,9 @@ import { WALL_H, WALLS, OPENINGS, ROOMS, DEFAULT_ITEMS, PLAN, PLAN_ETAG, PROJECT
 import { keys as projectKeys, HOME } from './projects.js';
 import { CATALOG, DETAIL, mat, loadModels, loadGlb, parseGlb, registerUserModel, unregisterUserModel } from './catalog.js';
 import { validateMeta, checkSize, makeId, storeModel, deleteModel, allModels, readPack, PACK } from './usermodels.js';
+import { loadCatalogProducts } from './catalog-products.js';
 await loadModels(); // GLB models join CATALOG before the save is loaded and built
+loadCatalogProducts(CATALOG);
 import { migrate, freshState as fresh, OLD_WALL_COLOR, mm, shiftSnapshot, addShift, importDesign } from './state.js';
 import { initProducts, renderProductFields } from './products.js';
 import { renumberPaint, cutIndexed, copyIndexed, pickFace, roomWallFaces } from './structure-geo.js';
@@ -30,7 +32,8 @@ import * as structure from './structure.js';
 import { initStructTab } from './struct-tab.js';
 import { footprint, labelPoint, freeSpot, passageZones } from './measure-geo.js';
 import { initRender } from './render.js';
-import { initAI, reqButton, drawRequest, requestRunner } from './ai-ui.js';
+import { isActive, STATES } from './ai-ui-logic.js';
+import { initAI, aiInfo, reqButton, drawRequest, modelRequestJobs, requestRunner } from './ai-ui.js';
 import { modals, MOD, ask } from './dialogs.js';
 
 const $ = (s) => document.querySelector(s);
@@ -1249,7 +1252,7 @@ const keys = {};
 // typing into a field (note, request, panel inputs…) must never trigger a shortcut
 const typing = (e) => e.target instanceof Element && !!e.target.closest('input, select, textarea, [contenteditable]:not([contenteditable="false"])');
 addEventListener('keydown', (e) => {
-  if (typing(e) || R.studio || e.target.closest?.('#cameraMenu, #ptBtn')) return; // the render studio covers the view: no shortcuts behind it
+  if (typing(e) || R.studio || $('#catalogDetail').open || e.target.closest?.('#cameraMenu, #ptBtn')) return; // the render studio covers the view: no shortcuts behind it
   keys[e.code] = true;
   if (['Digit1', 'Digit2', 'Digit3'].includes(e.code)) return setMode(+e.code.slice(5));
   if ((e.metaKey || e.ctrlKey) && e.code === 'KeyZ') { e.preventDefault(); return e.shiftKey ? redo() : undo(); }
@@ -1707,6 +1710,11 @@ function showModel(id) { // double-clicked catalog card: the model from every si
     const f = document.createElement('figure'), img = new Image(), c = document.createElement('figcaption');
     img.src = url; img.alt = d.name; img.onclick = () => showPhoto(url); c.textContent = 'İstek fotoğrafı'; f.append(img, c); grid.append(f);
   });
+  box.querySelector('.product').onclick = async () => {
+    const { openCatalogDetail } = await import('./catalog-studio.js');
+    $('#modelModal').hidden = true;
+    openCatalogDetail(id, () => renderProductFields(selected));
+  };
   box.querySelector('.add').onclick = () => { $('#modelModal').hidden = true; addItem(id); };
   $('#modelModal').hidden = false;
 }
@@ -2045,26 +2053,96 @@ const drawn = (r) => Object.values(CATALOG).some((d) => matchesRequest(d, r));
 const reqText = () => ['# Katalog istekleri', ...reqs().map((r) => `${r.id}. [${drawn(r) ? 'çizildi' : 'bekliyor'}] ${r.name} · ${r.cat} · ${[r.w, r.d, r.h].map((v) => v || '?').join(' × ')} cm (en × derinlik × yükseklik)` +
   `${r.text.trim() ? '\n   ' + r.text.trim().replace(/\n/g, '\n   ') : ''}${r.photos.length ? `\n   fotoğraf: ${r.photos.map((p) => `${NOTES_DIR}${p}.jpg`).join(', ')}` : ''}`)].join('\n');
 const syncReqFile = () => mirror('istekler.md', reqText(), reqs().length > 0);
+const selectedRequests = new Set();
+let submittingRequests = false;
+function syncRequestBatch() {
+  const jobs = modelRequestJobs();
+  const batch = $('#reqBatch');
+  for (const row of $('#reqList').children) {
+    const id = Number(row.dataset.request), job = jobs.get(row.dataset.requestKey), active = isActive(job);
+    const check = row.querySelector('input');
+    if (active) selectedRequests.delete(id);
+    check.checked = selectedRequests.has(id);
+    check.disabled = submittingRequests || active;
+    check.parentElement.hidden = batch.hidden;
+    const action = row.querySelector('.ai');
+    action.disabled = submittingRequests || active;
+    row.querySelector('.req-state').textContent = job ? STATES[job.state] || '' : '';
+  }
+  const count = reqs().filter((r) => selectedRequests.has(r.id)).length;
+  $('#reqSelectAll').disabled = submittingRequests;
+  const go = $('#reqBatchGo');
+  go.disabled = submittingRequests || !count;
+  go.textContent = count ? `${count} isteği çiz` : 'Seçilenleri çiz';
+}
+async function submitRequestBatch() {
+  if (submittingRequests) return;
+  const list = reqs().filter((r) => selectedRequests.has(r.id) && !isActive(modelRequestJobs().get(r.requestKey)));
+  if (!list.length) return;
+  const status = $('#reqBatchStatus');
+  submittingRequests = window.evCatalogSubmitting = true;
+  syncRequestBatch();
+  try {
+    const runner = await requestRunner();
+    let accepted = 0;
+    const failed = [];
+    for (const r of list) {
+      try {
+        ensureRequestKey(r);
+        $('#reqList').querySelector(`[data-request="${r.id}"]`)?.setAttribute('data-request-key', r.requestKey);
+        await drawRequest(r, () => Promise.all(r.photos.map(photoData)), runner, false);
+        selectedRequests.delete(r.id);
+        accepted++;
+      } catch (err) {
+        failed.push(`${r.name} — ${err.message}`);
+      }
+      status.textContent = `${accepted}/${list.length} istek sıraya alındı.`;
+    }
+    if (failed.length) status.textContent += ' ' + failed.join(' · ');
+  } catch (err) {
+    status.textContent = err.message;
+  } finally {
+    submittingRequests = window.evCatalogSubmitting = false;
+    syncRequestBatch();
+  }
+}
+function ensureRequestKey(r) {
+  if (!r.requestKey) { r.requestKey = crypto.randomUUID(); save(false); }
+}
 function renderReqs() {
   const list = $('#reqList'); list.innerHTML = '';
   $('#reqCount').textContent = reqs().length ? `${reqs().filter((r) => !drawn(r)).length} bekliyor` : '';
   for (const r of reqs()) {
     const row = document.createElement('div'); row.className = 'req' + (drawn(r) ? ' done' : '');
+    row.dataset.request = r.id;
+    row.dataset.requestKey = r.requestKey || '';
     const t = document.createElement('div');
     const b = document.createElement('b'); b.textContent = `${r.id}. ${r.name}`;
     const size = [r.w, r.d, r.h].every(Boolean) ? ` · ${r.w} × ${r.d} × ${r.h} cm` : '';
     const m = document.createElement('small'); m.textContent = `${r.cat}${size} · ${drawn(r) ? 'çizildi' : 'bekliyor'}${r.photos.length ? ` · ${r.photos.length} foto` : ''}`;
     const x = document.createElement('button'); x.textContent = '✕'; x.title = 'İsteği sil (Geri al ile döner)';
-    x.onclick = () => { state.requests = reqs().filter((q) => q !== r); save(); renderReqs(); syncReqFile(); };
-    t.append(b, m); row.append(t, x);
+    x.onclick = () => { selectedRequests.delete(r.id); state.requests = reqs().filter((q) => q !== r); save(); renderReqs(); syncReqFile(); };
+    const status = document.createElement('small'); status.className = 'req-state';
+    t.append(b, m, status); row.append(t, x);
+    const label = document.createElement('label'); label.className = 'req-select';
+    const check = document.createElement('input'); check.type = 'checkbox';
+    check.setAttribute('aria-label', `Toplu çizim için seç: ${r.name}`);
+    check.onchange = () => {
+      if (check.checked) selectedRequests.add(r.id); else selectedRequests.delete(r.id);
+      syncRequestBatch();
+    };
+    label.append(check, 'Toplu çizime seç');
+    row.append(label);
     const ph = document.createElement('div'); ph.className = 'req-ph';
     r.photos.forEach(async (id) => { const url = await photoURL(id), img = new Image(); img.src = url; img.alt = r.name; img.onclick = () => showPhoto(url); ph.append(img); });
     row.append(ph);
     row.append(reqButton(r, () => Promise.all(r.photos.map(photoData)), () => {
-      if (!r.requestKey) { r.requestKey = crypto.randomUUID(); save(false); }
+      ensureRequestKey(r);
+      row.dataset.requestKey = r.requestKey;
     }, drawn(r))); // AI job: model-from-request
     list.append(row);
   }
+  syncRequestBatch();
 }
 let reqPics = []; // files picked for the open request dialog
 function reqErr(msg) { const e = $('#reqErr'); e.textContent = msg || ''; e.hidden = !msg; }
@@ -2128,7 +2206,7 @@ function bindNoteBox() {
   $('#lightbox').onclick = () => ($('#lightbox').hidden = true);
   $('#modelModal').onclick = (e) => { if (e.target.id === 'modelModal' || e.target.classList.contains('x')) $('#modelModal').hidden = true; };
   addEventListener('keydown', (e) => { // Esc closes the topmost overlay first
-    if (e.code !== 'Escape') return;
+    if (e.code !== 'Escape' || $('#catalogDetail').open) return;
     const top = ['#lightbox', '#viewer', '#modelModal', '#reqModal', '#umModal', '#notesPanel'].map($).find((x) => !x.hidden);
     if (top) top.hidden = true; else if (!$('#noteBox').hidden) closeNote();
   });
@@ -2140,6 +2218,14 @@ function bindNoteBox() {
   $('#umModal').onclick = (e) => { if (e.target.id === 'umModal' || e.target.classList.contains('x')) $('#umModal').hidden = true; };
   $('#notesBtn').onclick = () => { const on = $('#notesPanel').hidden; if (on && editNote) { save(); closeNote(); } setNotesPanel(on); };
   $('#notesClose').onclick = () => setNotesPanel(false);
+  $('#reqBatchGo').onclick = submitRequestBatch;
+  $('#reqSelectAll').onclick = () => {
+    const jobs = modelRequestJobs();
+    for (const r of reqs()) if (!drawn(r) && !isActive(jobs.get(r.requestKey))) selectedRequests.add(r.id);
+    syncRequestBatch();
+  };
+  addEventListener('ai-jobs', syncRequestBatch);
+  aiInfo().then(syncRequestBatch);
   $('#reqAdd').onclick = () => addReq(false);
   $('#reqDraw').onclick = () => addReq(true);
   $('#reqOpen').onclick = openReq;

@@ -31,6 +31,8 @@ export function runnerStatus(info, kind, runner) {
 // Known server errors (ai/jobs.py, ai/providers.py, ai/claude_code.py: English) → a Turkish sentence for the user; the raw
 // text stays available behind "Ayrıntı". Order matters: the first match wins.
 const ERRORS = [
+  [/drawing is already queued or running/i, 'Bu model için sırada veya çalışan bir çizim var.'],
+  [/catalog drawing reference not found/i, 'Bu modelin çizim kaydı bulunamadı.'],
   [/^cancelled$/i, 'İş iptal edildi.'],
   [/changed while the job ran/i, 'Plan iş sürerken değişti (uygulamada bir düzenleme?); hiçbir şey değiştirilmedi.'],
   [/did not pass validation|adds plan errors|is not JSON|did not write|output did not/i, 'Yapay zekânın sonucu denetimden geçmedi; hiçbir şey değiştirilmedi. Yeniden dene ya da ipucunu netleştir.'],

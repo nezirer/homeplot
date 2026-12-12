@@ -11,6 +11,8 @@ from .files import project_lock, write_atomic  # the same per-project lock serve
 KEEP = 50
 JOB_ID = re.compile(r'^[a-z0-9-]{6,40}$')
 PID = re.compile(r'^[a-z0-9-]{2,40}$')
+MODEL_ID = re.compile(r'^[a-z0-9-]{1,64}$')
+REFERENCE_FILE = re.compile(r'^(?:photo|request)-[1-8]\.(?:jpg|png|webp)$')
 KINDS = ('plan-from-image', 'model-from-request', 'fix-notes')
 NOTES_MAX, NOTE_PHOTOS = 50000, 12  # fix-notes input: the notes text and photos the browser sends
 NOTE_PHOTO = re.compile(r'^n\d+-[A-Za-z0-9_-]{0,80}\.jpg$')
@@ -259,6 +261,7 @@ class Manager:
         self.root = root
         self.valid_plan, self.dump_plan = valid_plan, dump_plan
         self.dir = os.environ.get('HOMEPLOT_JOBS_DIR') or os.path.join(root, 'jobs')
+        self.references = os.path.join(self.dir, 'catalog-references')
         self.jobs = {}  # id -> job dict (the public record)
         self.private = {}  # id -> { cancel: Event, input: dict (decoded) }
         self.lock = threading.Lock()
@@ -381,7 +384,7 @@ class Manager:
         if isinstance(pid, str) and PID.match(pid) and pid != 'ev':
             shutil.rmtree(os.path.join(self.root, 'projects', pid), ignore_errors=True)
         mid = pend.get('model')
-        if isinstance(mid, str) and PID.match(mid):
+        if isinstance(mid, str) and MODEL_ID.fullmatch(mid):
             self.drop_model(mid)
         j.pop('pending', None)
 
@@ -425,20 +428,33 @@ class Manager:
             raise Unavailable('Gemini CLI is not installed or does not support the required flags')
         jid = time.strftime('%Y%m%d-%H%M%S-') + ''.join(secrets.choice(string.ascii_lowercase + string.digits) for _ in range(6))
         j = {'id': jid, 'kind': kind, 'project': project, 'runner': runner, 'state': 'queued', 'created': now_ms(), 'log': []}
+        if kind == 'model-from-request':
+            for key in ('request', 'requestKey', 'referenceModel'):
+                if key in clean:
+                    j[key] = clean[key]
         title = self.title(kind, project, clean)
         if title:
             j['title'] = title  # what the user calls it (the new project's name, the request's first line, the project's name)
         d = os.path.join(self.dir, jid)
-        os.makedirs(d, mode=0o700)
-        for name, b in files:
-            with open(os.path.join(d, name), 'wb') as f:
-                f.write(b)
-        with open(os.path.join(d, 'input.json'), 'w', encoding='utf-8') as f:
-            json.dump(clean, f, ensure_ascii=False, indent=1)
         with self.lock:
+            for key in ('requestKey' if 'requestKey' in j else 'request', 'referenceModel'):
+                if key in j and any(old['kind'] == kind and old['project'] == project
+                                    and old.get(key) == j[key] and old['state'] in ('queued', 'running')
+                                    for old in self.jobs.values()):
+                    raise Unavailable('a drawing is already queued or running for this model or request')
+            os.makedirs(d, mode=0o700)
+            try:
+                for name, b in files:
+                    with open(os.path.join(d, name), 'wb') as f:
+                        f.write(b)
+                with open(os.path.join(d, 'input.json'), 'w', encoding='utf-8') as f:
+                    json.dump(clean, f, ensure_ascii=False, indent=1)
+                self.save_record(j)
+            except BaseException:
+                shutil.rmtree(d, ignore_errors=True)
+                raise
             self.jobs[jid] = j
             self.private[jid] = {'cancel': threading.Event(), 'input': clean, 'files': [n for n, _ in files]}
-            self.save_record(j)
             self.prune()
         self.q.put(jid)
         return jid
@@ -514,7 +530,56 @@ class Manager:
             clean['scale'], clean['sizes'] = check_scale(inp['scale'], sizes), sizes
         return files, clean
 
+    def reference_dir(self, mid):
+        return os.path.join(self.references, mid)
+
+    def read_reference(self, mid):
+        if not isinstance(mid, str) or not MODEL_ID.fullmatch(mid):
+            raise BadInput('invalid catalog model id')
+        folder = self.reference_dir(mid)
+        if not os.path.isfile(os.path.join(folder, 'input.json')):
+            # Earlier builds can still be redrawn while their original job is retained.
+            original = next((j for j in self.list() if j['kind'] == 'model-from-request'
+                             and j['state'] == 'done' and j.get('result', {}).get('model') == mid), None)
+            if original:
+                folder = os.path.join(self.dir, original['id'])
+        try:
+            with open(os.path.join(folder, 'input.json'), encoding='utf-8') as f:
+                inp = json.load(f)
+            files = sorted(n for n in os.listdir(folder) if REFERENCE_FILE.fullmatch(n))
+        except FileNotFoundError:
+            raise BadInput('catalog drawing reference not found') from None
+        return folder, inp, files
+
+    def reference_photo(self, mid, number):
+        folder, _, files = self.read_reference(mid)
+        if not 1 <= number <= len(files):
+            raise BadInput('reference photo not found')
+        name = files[number - 1]
+        with open(os.path.join(folder, name), 'rb') as f:
+            return f.read(), MIME[name.rsplit('.', 1)[1]]
+
+    def archive_reference(self, jid, mid, inp, photos):
+        folder = self.reference_dir(mid)
+        self.mkdir(folder)
+        for name in photos:
+            shutil.copyfile(os.path.join(self.dir, jid, name), os.path.join(folder, name))
+        write_atomic(os.path.join(folder, 'input.json'), json.dumps(inp, ensure_ascii=False))
+
     def check_model_from_request(self, project, inp):
+        if 'referenceModel' in inp:
+            mid = inp['referenceModel']
+            folder, original, names = self.read_reference(mid)
+            clean = {k: original[k] for k in ('text', 'requestText', 'w', 'd', 'h') if k in original}
+            clean['referenceModel'] = mid
+            files = []
+            try:
+                for name in names:
+                    with open(os.path.join(folder, name), 'rb') as f:
+                        files.append((name, f.read()))
+            except FileNotFoundError:
+                raise BadInput('catalog drawing reference not found') from None
+            return files, clean
         req, text = inp.get('request'), inp.get('text', '')
         if req is not None and (not isinstance(req, int) or isinstance(req, bool) or req < 1):
             raise BadInput('request must be a request id')
@@ -897,6 +962,8 @@ class Manager:
             ids |= {n[:-4] for n in os.listdir(src_dir) if n.endswith('.mjs')}
         if os.path.isdir(md):
             ids |= {n[:-4] for n in os.listdir(md) if n.endswith('.glb')}
+        if os.path.isdir(self.references):
+            ids |= set(os.listdir(self.references))
         return {str(i).lower() for i in ids}
 
     def model_errors(self, src):
@@ -926,6 +993,7 @@ class Manager:
         return errs
 
     def drop_model(self, mid):
+        shutil.rmtree(self.reference_dir(mid), ignore_errors=True)
         for p in (os.path.join(self.root, 'models', 'src', mid + '.mjs'), os.path.join(self.root, 'models', mid + '.glb')):
             if os.path.isfile(p):
                 os.remove(p)
@@ -939,21 +1007,29 @@ class Manager:
         except (OSError, ValueError, TypeError):
             pass
 
-    def install_model(self, jid, mid, src, meta, glb, request_info):
+    def install_model(self, job, mid, built, inp, photos):
         """Moves a validated build into models/: source, GLB, manifest entry (atomic), recorded as pending first."""
+        jid, meta = job['id'], built['meta']
         md = os.path.join(self.root, 'models')
         if mid in self.taken_model_ids():
             raise RuntimeError(f'model id {mid} was taken meanwhile')
         self.set_pending(jid, {'model': mid})
         try:
-            self.write_model(md, mid, src, meta, glb, request_info)
+            self.archive_reference(jid, mid, inp, photos)
+            extra = {'referencePhotos': len(photos)}
+            if 'requestKey' in inp:
+                extra.update(requestProject=job['project'], requestKey=inp['requestKey'])
+            if 'referenceModel' in inp:
+                meta = {**meta, 'req': None}
+                extra['referenceModel'] = inp['referenceModel']
+            self.write_model(md, mid, built['src'], meta, built['glb'], extra)
         except BaseException:
             self.drop_model(mid)
             self.set_pending(jid, None)
             raise
 
     @staticmethod
-    def write_model(md, mid, src, meta, glb, request_info):
+    def write_model(md, mid, src, meta, glb, extra):
         os.makedirs(os.path.join(md, 'src'), exist_ok=True)
         write_atomic(os.path.join(md, 'src', mid + '.mjs'), src)
         tmp = os.path.join(md, f'.{mid}.glb.tmp')
@@ -968,8 +1044,7 @@ class Manager:
             manifest = {}
         if not isinstance(manifest, dict):
             raise RuntimeError('models/models.json is not an object')
-        manifest[mid] = {**{k: meta[k] for k in sandbox.META_KEYS if k in meta},
-                         **request_info, 'glb': f'models/{mid}.glb', 'ai': True}
+        manifest[mid] = {**{k: meta[k] for k in sandbox.META_KEYS if k in meta}, 'glb': f'models/{mid}.glb', 'ai': True, **extra}
         write_atomic(mp, json.dumps(manifest, indent=2, ensure_ascii=False) + '\n')
 
     def run_model_from_request(self, j, priv):
@@ -1066,8 +1141,7 @@ class Manager:
         # the id comes from the model's own name: the request's first line can be any sentence ("Yüksek doğrulukta istiyorum.")
         mid = slug(built['meta'].get('name', ''), lambda i: i in self.taken_model_ids(), mid)
         self.log(jid, f'installing as {mid}')
-        request_info = {'requestProject': j['project'], 'requestKey': inp['requestKey']} if 'requestKey' in inp else {}
-        self.install_model(jid, mid, built['src'], built['meta'], built['glb'], request_info)
+        self.install_model(j, mid, built, inp, photos)
         if not self.finish(jid, state='done', result={'model': mid}):  # cancelled meanwhile: take it back
             self.drop_model(mid)
             self.set_pending(jid, None)

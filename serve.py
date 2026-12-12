@@ -43,6 +43,7 @@ RENDER_FILE = re.compile(r'^/projects/([a-z0-9-]{2,40})/renders/((\d{10,14})-([a
 SIGS = {'jpg': b'\xff\xd8\xff', 'png': b'\x89PNG'}
 HOME = 'ev'  # the user's own home: never deleted
 JOB_PATH = re.compile(r'^/api/jobs/([a-z0-9-]{6,40})$')
+REFERENCE_PATH = re.compile(r'^/api/catalog/([a-z0-9-]{1,64})/references(?:/([1-8]))?$')
 JOB_CANCEL = re.compile(r'^/api/jobs/([a-z0-9-]{6,40})/cancel$')
 JOB_UNDO = re.compile(r'^/api/jobs/([a-z0-9-]{6,40})/undo$')
 JOBS_MAX = 40 * 1024 * 1024  # a job body carries up to 4 images of 8 MB as base64
@@ -405,6 +406,16 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if m:
             j = JOBS.get(m[1])
             return self.send_json(200, j) if j else self.send_error(404, 'no such job')
+        m = REFERENCE_PATH.fullmatch(path)
+        if m:
+            try:
+                if m[2] is None:
+                    _, _, files = JOBS.read_reference(m[1])
+                    return self.send_json(200, {'photos': len(files)})
+                body, mime = JOBS.reference_photo(m[1], int(m[2]))
+            except (ai_jobs.BadInput, FileNotFoundError):
+                return self.send_error(404, 'no such reference photo')
+            return self.send_body(200, body, mime)
         if path.startswith('/api/'):
             return self.send_error(404, 'unknown API path')
         if self.path == '/__projects':
