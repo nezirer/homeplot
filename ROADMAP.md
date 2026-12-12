@@ -16,6 +16,7 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   adds missing ones in any project).
 - **Furniture**: catalog with search and room filters, drag, resize, rotate, duplicate, lock built-ins; GLB pipeline
   (`models/`), user-added `.glb` models, model export/import.
+- **Plan symbols**: doors as gaps with swing arcs, windows and balcony doors as gaps with glazing lines.
 - **Surfaces**: per-face wall paint (plan and 3D), floor per room, CC0 photo textures.
 - **Notes and requests**: pins with photos on plan/3D, catalog requests with sizes and photos, mirrored to `notlar/`
   for agents.
@@ -62,9 +63,6 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   `walls.js`, `items.js`, `catalog-ui.js`, `notes.js`, with `app.js` keeping only setup and wiring; parallel changes
   then stop colliding in one file. Shared state goes through a small context object, as `render.js` and `measure.js`
   already do; needs a browser pass of every mode after each step.
-- Windows in the plan view: a window or balcony door is invisible in plan mode once it is not selected (parapet and
-  lintel cover the gap seen from above), so after placing one it looks as if it was never added. Draw them like doors:
-  a gap in the wall with the usual glazing lines.
 - Yapı panel position: with the Yapı tool on, its panel (Duvar çiz, Kapı ekle, Pencere ekle, Odaları duvarlardan
   oluştur) opens off to the right of the toolbar instead of centred under it; it should line up with `#tools`.
 - Render studio as a modal: today it covers the whole screen; open it as a large centred window over the app with

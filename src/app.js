@@ -329,14 +329,17 @@ function buildWalls() {
     let cur = 0;
     for (const c of cuts) {
       if (c.s > cur) pieces.push([cur, c.s, 0, wallH]);
-      if (c.z0 > 0.01) pieces.push([c.s, c.e, 0, c.z0]);
-      if (c.z1 < wallH - 0.01) pieces.push([c.s, c.e, c.z1, wallH, c.kind !== 'W' && c.kind !== 'G']); // over a door: hidden in plan, which reads as a cut
+      const glazed = c.kind === 'W' || c.kind === 'G';
+      // plan = a cut below the lintels: doors read as gaps, windows as a gap with the glazing symbol (planWindow)
+      if (c.z0 > 0.01) pieces.push([c.s, c.e, 0, c.z0, glazed]);
+      if (c.z1 < wallH - 0.01) pieces.push([c.s, c.e, c.z1, wallH, true]);
+      if (glazed) planWindow(w, t, c);
       if (c.kind === 'W') {
-        addAll(glazing(w, t, c.s, c.e, c.z0, c.z1).meshes);
+        addAll(glazing(w, t, c.s, c.e, c.z0, c.z1).meshes.map(planHide));
         addWindowSill(w, t, c);
       } else if (c.kind === 'G') {
         const gz = glazing(w, t, c.s, c.e, 0, c.z1, true);
-        addAll(gz.meshes);
+        addAll(gz.meshes.map(planHide));
         gz.glass.forEach((g) => colliders.push(rectOf(g)));
       } else {
         const fd = t + 0.03, f = 0.05; // door casing
@@ -392,7 +395,18 @@ function addWindowSill(w, t, c) {
   const a = Math.min(t, 0.08) / 2, b = t / 2 + 0.03, off = (a + b) / 2;
   const m = boxAlongWall(w, b - a, c.s - 0.02, c.e + 0.02, c.z0 - 0.01, c.z0 + 0.02, floorTexture('Gri mermer'));
   m.position.x += -uy * sgn * off; m.position.z -= ux * sgn * off;
-  wallGroup.add(m);
+  wallGroup.add(planHide(m));
+}
+// plan symbol of a window / balcony door: both wall faces and the glass line across the gap, jambs closed (plan mode only)
+function planWindow(w, t, c) {
+  const [x1, y1, x2, y2] = w, L = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1) / L, uy = (y2 - y1) / L;
+  const p = (a, k) => new THREE.Vector3(x1 + ux * a - uy * k, 0.02, -(y1 + uy * a + ux * k));
+  const pts = [];
+  for (const k of [-t / 2, 0, t / 2]) pts.push(p(c.s, k), p(c.e, k));
+  for (const a of [c.s, c.e]) pts.push(p(a, -t / 2), p(a, t / 2));
+  const l = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), SWING_MAT);
+  l.userData.plan = 'only'; l.visible = mode === 1;
+  wallGroup.add(l);
 }
 const HANDLE_MAT = new THREE.MeshStandardMaterial({ color: '#1a1a1a', roughness: 0.4, metalness: 0.4 });
 const PANEL_MAT = new THREE.MeshStandardMaterial({ color: '#fbfbf9', roughness: 0.45 });
