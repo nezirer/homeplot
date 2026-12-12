@@ -170,6 +170,10 @@ def dump_plan(p):
     return '{\n' + ',\n'.join(f'  {j(k)}: {val(v)}' for k, v in p.items()) + '\n}\n'
 
 
+def plan_etag(body):
+    return '"' + hashlib.sha256(body).hexdigest() + '"'
+
+
 def project_list():
     out = []
     for e in sorted(os.scandir(PROJECTS), key=lambda e: e.name) if os.path.isdir(PROJECTS) else []:
@@ -309,10 +313,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if self.command != 'HEAD':
             self.wfile.write(body)
 
-    def send_body(self, code, body, ctype='text/plain'):
+    def send_body(self, code, body, ctype='text/plain', etag=None):
         self.send_response(code)
         self.send_header('Content-Type', ctype)
         self.send_header('Content-Length', str(len(body)))
+        if etag is not None:
+            self.send_header('ETag', etag)
         self.end_headers()
         self.wfile.write(body)
 
@@ -414,6 +420,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         m = RENDER_DIR.match(self.path.split('?')[0])
         if m:
             return self.send_body(200, json.dumps(render_list(m[1])).encode(), 'application/json')
+        m = PLAN_PUT.match(path)
+        if m:
+            try:
+                with open(os.path.join(PROJECTS, m[1], 'plan.json'), 'rb') as f:
+                    body = f.read()
+            except OSError:
+                return self.send_error(404, 'no such plan')
+            return self.send_body(200, body, 'application/json', plan_etag(body))
         super().do_GET()
 
     def put_plan(self, pid):
@@ -428,13 +442,25 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.send_error(400, 'bad plan (needs name, wallH 1-10, faceWalls, openings, rooms, defaultItems; '
                                         'names 1-80 characters without < > or control characters)')
         create = (self.headers.get('If-None-Match') or '').strip() == '*'  # create-only: never replace another project
+        expected = self.headers.get('If-Match')
         folder = os.path.join(PROJECTS, pid)
+        path = os.path.join(folder, 'plan.json')
+        body = dump_plan(plan).encode('utf-8')
         with lock_for(('project', pid)):
-            if create and os.path.exists(os.path.join(folder, 'plan.json')):
+            if create and os.path.exists(path):
                 return self.send_error(412, 'project exists')
+            if expected is not None:
+                try:
+                    with open(path, 'rb') as f:
+                        current = plan_etag(f.read())
+                except FileNotFoundError:
+                    current = None
+                if expected != current:
+                    return self.send_error(412, 'plan changed')
             os.makedirs(folder, exist_ok=True)
-            write_atomic(os.path.join(folder, 'plan.json'), dump_plan(plan).encode('utf-8'))
+            write_atomic(path, body)
         self.send_response(204)
+        self.send_header('ETag', plan_etag(body))
         self.end_headers()
 
     def put_render(self, m):

@@ -531,6 +531,14 @@ class Manager:
                 size[k] = v
         clean = {'text': text.strip(), **size}
         files = self.images(inp.get('photos', []), 0, 4, 'photo')
+        key = inp.get('requestKey')
+        if key is not None:
+            if not (project and req is not None and text.strip() and isinstance(key, str) and
+                    re.fullmatch(r'[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}', key)):
+                raise BadInput('requestKey requires a UUID, project, request and text')
+            # A browser submission already has the current text and photos. A numbered mirror may refer to an older request.
+            clean.update(request=req, requestKey=key)
+            return files, clean
         block = self.request_block(project, req) if req is not None else None
         if req is not None and block is None:
             # the notes mirror (notlar/…/istekler.md) is only written by a localhost tab: when the browser sent the
@@ -931,21 +939,21 @@ class Manager:
         except (OSError, ValueError, TypeError):
             pass
 
-    def install_model(self, jid, mid, src, meta, glb):
+    def install_model(self, jid, mid, src, meta, glb, request_info):
         """Moves a validated build into models/: source, GLB, manifest entry (atomic), recorded as pending first."""
         md = os.path.join(self.root, 'models')
         if mid in self.taken_model_ids():
             raise RuntimeError(f'model id {mid} was taken meanwhile')
         self.set_pending(jid, {'model': mid})
         try:
-            self.write_model(md, mid, src, meta, glb)
+            self.write_model(md, mid, src, meta, glb, request_info)
         except BaseException:
             self.drop_model(mid)
             self.set_pending(jid, None)
             raise
 
     @staticmethod
-    def write_model(md, mid, src, meta, glb):
+    def write_model(md, mid, src, meta, glb, request_info):
         os.makedirs(os.path.join(md, 'src'), exist_ok=True)
         write_atomic(os.path.join(md, 'src', mid + '.mjs'), src)
         tmp = os.path.join(md, f'.{mid}.glb.tmp')
@@ -960,7 +968,8 @@ class Manager:
             manifest = {}
         if not isinstance(manifest, dict):
             raise RuntimeError('models/models.json is not an object')
-        manifest[mid] = {**{k: meta[k] for k in sandbox.META_KEYS if k in meta}, 'glb': f'models/{mid}.glb', 'ai': True}  # drawn by an AI job: the catalog card says so
+        manifest[mid] = {**{k: meta[k] for k in sandbox.META_KEYS if k in meta},
+                         **request_info, 'glb': f'models/{mid}.glb', 'ai': True}
         write_atomic(mp, json.dumps(manifest, indent=2, ensure_ascii=False) + '\n')
 
     def run_model_from_request(self, j, priv):
@@ -1057,7 +1066,8 @@ class Manager:
         # the id comes from the model's own name: the request's first line can be any sentence ("Yüksek doğrulukta istiyorum.")
         mid = slug(built['meta'].get('name', ''), lambda i: i in self.taken_model_ids(), mid)
         self.log(jid, f'installing as {mid}')
-        self.install_model(jid, mid, built['src'], built['meta'], built['glb'])
+        request_info = {'requestProject': j['project'], 'requestKey': inp['requestKey']} if 'requestKey' in inp else {}
+        self.install_model(jid, mid, built['src'], built['meta'], built['glb'], request_info)
         if not self.finish(jid, state='done', result={'model': mid}):  # cancelled meanwhile: take it back
             self.drop_model(mid)
             self.set_pending(jid, None)

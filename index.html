@@ -432,8 +432,16 @@
   .aifs { border: 0; margin: 0; padding: 0; min-width: 0; } .aifs:disabled { opacity: .5; }
   .aioff { margin: 0 0 8px; padding: 8px 10px; border-radius: 8px; background: #fdf0e6; color: #7a3a10; font-weight: 500; } .aioff[hidden] { display: none; }
   .aioff small { display: block; font-weight: 400; color: var(--mute); margin-top: 2px; }
-  #aiRunner { max-width: 100%; flex-wrap: wrap; } #aiRunner button[aria-checked=true] { background: var(--acc); color: var(--acc-ink); box-shadow: 0 1px 3px rgba(0,0,0,.15); } /* the chosen runner must stand out */
-  .aifs:enabled #aiRunner button:disabled { text-decoration: line-through; }
+  #aiRunner, .ai-pick { max-width: 100%; flex-wrap: wrap; } #aiRunner button[aria-checked=true], .ai-pick button[aria-checked=true] { background: var(--acc); color: var(--acc-ink); box-shadow: 0 1px 3px rgba(0,0,0,.15); } /* the chosen runner must stand out */
+  .aifs:enabled #aiRunner button:disabled, .ai-pick button:disabled { text-decoration: line-through; opacity: .5; }
+  .ai-pick { display: flex; gap: 2px; margin: 0 0 8px; } .ai-pick[hidden] { display: none; }
+  .ai-pick button { flex: 1; padding: 4px 6px; font-size: 12px; white-space: nowrap; }
+  .req-run { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .req-run[hidden] { display: none; }
+  .req-run > span { font-size: 13px; color: var(--mute); font-weight: 500; }
+  .req-run .ai-pick { margin: 0; flex: 0 1 auto; }
+  .req-actions { display: flex; gap: 8px; } .req-actions button { flex: 1; }
+  .req-actions button.on { background: var(--acc); color: var(--acc-ink); border-color: var(--acc); font-weight: 600; }
   #setBox .set input[type=url], #setBox .set input[type=text], #setBox .set input[type=password] { font: inherit; width: 220px; max-width: 100%; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
   #setBox .set .row { flex: none; }
   #setBox .ok { color: #2f8a4a; } #setBox .bad { color: #b3261e; }
@@ -606,6 +614,7 @@
     <details id="catalogRequests">
       <summary><b>Katalog istekleri</b> <small id="reqCount"></small></summary>
       <div id="claudeLimit" hidden></div>
+      <div class="pill ai-pick" id="reqBarRunner" role="radiogroup" aria-label="Yapay zekâ çalıştırıcısı" hidden><button type="button" role="radio" aria-checked="false" data-runner="claude-code">Claude</button><button type="button" role="radio" aria-checked="false" data-runner="codex">Codex</button><button type="button" role="radio" aria-checked="false" data-runner="gemini">Gemini</button><button type="button" role="radio" aria-checked="false" data-runner="api">API</button></div>
       <div id="reqList"></div>
       <button id="reqOpen" class="btnlike">+ Yeni çizim isteği</button>
       <div id="reqModal" hidden><div id="reqBox" role="dialog" aria-label="Yeni çizim isteği"><header><h2>Yeni çizim isteği</h2><button class="x" aria-label="Kapat">✕</button></header>
@@ -614,8 +623,9 @@
           <label class="btn photo-add">Fotoğraf ekle <small>ya da yapıştır / sürükle</small><input type="file" id="reqFiles" accept="image/*" multiple hidden></label>
           <div id="reqThumbs"></div>
           <small>Modelin boyutlarını yerleştirdikten sonra düzenleyebilirsin.</small>
+          <div class="req-run" id="reqRunRow" hidden><span>Çalıştırıcı</span><div class="pill ai-pick" id="reqRunner" role="radiogroup" aria-label="Yapay zekâ çalıştırıcısı"><button type="button" role="radio" aria-checked="false" data-runner="claude-code">Claude</button><button type="button" role="radio" aria-checked="false" data-runner="codex">Codex</button><button type="button" role="radio" aria-checked="false" data-runner="gemini">Gemini</button><button type="button" role="radio" aria-checked="false" data-runner="api">API</button></div></div>
           <small id="reqErr" role="alert" hidden></small>
-          <button id="reqAdd">Gönder <small data-kbd="↵">⌘↵</small></button>
+          <div class="req-actions"><button id="reqAdd" type="button">Listeye ekle</button><button id="reqDraw" type="button" class="on" hidden>Yapay zekâ ile çiz <small data-kbd="↵">⌘↵</small></button></div>
         </div>
       </div></div>
     </details>
