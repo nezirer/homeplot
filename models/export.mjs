@@ -14,7 +14,7 @@
 // both parents hand it files. Not covered: CPU and memory use (the parent's timeout and --max-old-space-size), disk
 // use of the output folder (the parent's size check), process.exit, and reading the few allowed files.
 //
-//   node models/export.mjs <id>                        models/src/<id>.mjs -> models/<id>.glb + models.json entry
+//   node models/export.mjs <id> [--ai]                 models/src/<id>.mjs -> models/<id>.glb + models.json entry (--ai: AI-drawn)
 //   node models/export.mjs --sandbox <src.mjs> <out>   internal: the sandboxed build (out/model.glb, out/entry.json).
 //                                                      Only under the permission flags of sandboxArgs(); ai/jobs.py
 //                                                      starts it the same way and installs the result itself.
@@ -99,7 +99,8 @@ async function exportId(id) {
     writeFileSync(path.join(here, `${id}.glb`), glb);
     const manifestPath = path.join(here, 'models.json');
     const manifest = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, 'utf8')) : {};
-    manifest[id] = { ...entry.meta, glb: `models/${id}.glb` };
+    // --ai (the glb workflow) marks an AI-drawn model for the catalog card; a re-export keeps the mark
+    manifest[id] = { ...entry.meta, glb: `models/${id}.glb`, ...(process.argv.includes('--ai') || manifest[id]?.ai ? { ai: true } : {}) };
     writeFileSync(manifestPath + '.tmp', JSON.stringify(manifest, null, 2) + '\n');
     renameSync(manifestPath + '.tmp', manifestPath);
     process.stdout.write((r.stdout || '').replace(/^models\/model\.glb/m, `models/${id}.glb`));

@@ -181,3 +181,28 @@ test('scale input follows the API contract; removing an image drops and re-index
   assert.deepEqual(dropImage(list, 1).map((e) => e.image), [0, 1]);
   assert.deepEqual(dropImage(list, 0).map((e) => e.image), [1]);
 });
+
+test('jobProgress: step line, Claude activity, elapsed time and bar; nothing for finished jobs', async () => {
+  const { jobProgress } = await import('../src/ai-ui-logic.js');
+  assert.equal(jobProgress({ state: 'done' }), null);
+  assert.equal(jobProgress({ state: 'queued' }).text, 'Sırada bekliyor…');
+  const p = jobProgress({ state: 'running', started: 1000, progress: { stage: 'review', step: 4, of: 7, round: 1, rounds: 2, activity: { tool: 'Read', target: 'render-1.png' } } }, 76000);
+  assert.equal(p.text, 'Adım 4/7 · Kıyas 1/2: fotoğrafla karşılaştırılıyor');
+  assert.equal(p.detail, 'Claude render-1.png okuyor');
+  assert.equal(p.elapsed, '1:15');
+  assert.ok(Math.abs(p.done - 300 / 7) < 1e-9 && Math.abs(p.cur - 100 / 7) < 1e-9);
+  const q = jobProgress({ state: 'running', progress: { stage: '<x>', step: 99, of: 3, activity: { tool: 'Bash' } } });
+  assert.equal(q.text, 'Adım 3/3 · Çalışıyor'); assert.equal(q.detail, 'Claude: Bash'); assert.equal(q.elapsed, '');
+  assert.equal(jobProgress({ state: 'running' }).text, 'Çalışıyor');
+});
+
+test('limitText: usage of the 5-hour and weekly windows, reset time, warning, age', async () => {
+  const { limitText } = await import('../src/ai-ui-logic.js');
+  assert.equal(limitText(null).text, 'Claude limiti henüz bilinmiyor');
+  const now = 1797110000000, lim = { at: now - 5 * 60000, windows: { five_hour: { used: 0.74, resetsAt: 1797120000, status: 'allowed' }, seven_day: { used: 0.452, resetsAt: 1797314400 } } };
+  const t = limitText(lim, now);
+  assert.match(t.text, /^Claude limiti: 5 saat %74 \(\d\d:\d\d'da sıfırlanır\) · Hafta %45$/);
+  assert.equal(t.age, '5 dk önce'); assert.equal(t.used, 74); assert.equal(t.warn, false);
+  const full = limitText({ at: now, windows: { five_hour: { used: 1, status: 'rejected', resetsAt: 1 } } }, now);
+  assert.equal(full.text, 'Claude limiti: 5 saat %100 · doldu'); assert.equal(full.warn, true); assert.equal(full.age, 'az önce');
+});

@@ -4,9 +4,10 @@
 # the repository. The CLI is locked down as far as its flags allow (see ARGS); a `claude` without them is refused.
 # The prompt goes in on stdin (no command-line length limit).
 # HOMEPLOT_CLAUDE overrides the executable (tests: a path that does not exist = runner unavailable).
-import atexit, json, os, shutil, subprocess, threading, time
+import atexit, json, os, queue, shutil, subprocess, tempfile, threading, time
 
-from . import sandbox
+from . import config, sandbox
+from .files import write_atomic
 
 _cache = {'t': 0, 'v': None}
 _lock = threading.Lock()
@@ -55,7 +56,8 @@ def flags():
 
 
 def args(exe, optional):
-    a = [exe, '-p', '--output-format', 'json', '--restricted', '--tools', ','.join(TOOLS), '--allowedTools', ','.join(TOOLS),
+    # stream-json (needs --verbose): one event per line, so the job shows what Claude is doing and the usage limit
+    a = [exe, '-p', '--output-format', 'stream-json', '--verbose', '--restricted', '--tools', ','.join(TOOLS), '--allowedTools', ','.join(TOOLS),
          '--disallowedTools', 'Bash,WebFetch,WebSearch', '--permission-mode', 'dontAsk',
          '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}']
     if '--safe-mode' in optional:
@@ -83,9 +85,10 @@ def _kill_all():
         kill(p)
 
 
-def run(prompt, cwd, cancelled, log, limit=1800, started=None):
+def run(prompt, cwd, cancelled, log, limit=1800, started=None, activity=None):
     """Runs `claude -p` in the folder `cwd` (the job's throwaway work folder) with the prompt on stdin.
-    Returns the final result text. Raises RuntimeError on failure. `cancelled()` is polled; a cancel kills the process."""
+    Returns the final result text. Raises RuntimeError on failure. `cancelled()` is polled; a cancel kills the process.
+    `activity(tool, target)` hears each tool call (e.g. 'Read', 'photo-1.jpg'); usage limits are kept (last_limit())."""
     exe = executable()
     if not exe:
         raise RuntimeError('Claude Code (the `claude` command) was not found')
@@ -97,33 +100,126 @@ def run(prompt, cwd, cancelled, log, limit=1800, started=None):
     p = subprocess.Popen(a, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=sandbox.claude_env(),
                          text=True, encoding='utf-8', errors='replace')
     _live.add(p)
+    lines, err = queue.Queue(), []
+
+    def feed():
+        try:
+            p.stdin.write(prompt)
+            p.stdin.close()
+        except (OSError, ValueError):
+            pass
+
+    def pump():
+        for line in p.stdout:
+            lines.put(line)
+        lines.put(None)
+    for f in (feed, pump, lambda: err.append(p.stderr.read())):
+        threading.Thread(target=f, daemon=True).start()
+    result, tail = None, []
     try:
         if started:
             started(p)  # lets a cancel kill the process at once
-        start, inp = time.time(), prompt
+        start = time.time()
         while True:
             try:
-                out, err = p.communicate(inp, timeout=0.5)
+                line = lines.get(timeout=0.5)
+            except queue.Empty:
+                line = ''
+            if line is None:
                 break
-            except subprocess.TimeoutExpired:
-                inp = None  # stdin was written and closed by the first call
-                if cancelled() or time.time() - start > limit:
-                    kill(p)
-                    p.communicate()
-                    if cancelled():
-                        raise RuntimeError('cancelled')
-                    raise RuntimeError(f'Claude Code did not finish within {limit // 60} minutes')
+            if line.strip():
+                tail = (tail + [line.strip()[-1000:]])[-5:]
+                ev = _event(line)
+                if ev.get('type') == 'result':
+                    result = ev
+                elif ev.get('type') == 'rate_limit_event':
+                    save_limit(ev.get('rate_limit_info'))
+                elif ev.get('type') == 'assistant' and activity:
+                    for c in ((ev.get('message') or {}).get('content') or []):
+                        if isinstance(c, dict) and c.get('type') == 'tool_use':
+                            inp = c.get('input') if isinstance(c.get('input'), dict) else {}
+                            target = inp.get('file_path') or inp.get('pattern') or ''
+                            activity(str(c.get('name') or '')[:40], os.path.basename(str(target))[:80])
+            if cancelled() or time.time() - start > limit:
+                kill(p)
+                p.wait()
+                if cancelled():
+                    raise RuntimeError('cancelled')
+                raise RuntimeError(f'Claude Code did not finish within {limit // 60} minutes')
+        p.wait()
     finally:
         _live.discard(p)
-    try:
-        r = json.loads(out)
-    except ValueError:
-        r = None
+    if cancelled():  # killed from outside (the job's cancel): not a Claude failure
+        raise RuntimeError('cancelled')
+    r = result
     if not isinstance(r, dict):
-        tail = (err or out or '').strip()[-500:]
-        raise RuntimeError(f'Claude Code exited with code {p.returncode}: {tail}')
+        t = ((err[0] if err else '') or '\n'.join(tail)).strip()[-500:]
+        raise RuntimeError(f'Claude Code exited with code {p.returncode}: {t}')
     if r.get('total_cost_usd') is not None:
         log(f'Claude Code finished: {r.get("num_turns", "?")} turns, ${r["total_cost_usd"]:.2f} equivalent')
     if r.get('is_error') or p.returncode:
         raise RuntimeError('Claude Code failed: ' + str(r.get('result') or r.get('subtype') or p.returncode)[:500])
     return str(r.get('result') or '')
+
+
+def _event(line):
+    try:
+        ev = json.loads(line)
+    except ValueError:
+        return {}
+    return ev if isinstance(ev, dict) else {}
+
+
+# ---------- usage limit of the subscription (from the CLI's rate_limit_event) ----------
+WINDOWS = ('five_hour', 'seven_day')
+LIMIT_STATES = ('allowed', 'allowed_warning', 'rejected')
+
+
+def limit_path():
+    return os.path.join(config.home(), 'claude-limit.json')
+
+
+def save_limit(info):
+    """Keeps only numbers and known words of the CLI's rate_limit_info: { at, status, windows: { five_hour: { used, resetsAt } } }."""
+    if not isinstance(info, dict):
+        return
+    num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) < 1e13
+    wins = {}
+    for k, w in (info.get('unifiedWindows') or {}).items() if isinstance(info.get('unifiedWindows'), dict) else ():
+        if k in WINDOWS and isinstance(w, dict):
+            wins[k] = {'used': w['utilization'] if num(w.get('utilization')) else None,
+                       'resetsAt': int(w['resetsAt']) if num(w.get('resetsAt')) else None,
+                       'status': w.get('status') if w.get('status') in LIMIT_STATES else None}
+    if not wins and info.get('rateLimitType') in WINDOWS:
+        wins[info['rateLimitType']] = {'used': None, 'resetsAt': int(info['resetsAt']) if num(info.get('resetsAt')) else None,
+                                       'status': info.get('status') if info.get('status') in LIMIT_STATES else None}
+    rec = {'at': int(time.time() * 1000), 'status': info.get('status') if info.get('status') in LIMIT_STATES else None, 'windows': wins}
+    try:
+        config.make_home(config.home())
+        write_atomic(limit_path(), json.dumps(rec))
+    except OSError:
+        pass
+
+
+def last_limit():
+    """The last usage limit seen (any job or probe), or None."""
+    try:
+        with open(limit_path(), encoding='utf-8') as f:
+            r = json.load(f)
+        return r if isinstance(r, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+_probe_lock = threading.Lock()
+
+
+def probe():
+    """A one-word claude run in an empty throwaway folder, only to read the usage limit. Returns last_limit()."""
+    with _probe_lock:
+        d = os.path.realpath(tempfile.mkdtemp(prefix='homeplot-limit-'))
+        try:
+            run('Reply with the single word ok. Do not use any tool.', d, lambda: False, lambda s: None, limit=120)
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+    return last_limit()

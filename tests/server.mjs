@@ -18,7 +18,8 @@ export const freePort = () => new Promise((ok) => { const s = createServer().lis
 // env: extra environment (a key set to undefined is removed). Returns { base, port, proc, home, fetch, stop }.
 export async function startServer({ env = {}, wait = '/__projects' } = {}) {
   const port = await freePort(), home = fs.mkdtempSync(path.join(os.tmpdir(), 'homeplot-home-'));
-  const e = { ...process.env, HOMEPLOT_HOME: home, HOMEPLOT_TOKEN: TOKEN, ...env };
+  // jobs in the temp home too: the repo's jobs/ belongs to a real server, whose running jobs a test server would mark failed
+  const e = { ...process.env, HOMEPLOT_HOME: home, HOMEPLOT_TOKEN: TOKEN, HOMEPLOT_JOBS_DIR: path.join(home, 'jobs'), ...env };
   for (const [k, v] of Object.entries(e)) if (v === undefined) delete e[k];
   const proc = spawn(PYTHON, ['serve.py', String(port)], { cwd: ROOT, stdio: 'ignore', env: e });
   const base = `http://127.0.0.1:${port}`;

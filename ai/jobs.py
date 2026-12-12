@@ -5,7 +5,7 @@
 # permission sandbox (sandbox.build_model); every subprocess gets a minimal environment (no API keys).
 import base64, binascii, hashlib, json, math, os, queue, re, secrets, shutil, string, struct, subprocess, tempfile, threading, time
 
-from . import claude_code, config, providers, sandbox
+from . import claude_code, config, providers, render, sandbox
 from .files import project_lock, write_atomic  # the same per-project lock serve.py takes for a plan PUT
 
 KEEP = 50
@@ -14,6 +14,7 @@ PID = re.compile(r'^[a-z0-9-]{2,40}$')
 KINDS = ('plan-from-image', 'model-from-request', 'fix-notes')
 NOTES_MAX, NOTE_PHOTOS = 50000, 12  # fix-notes input: the notes text and photos the browser sends
 NOTE_PHOTO = re.compile(r'^n\d+-[A-Za-z0-9_-]{0,80}\.jpg$')
+REVIEW_ROUNDS = 2  # model-from-request: render + compare + fix rounds after the first build (ai/render.py)
 IMAGE_MAX = 7 * 1024 * 1024  # 4 images as base64 (4 x 9.4 MB) stay under serve.py JOBS_MAX (40 MB)
 DATA_URL = re.compile(r'^data:image/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=\s]+)$')
 SIGS = {'jpeg': (b'\xff\xd8\xff',), 'png': (b'\x89PNG',), 'webp': (b'RIFF',)}
@@ -348,8 +349,21 @@ class Manager:
                 return False
             j.update(kw, finished=now_ms())
             j.pop('pending', None)
+            j.pop('progress', None)
             self.save_record(j)
             return True
+
+    def progress(self, jid, stage=None, step=None, of=None, activity=None, **extra):
+        """What the job does now, for the dock: { stage, step, of, round?, rounds?, since, activity? }. A new stage drops
+        the activity; an activity alone (a Claude tool call: { tool, target }) keeps the stage. Replaced, never mutated,
+        so a reader holding the old dict is safe."""
+        with self.lock:
+            j = self.jobs.get(jid)
+            if not j or j['state'] != 'running':
+                return
+            old = j.get('progress') or {}
+            j['progress'] = dict(old, activity=activity) if stage is None else {'stage': stage, 'step': step, 'of': of, 'since': now_ms(), **extra}
+            self.save_record(j)
 
     def set_pending(self, jid, pending):
         """Records what the job is about to install, so a restart (or a cancel) can remove it again."""
@@ -374,7 +388,8 @@ class Manager:
     # ---------- submit / cancel ----------
     def runners(self):
         c = config.load()
-        return {'claude-code': claude_code.status(), 'api': {'configured': config.api_configured(c)}}, c
+        cc, lim = claude_code.status(), claude_code.last_limit()
+        return {'claude-code': {**cc, 'limit': lim} if cc['available'] and lim else cc, 'api': {'configured': config.api_configured(c)}}, c
 
     def submit(self, body):
         """Validates a POST /api/jobs body and queues the job. Returns its id. Raises BadInput / Unavailable."""
@@ -611,7 +626,7 @@ class Manager:
         text = re.sub(r'\A\s*<!--.*?-->\s*', '', text, flags=re.S)  # a leading comment documents the placeholders
         return re.sub(r'\{\{([A-Z_]+)\}\}', lambda m: str(values[m[1]]) if m[1] in values else m[0], text)
 
-    def ask_api(self, j, priv, prompt, images, fixture, check):
+    def ask_api(self, j, priv, prompt, images, fixture, check, tag=''):
         """Model API: one call, validated by `check(text)` -> (value, errors); one retry with the errors sent back."""
         c = config.load()
         jid = j['id']
@@ -619,7 +634,7 @@ class Manager:
         for attempt in (1, 2):
             self.log(jid, f'asking {config.provider(c)} model {config.model(c)}' + (' again with the errors' if attempt == 2 else ''))
             text = self.call_abandonable(priv, lambda: providers.complete(c, None, msgs, fixture))
-            with open(os.path.join(self.dir, jid, f'answer-{attempt}.txt'), 'w', encoding='utf-8') as f:
+            with open(os.path.join(self.dir, jid, f'answer{tag}-{attempt}.txt'), 'w', encoding='utf-8') as f:
                 f.write(text)
             value, errors = check(text)
             if not errors:
@@ -661,7 +676,8 @@ class Manager:
             if priv['cancel'].is_set():
                 claude_code.kill(p)
         try:
-            return claude_code.run(prompt, work, priv['cancel'].is_set, lambda s: self.log(j['id'], s), started=started)
+            return claude_code.run(prompt, work, priv['cancel'].is_set, lambda s: self.log(j['id'], s), started=started,
+                                   activity=lambda tool, target: self.progress(j['id'], activity={'tool': tool, 'target': target}))
         finally:
             priv.pop('proc', None)
 
@@ -934,7 +950,7 @@ class Manager:
             manifest = {}
         if not isinstance(manifest, dict):
             raise RuntimeError('models/models.json is not an object')
-        manifest[mid] = {**{k: meta[k] for k in sandbox.META_KEYS if k in meta}, 'glb': f'models/{mid}.glb'}
+        manifest[mid] = {**{k: meta[k] for k in sandbox.META_KEYS if k in meta}, 'glb': f'models/{mid}.glb', 'ai': True}  # drawn by an AI job: the catalog card says so
         write_atomic(mp, json.dumps(manifest, indent=2, ensure_ascii=False) + '\n')
 
     def run_model_from_request(self, j, priv):
@@ -955,10 +971,13 @@ class Manager:
         values = {'REQUEST': req, 'REQUEST_ID': inp.get('request') if inp.get('request') is not None else 'none', 'SIZE': size,
                   'MODEL_ID': mid, 'OUTPUT_PATH': f'{mid}.mjs' if cc else '', 'IMAGES': ', '.join(photos) or '(none)', 'RUNNER': j['runner']}
         prompt = self.prompt('model-from-request', values)
+        kit = '## File contract' + prompt.split('## File contract', 1)[-1]  # the review rounds get the same rules and kit
         self.log(jid, f'model id {mid}')
         if not shutil.which('node'):
             raise RuntimeError('Node.js (`node`) is needed to export a model; install it from nodejs.org')
         built = {}
+        steps = 3 + 2 * REVIEW_ROUNDS  # draw, build, (render + review) per round, install
+        self.progress(jid, 'draw', 1, steps)
 
         def build(src):
             """First filter, then the sandboxed build in jobs/<id>/build; the result is kept in `built` until installed."""
@@ -976,6 +995,8 @@ class Manager:
             self.check_cancel(priv)
             if out:
                 self.log(jid, out.split('\n')[-1][:500])
+            if not errs and glb_external(glb):
+                errs = ['the GLB refers to outside files (a uri that is not data:); embed everything']
             if not errs:
                 errs = self.meta_errors(meta, got, inp)
             if not errs:
@@ -994,6 +1015,7 @@ class Manager:
                     return None, ['no ```js block with the model source found']
                 with open(os.path.join(d, 'model.mjs'), 'w', encoding='utf-8') as f:
                     f.write(src)
+                self.progress(jid, 'build', 2, steps)
                 return src, build(src)
 
             self.ask_api(j, priv, prompt, images, fake_name(inp.get('text'), 'model-from-request'), check)
@@ -1016,16 +1038,98 @@ class Manager:
                 shutil.rmtree(work, ignore_errors=True)
             if src is None:
                 raise RuntimeError(f'Claude Code did not write {mid}.mjs')
+            self.progress(jid, 'build', 2, steps)
             errs = build(src)
             if errs:
                 raise RuntimeError('the model did not pass validation: ' + '; '.join(errs[:10]))
+        self.review_model(j, priv, values, kit, photos, built, build, fake_name(inp.get('text'), 'model-from-request'))
         self.check_cancel(priv)
+        self.progress(jid, 'install', steps, steps)
+        # the id comes from the model's own name: the request's first line can be any sentence ("Yüksek doğrulukta istiyorum.")
+        mid = slug(built['meta'].get('name', ''), lambda i: i in self.taken_model_ids(), mid)
+        self.log(jid, f'installing as {mid}')
         self.install_model(jid, mid, built['src'], built['meta'], built['glb'])
         if not self.finish(jid, state='done', result={'model': mid}):  # cancelled meanwhile: take it back
             self.drop_model(mid)
             self.set_pending(jid, None)
             raise Cancelled()
         shutil.rmtree(os.path.join(d, 'build'), ignore_errors=True)
+
+    def review_model(self, j, priv, values, kit, photos, built, build, fixture):
+        """Up to REVIEW_ROUNDS rounds: render the current build (ai/render.py), show it beside the photos, take a corrected
+        source. A round that changes nothing, a render that fails or a fix that does not build ends the rounds; the last
+        good build stays in `built`. Never fails the job."""
+        jid, d, cc = j['id'], os.path.join(self.dir, j['id']), j['runner'] == 'claude-code'
+        mid = values['MODEL_ID']
+        for rnd in range(1, REVIEW_ROUNDS + 1):
+            self.check_cancel(priv)
+            png, steps = f'render-{rnd}.png', 3 + 2 * REVIEW_ROUNDS
+            self.progress(jid, 'render', 1 + 2 * rnd, steps, round=rnd, rounds=REVIEW_ROUNDS)
+            why = render.render(built['glb'], os.path.join(d, png), cancelled=priv['cancel'].is_set)
+            self.check_cancel(priv)
+            if why:
+                self.log(jid, f'review skipped: {why}')
+                return
+            self.log(jid, f'review {rnd}/{REVIEW_ROUNDS}: comparing the render with the photos')
+            self.progress(jid, 'review', 2 + 2 * rnd, steps, round=rnd, rounds=REVIEW_ROUNDS)
+            rv = {**values, 'ROUND': rnd, 'ROUNDS': REVIEW_ROUNDS, 'RENDER': png, 'SOURCE': built['src']}
+            try:
+                if cc:
+                    rv['OUTPUT'] = (f'The work folder holds the photos, {png}, the current source as {mid}.mjs and, read-only for '
+                                    'reference, catalog.js and models-README.md (read the images with the Read tool). If the '
+                                    f'model needs fixing, edit {mid}.mjs (change no other file); if it already matches, leave '
+                                    'it untouched. Answer with one line: what you changed, or "no change". There is no shell: '
+                                    'the server builds and renders it again.')
+                    prompt = self.prompt('model-review', rv) + '\n\n# Reference: the source rules and the primitive kit\n\n' + kit
+                    work = self.work_dir()
+                    try:
+                        for n in photos + [png]:
+                            shutil.copyfile(os.path.join(d, n), os.path.join(work, n))
+                        shutil.copyfile(os.path.join(self.root, 'src', 'catalog.js'), os.path.join(work, 'catalog.js'))
+                        shutil.copyfile(os.path.join(self.root, 'models', 'README.md'), os.path.join(work, 'models-README.md'))
+                        write_atomic(os.path.join(work, f'{mid}.mjs'), built['src'])
+                        self.run_claude(j, priv, prompt, work)
+                        self.check_cancel(priv)
+                        self.keep(jid, work, f'{mid}.mjs', f'model-review-{rnd}.mjs')
+                        src = self.read_output(work, f'{mid}.mjs', 1024 * 1024)
+                    finally:
+                        shutil.rmtree(work, ignore_errors=True)
+                    if src is None or src == built['src']:
+                        self.log(jid, f'review {rnd}: no change')
+                        return
+                    errs = build(src)
+                    if errs:
+                        self.log(jid, f'review {rnd}: the fix did not pass validation, keeping the previous model: ' + '; '.join(errs[:5]))
+                        return
+                else:
+                    rv['OUTPUT'] = ('The photos come first, the render last. Reply with the complete corrected file as one ```js '
+                                    'fenced block, or with only the word UNCHANGED if the model already matches.')
+                    prompt = self.prompt('model-review', rv) + '\n\n# Reference: the source rules and the primitive kit\n\n' + kit
+                    with open(os.path.join(d, png), 'rb') as f:
+                        shot = f.read()
+                    images = [(MIME[n.rsplit('.', 1)[1]], open(os.path.join(d, n), 'rb').read()) for n in photos] + [('image/png', shot)]
+
+                    def check(text):
+                        src = extract(text, ('js', 'javascript', 'mjs'))
+                        if src is None and 'UNCHANGED' in text.upper():
+                            return None, []
+                        if src is None:
+                            return None, ['no ```js block with the model source found (or reply UNCHANGED)']
+                        if src == built['src']:
+                            return None, []
+                        return src, build(src)
+
+                    src = self.ask_api(j, priv, prompt, images, fixture, check, f'-review-{rnd}')
+                    if src is None:
+                        self.log(jid, f'review {rnd}: no change')
+                        return
+            except Cancelled:
+                raise
+            except Exception as e:  # a failed review round keeps the model built so far
+                self.check_cancel(priv)  # a cancel that killed the run is a cancel, not a failed round
+                self.log(jid, f'review {rnd} failed, keeping the previous model: {e}')
+                return
+            self.log(jid, f'review {rnd}: model updated')
 
     # ---------- fix-notes (Claude Code only: needs a tool loop) ----------
     def run_fix_notes(self, j, priv):
@@ -1113,6 +1217,22 @@ class Manager:
                 if file_hash(plan_path) == res['afterHash']:
                     write_atomic(plan_path, before)
             raise Cancelled()
+
+
+def glb_external(glb):
+    """True when a GLB names a resource outside itself (buffers / images with a uri that is not data:): a loader
+    would fetch it (the render page, the app). A file whose JSON chunk cannot be read counts as external."""
+    try:
+        n = struct.unpack_from('<I', glb, 12)[0]
+        if glb[16:20] != b'JSON':
+            return True
+        doc = json.loads(glb[20:20 + n].decode('utf-8'))
+    except (struct.error, ValueError, UnicodeDecodeError):
+        return True
+    if not isinstance(doc, dict):
+        return True
+    return any(not isinstance(x, dict) or ('uri' in x and not str(x['uri']).startswith('data:'))
+               for k in ('buffers', 'images') for x in (doc.get(k) or []))
 
 
 def fake_name(text, default):

@@ -15,7 +15,7 @@ The app loads `models/models.json` at start and adds every entry to the catalog 
 
 ```js
 import * as THREE from 'three';
-import { B, Cy, SOFT, shade, legs, seamsV, DARK, METAL, WHITE, GLASS } from '../../catalog.js';
+import { B, Cy, SOFT, PUFF, shade, legs, seamsV, DARK, METAL, WHITE, GLASS } from '../../catalog.js';
 
 export const meta = {
   name: 'TV ünitesi', cat: 'Salon',           // cat: Salon | Hol | Yatak odası | Mutfak | Banyo
@@ -28,6 +28,8 @@ export function build(g, { w, d, h, color }) { /* add meshes to g */ }
 
 - Origin = floor centre, front faces +z, y up, metres. The model must fill exactly w × d × h.
 - Primitives: `B(g, w, h, d, x, y, z, color, { r: roughness, m: metalness, op: opacity })` rounded box,
-  `SOFT(...)` soft upholstery box, `Cy(g, rTop, rBottom, h, x, y, z, color, o)` cylinder; any THREE geometry
-  via `new THREE.Mesh` also works (lathe for turned legs, extrude for profiles). Only materials, no textures.
+  `SOFT(...)` soft upholstery box, `PUFF(g, w, h, d, x, y, z, color, { puff, round, thin, stripes, pattern })` plump
+  cushion / pillow / padded arm (bulging faces, pinched corners; stripes and patterns as crisp vertex colours),
+  `Cy(g, rTop, rBottom, h, x, y, z, color, o)` cylinder; any THREE geometry
+  via `new THREE.Mesh` also works (lathe for turned legs, extrude for profiles). Only materials and vertex colours, no textures.
 - Build from the parametric `w, d, h` so a resized item still looks right.

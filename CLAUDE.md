@@ -282,7 +282,13 @@ Design: `ARCHITECTURE.md` → AI runners; HTTP: `docs/API.md` → AI jobs.
   sources, the meta whitelist (= `models/meta.mjs`), `slug()` (= `projects.js` slug, `tests/models-sandbox.test.mjs` runs both).
   `ai/jobs.py`: one worker thread, jobs in memory (last 50) and in `jobs/<id>/` (gitignored, 0700, ids from `secrets`);
   kinds `plan-from-image` (new project only, never `ev`/existing), `model-from-request` (regex first filter, then the
-  sandboxed build, meta whitelist, size within 2 cm; the server installs source + GLB + manifest entry only after that),
+  sandboxed build, meta whitelist, size within 2 cm; then up to `REVIEW_ROUNDS` (2) review rounds: `ai/render.py` renders the
+  GLB in headless Chrome (`ai/render.html`, four views, file:// page, three.js from the CDN; `HOMEPLOT_CHROME` = path or `off`,
+  tests use `tests/fixtures/ai/fake-chrome.mjs`), prompt `model-review.md` shows it beside the photos, a changed source is
+  rebuilt and checked the same way, anything failing keeps the last good build; id = slug of the built `meta.name`; a GLB
+  naming outside files (`glb_external`) is refused; the manifest entry gets `ai: true` (catalog card badge "AI"; the `glb`
+  workflow exports with `--ai`);
+  the server installs source + GLB + manifest entry only after that),
   `fix-notes` (Claude Code only; edits a copy of plan.json, applied only if it adds no plan error and the project's plan
   did not change meanwhile; old plan in `jobs/<id>/plan-before.json`; code changes are out of scope for the one-click job).
   Its check-and-write and its undo hold the per-project lock that serve.py's plan PUT takes (`ai/files.py` `lock_for` /
@@ -307,6 +313,10 @@ Design: `ARCHITECTURE.md` → AI runners; HTTP: `docs/API.md` → AI jobs.
   open list is seen (`ev-ai-seen`, `{ id: ms }`) and not listed on a page loaded 30 s later. Cards: kind · `title`, Turkish error
   (`errorText`, raw text under "Ayrıntı"), "Projeyi aç", fix-notes "Önceki plana dön" (`POST /api/jobs/<id>/undo`), failed/cancelled
   plan jobs "Yeniden dene" (the dialog again with the same images, hint and scale; inputs kept in memory by the page that sent them).
+  Running cards show `job.progress` (`jobProgress`: step n/of, stage, Claude's current tool call from the CLI's
+  stream-json, elapsed time, a bar), never the raw log line. `#claudeLimit` under "Katalog istekleri" shows the
+  subscription's usage limit (`limitText`; `claude_code.save_limit` keeps the CLI's `rate_limit_event`, "Yenile" =
+  `POST /api/ai/claude-limit`).
   The request button and `#noteFix` send their text/photos in the job input, so they work without the `notlar/` mirror (127.0.0.1).
 - Scale step (optional) of "Kat planı fotoğrafından": each thumbnail's Ölç (or "Görselde ölç") opens `#calib` (built by `ai-ui.js` inside
   `#newModal`, own injected CSS): the uploaded image large (wheel / pinch zoom, drag pans, + − ⤢ and keys), two clicks (points draggable),
@@ -324,8 +334,10 @@ Design: `ARCHITECTURE.md` → AI runners; HTTP: `docs/API.md` → AI jobs.
 New furniture is drawn as a GLB, not as a new builder in `catalog.js`.
 
 1. Source `models/src/<id>.mjs` exports `meta` (`name, cat, w, d, h` in metres, `color, wall, req`, `light` for lamps: see Render) and
-   `build(g, { w, d, h, color })` using the primitive kit from `catalog.js` (`B`, `SOFT`, `Cy`, …) or any THREE mesh.
-   Origin = floor centre, front faces +z, y up; the model fills exactly w × d × h. Materials only, no textures.
+   `build(g, { w, d, h, color })` using the primitive kit from `catalog.js` (`B`, `SOFT`, `PUFF`, `Cy`, …) or any THREE mesh.
+   Origin = floor centre, front faces +z, y up; the model fills exactly w × d × h. Materials and vertex colours only, no
+   textures: `PUFF` = plump upholstery (bulging faces, pinched corners) with `stripes` / `pattern` as crisp vertex colours
+   (per-triangle colours on a grid aligned to the band edges, re-merged), tested in `tests/puff.test.mjs`.
 2. `node models/export.mjs <id>` builds the source in the node permission sandbox (Node 22.15+), checks `meta` against the
    whitelist in `models/meta.mjs` (keys `name` ≤ 60 chars without `<>`, `cat` one of Salon/Hol/Yatak odası/Mutfak/Banyo,
    `w/d/h` 0.01-6 m, `color` `#rrggbb`, `wall`, `req`, `light`, `link`, `price`, `brand`) and writes `models/<id>.glb` and its entry in `models/models.json`

@@ -287,6 +287,7 @@ async function initStartCatalog() {
         const category = document.createElement('span'); category.textContent = d.cat;
         const size = document.createElement('span'); size.textContent = `${Math.round(d.w * 100)} × ${Math.round(d.d * 100)} × ${Math.round(d.h * 100)} cm`;
         card.append(img, name, category, size); grid.append(card); observer.observe(img);
+        if (d.ai) card.append(Object.assign(document.createElement('i'), { className: 'aib', textContent: 'AI', title: 'Yapay zekâyla çizildi' }));
       }
       if (!grid.children.length) grid.textContent = 'Sonuç yok.';
     };
