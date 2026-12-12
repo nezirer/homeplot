@@ -24,7 +24,7 @@ let base, port;
 
 async function start(claude, jobs, extra = {}) {
   const p = await new Promise((ok) => { const s = createServer().listen(0, '127.0.0.1', () => { const q = s.address().port; s.close(() => ok(q)); }); });
-  const env = { ...process.env, HOMEPLOT_CONFIG: CONFIG, HOMEPLOT_HOME: TMP, HOMEPLOT_TOKEN: TOKEN, HOMEPLOT_JOBS_DIR: jobs, HOMEPLOT_AI_FAKE: path.join(ROOT, 'tests', 'fixtures', 'ai'), HOMEPLOT_CLAUDE: claude, HOMEPLOT_CHROME: 'off' };
+  const env = { ...process.env, HOMEPLOT_CONFIG: CONFIG, HOMEPLOT_HOME: TMP, HOMEPLOT_TOKEN: TOKEN, HOMEPLOT_JOBS_DIR: jobs, HOMEPLOT_AI_FAKE: path.join(ROOT, 'tests', 'fixtures', 'ai'), HOMEPLOT_CLAUDE: claude, HOMEPLOT_CODEX: path.join(TMP, 'no-such-codex'), HOMEPLOT_CHROME: 'off' };
   for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'HOMEPLOT_API_KEY']) delete env[k];
   Object.assign(env, extra);
   servers.push(spawn(process.env.PYTHON || 'python3', ['serve.py', String(p)], { cwd: ROOT, stdio: 'ignore', env }));
@@ -461,6 +461,41 @@ test('fix-notes (claude-code): edits a copy, the server validates and applies it
       fs.rmSync(notes, { recursive: true, force: true });
     }
   });
+
+test('codex: runs photo, catalog and notes jobs through their existing validators', async () => {
+  fs.chmodSync(FAKE_CLAUDE, 0o755);
+  const s = await start(path.join(TMP, 'no-such-claude'), path.join(TMP, 'jobs-codex'), { HOMEPLOT_CODEX: FAKE_CLAUDE, HOMEPLOT_CONFIG: path.join(TMP, 'config-codex.json'), ...SECRETS });
+  const call = (p, method, data) => fetch(s.base + p, { method, body: JSON.stringify(data) });
+  assert.equal((await (await call('/api/ai')).json()).runners.codex.available, true);
+  const cfg = await call('/api/ai/config', 'PUT', { runner: 'codex' });
+  assert.equal((await cfg.json()).config.runner, 'codex');
+  async function run(body) {
+    const r = await call('/api/jobs', 'POST', body);
+    assert.equal(r.status, 202);
+    const j = await until((await r.json()).id, undefined, s.base);
+    assert.equal(j.runner, 'codex');
+    return j;
+  }
+  const photo = await run({ kind: 'plan-from-image', input: { name: 'zz test codex plan', images: [PNG] } });
+  assert.equal(photo.state, 'done', JSON.stringify(photo));
+  const pid = photo.result.project;
+  const notes = await run({ kind: 'fix-notes', project: pid, input: {
+    notes: '1. [Yapılacak] Oda — tavan 2.6 m olsun', photos: [{ name: 'n1-b.jpg', data: 'data:image/jpeg;base64,/9j/2Q==' }],
+  } });
+  assert.equal(notes.state, 'done', JSON.stringify(notes));
+  assert.match(notes.result.summary, /wallH 2.6/);
+  const changed = JSON.parse(fs.readFileSync(path.join(ROOT, 'projects', pid, 'plan.json'), 'utf8'));
+  assert.equal(changed.wallH, 2.6);
+  const report = JSON.parse(changed.notes[0]);
+  for (const k of Object.keys(SECRETS)) assert.ok(!report.env.includes(k), k);
+  assert.ok(!report.cwd.startsWith(fs.realpathSync(ROOT)));
+  assert.equal((await call(`/api/jobs/${notes.id}/undo`, 'POST')).status, 204);
+  if (sandboxed) {
+    const model = await run({ kind: 'model-from-request', input: { text: 'zz test codex model fake:model=bypass-import', w: 1, d: 1, h: 1 } });
+    assert.equal(model.state, 'failed', JSON.stringify(model));
+    assert.match(model.error, /ERR_ACCESS_DENIED|restricted/);
+  }
+});
 
 test('model-from-request (claude-code): the source Claude writes is built in the sandbox, a bypass fails with no side effect',
   { skip: !sandboxed && 'node without --permission' }, async () => {

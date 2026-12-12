@@ -276,6 +276,8 @@ Design: `ARCHITECTURE.md` → AI runners; HTTP: `docs/API.md` → AI jobs.
   headless in a throwaway work folder outside the repo (system temp, removed after the job) holding only copies of the
   job's inputs; `--restricted`, `--tools Read,Write,Edit,Glob,Grep` (no Bash, no web), `--permission-mode dontAsk`,
   `--strict-mcp-config` with no servers, `--safe-mode` when the CLI has it; a `claude` without these flags is refused.
+  `ai/codex_cli.py`: signed-in `codex exec` with a dedicated sandbox profile for the job folder and tool network
+  access disabled. Both CLI runners use the same output files.
   The server reads back ONE output file from that folder and runs its own validators on it (never a copy the job could edit).
   `ai/sandbox.py`: minimal subprocess env (`env()`, `claude_env()`: no `*_API_KEY`/`*_TOKEN`; never `ANTHROPIC_API_KEY` to
   claude, or it bills that key instead of the subscription; `CLAUDE_CODE_OAUTH_TOKEN` passes), the node sandbox for model
@@ -289,7 +291,7 @@ Design: `ARCHITECTURE.md` → AI runners; HTTP: `docs/API.md` → AI jobs.
   naming outside files (`glb_external`) is refused; the manifest entry gets `ai: true` (catalog card badge "AI"; the `glb`
   workflow exports with `--ai`);
   the server installs source + GLB + manifest entry only after that),
-  `fix-notes` (Claude Code only; edits a copy of plan.json, applied only if it adds no plan error and the project's plan
+  `fix-notes` (Claude Code or Codex; edits a copy of plan.json, applied only if it adds no plan error and the project's plan
   did not change meanwhile; old plan in `jobs/<id>/plan-before.json`; code changes are out of scope for the one-click job).
   Its check-and-write and its undo hold the per-project lock that serve.py's plan PUT takes (`ai/files.py` `lock_for` /
   `write_atomic`, shared; `tests/plan-lock.test.mjs`). Any new writer of `projects/<id>/` takes it too.

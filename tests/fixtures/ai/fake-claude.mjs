@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Stand-in for the `claude` CLI in tests/ai.test.mjs (POSIX only): --version, --help (the flags the server needs), and
+// Stand-in for the Claude Code and Codex CLIs in tests/ai.test.mjs (POSIX only): --version, --help (the flags the server needs), and
 // `-p` with the prompt on stdin. Like the real CLI under --restricted, its file writes are confined to the working
 // directory (a write outside is refused and reported). Prompt markers:
 //   fake:slow          sleep 30 s first (cancel test)        fake:sleep2   sleep 2 s first
@@ -15,16 +15,30 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..', '..');
 const argv = process.argv.slice(2);
+const codex = argv.includes('exec');
 if (argv.includes('--version')) { console.log('9.9.9 (Claude Code)'); process.exit(0); }
 if (argv.includes('--help')) {
+  if (codex) {
+    console.log('--ignore-user-config --ignore-rules --strict-config --ephemeral --skip-git-repo-check --json');
+    process.exit(0);
+  }
   console.log('Usage: claude [options]\n  --restricted\n  --tools <tools...>\n  --allowedTools <tools...>\n  --disallowedTools <tools...>\n'
     + '  --permission-mode <mode>\n  --strict-mcp-config\n  --mcp-config <configs...>\n  --safe-mode\n  --permission-prompts <target>\n  --no-session-persistence');
   process.exit(0);
 }
-const done = (ok, result) => { console.log(JSON.stringify({ type: 'result', is_error: !ok, result, num_turns: 1, total_cost_usd: 0 })); process.exit(0); };
+const done = (ok, result) => {
+  console.log(JSON.stringify(codex ? { type: 'item.completed', item: { type: 'agent_message', text: result } }
+    : { type: 'result', is_error: !ok, result, num_turns: 1, total_cost_usd: 0 }));
+  process.exit(codex && !ok ? 1 : 0);
+};
 const arg = (k) => (argv.includes(k) ? argv[argv.indexOf(k) + 1] : undefined);
 const tools = arg('--tools') || '';
-if (!argv.includes('--restricted') || /Bash/.test(tools) || arg('--permission-mode') === 'bypassPermissions' || !argv.includes('--strict-mcp-config'))
+if (codex) {
+  for (const flag of ['--ephemeral', '--ignore-user-config', 'permissions.homeplot.network.enabled=false']) {
+    if (!argv.includes(flag)) done(false, 'missing option: ' + flag);
+  }
+  if (arg('-a') !== 'never' || argv.includes('--dangerously-bypass-approvals-and-sandbox')) done(false, 'unsafe arguments');
+} else if (!argv.includes('--restricted') || /Bash/.test(tools) || arg('--permission-mode') === 'bypassPermissions' || !argv.includes('--strict-mcp-config'))
   done(false, 'unsafe arguments: ' + argv.join(' '));
 
 const cwd = fs.realpathSync(process.cwd());
@@ -42,6 +56,11 @@ for await (const chunk of process.stdin) prompt += chunk;
 if (prompt.includes('fake:slow')) await new Promise((r) => setTimeout(r, 30000));
 if (prompt.includes('fake:sleep2')) await new Promise((r) => setTimeout(r, 2000));
 const report = { cwd, env: Object.keys(process.env).sort(), args: argv, files: fs.readdirSync(cwd).sort() };
+if (codex) {
+  const images = argv.flatMap((arg, i) => arg === '--image' ? [argv[i + 1]] : []).sort();
+  const expected = report.files.filter((n) => /^(image-|photo-|request-|n\d+-).*\.(jpg|png|webp)$/.test(n));
+  if (JSON.stringify(images) !== JSON.stringify(expected)) done(false, 'wrong attachments');
+}
 const fixturePlan = () => JSON.parse(fs.readFileSync(path.join(HERE, 'plan-from-image.txt'), 'utf8').split('```json')[1].split('```')[0]);
 
 if (prompt.includes('fake:escape')) {

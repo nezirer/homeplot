@@ -53,7 +53,7 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 
 ## In progress
 
-- **AI runners**: jobs API, Claude Code headless runner (subscription), model API runner (Anthropic,
+- **AI runners**: jobs API, Claude Code and Codex headless runners (subscriptions), model API runner (Anthropic,
   OpenAI-compatible: OpenAI, OpenRouter, Gemini, Ollama), keys on local disk, "Yapay zekâ" settings tab, jobs panel.
 - **Plan from a photo**: floor-plan image → validated new project (`tools/check-plan.mjs`, `plan` workflow), with an
   optional scale step: mark known lengths on the image (zoom/pan, touch), consistency check, m/px in the prompt, the

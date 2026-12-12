@@ -2,22 +2,27 @@
 
 export const KINDS = { 'plan-from-image': 'Kat planından proje', 'model-from-request': 'Model çizimi', 'fix-notes': 'Notları uygula' };
 export const STATES = { queued: 'Sırada', running: 'Çalışıyor', done: 'Bitti', failed: 'Başarısız', cancelled: 'İptal edildi' };
-export const RUNNERS = { 'claude-code': 'Claude Code (abonelik)', api: 'API anahtarı' };
+export const RUNNERS = { 'claude-code': 'Claude Code (abonelik)', codex: 'Codex (abonelik)', api: 'API anahtarı' };
 // Address placeholders per provider (empty field = the provider's default address on the server).
 export const BASE_HINT = { anthropic: 'https://api.anthropic.com', openai: 'https://api.openai.com/v1' };
 export const MAX_IMAGES = 4, MAX_SIDE = 2400;
 
 export const isActive = (job) => job?.state === 'queued' || job?.state === 'running';
 
-// The runner a new job would use, and whether it can run: the configured one, else Claude Code if found, else the API.
-// info = GET /api/ai body, or null when the server has no AI API.
+// Keep the automatic runner order in sync with the jobs API.
 export function runnerStatus(info, kind) {
   if (!info?.runners) return { usable: false, runner: null, reason: 'Yapay zekâ için sunucuyu yeniden başlat.' };
-  const cc = !!info.runners['claude-code']?.available, api = !!info.runners.api?.configured;
-  if (kind === 'fix-notes') return cc ? { usable: true, runner: 'claude-code' } : { usable: false, runner: null, reason: 'Notları düzeltmek için Claude Code gerekli (claude CLI bulunamadı).' };
-  const want = info.config?.runner || (api ? 'api' : 'claude-code'); // the server's own order (docs/API.md)
+  const cc = !!info.runners['claude-code']?.available, codex = !!info.runners.codex?.available, api = !!info.runners.api?.configured;
+  const cli = cc || !codex ? 'claude-code' : 'codex';
+  const preferred = info.config?.runner;
+  const want = kind === 'fix-notes' ? (preferred && preferred !== 'api' ? preferred : cli)
+    : preferred || (api ? 'api' : cli);
+  if (want === 'codex') return codex ? { usable: true, runner: want }
+    : { usable: false, runner: want, reason: 'Codex CLI kullanılamıyor. Ayarlar → Yapay zekâ.' };
   if (want === 'claude-code') return cc ? { usable: true, runner: want }
-    : { usable: false, runner: want, reason: info.config?.runner ? 'Claude Code bulunamadı: claude CLI kurulu değil. Ayarlar → Yapay zekâ.' : 'Çalıştırıcı yok: Claude Code kur ya da Ayarlar → Yapay zekâ bölümünden API anahtarı ekle.' };
+    : { usable: false, runner: want, reason: preferred === want ? 'Claude Code bulunamadı: claude CLI kurulu değil. Ayarlar → Yapay zekâ.'
+      : kind === 'fix-notes' ? 'Notları uygulamak için Claude Code veya Codex CLI gerekli.'
+      : 'Çalıştırıcı yok: Claude Code veya Codex CLI kur ya da Ayarlar → Yapay zekâ bölümünden API anahtarı ekle.' };
   return api ? { usable: true, runner: want } : { usable: false, runner: want, reason: 'API anahtarı yok. Ayarlar → Yapay zekâ bölümünden ekle.' };
 }
 
@@ -35,7 +40,9 @@ const ERRORS = [
   [/provider error \(5\d\d\)|no answer within|could not reach|not JSON$/i, 'Sağlayıcıya ulaşılamadı ya da sağlayıcı hata verdi; biraz sonra yeniden dene.'],
   [/not set up \(no API key\)/i, 'API anahtarı yok: Ayarlar → Yapay zekâ bölümünden ekle.'],
   [/claude.*(not installed|not found|does not start)|too old to run jobs/i, 'Claude Code bulunamadı ya da çok eski: kur ya da güncelle (claude update), sonra Homeplot\'u yeniden başlat.'],
-  [/did not finish within/i, 'Claude Code zamanında bitiremedi; yeniden dene.'],
+  [/Codex CLI failed/i, 'Codex işi başlatamadı ya da tamamlayamadı. Terminalde codex login ile oturumunu kontrol et.'],
+  [/Codex CLI is not installed/i, 'Codex CLI kullanılamıyor. Codex CLI’yi kur ya da güncelle.'],
+  [/did not finish within/i, 'İş zamanında bitmedi; yeniden dene.'],
   [/Node\.js|permission model/i, 'Model çizmek için Node.js 22 ya da yenisi gerekli (nodejs.org); kurup Homeplot\'u yeniden başlat.'],
   [/declined the request/i, 'Model isteği reddetti.'],
   [/cut off at \d+ tokens|returned no text/i, 'Modelin cevabı eksik geldi; yeniden dene.'],

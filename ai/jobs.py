@@ -5,7 +5,7 @@
 # permission sandbox (sandbox.build_model); every subprocess gets a minimal environment (no API keys).
 import base64, binascii, hashlib, json, math, os, queue, re, secrets, shutil, string, struct, subprocess, tempfile, threading, time
 
-from . import claude_code, config, providers, render, sandbox
+from . import claude_code, codex_cli, config, providers, render, sandbox
 from .files import project_lock, write_atomic  # the same per-project lock serve.py takes for a plan PUT
 
 KEEP = 50
@@ -389,7 +389,7 @@ class Manager:
     def runners(self):
         c = config.load()
         cc, lim = claude_code.status(), claude_code.last_limit()
-        return {'claude-code': {**cc, 'limit': lim} if cc['available'] and lim else cc, 'api': {'configured': config.api_configured(c)}}, c
+        return {'claude-code': {**cc, 'limit': lim} if cc['available'] and lim else cc, 'codex': codex_cli.status(), 'api': {'configured': config.api_configured(c)}}, c
 
     def submit(self, body):
         """Validates a POST /api/jobs body and queues the job. Returns its id. Raises BadInput / Unavailable."""
@@ -403,21 +403,24 @@ class Manager:
         if project is not None and (not isinstance(project, str) or not PID.match(project)
                                     or not os.path.isfile(os.path.join(self.root, 'projects', project, 'plan.json'))):
             raise BadInput('no such project')
-        if body.get('runner') not in (None, 'api', 'claude-code'):
-            raise BadInput('runner must be "api" or "claude-code"')
+        if body.get('runner') not in (None, *config.RUNNERS):
+            raise BadInput('runner must be "api", "claude-code" or "codex"')
         files, clean = getattr(self, 'check_' + kind.replace('-', '_'))(project, inp)
         status, c = self.runners()
         runner = body.get('runner') or c.get('runner')
+        cli = 'claude-code' if status['claude-code']['available'] or not status['codex']['available'] else 'codex'
         if kind == 'fix-notes':
-            if body.get('runner') not in (None, 'claude-code'):  # the configured default runner does not count here
-                raise BadInput('fix-notes runs on Claude Code only')
-            runner = 'claude-code'
-        if runner is None:  # auto: the model API when set up, else Claude Code
-            runner = 'api' if status['api']['configured'] else 'claude-code'
+            if body.get('runner') == 'api':
+                raise BadInput('fix-notes runs on Claude Code or Codex only')
+            runner = runner if runner in config.CLI_RUNNERS else cli
+        if runner not in config.RUNNERS:
+            runner = 'api' if status['api']['configured'] else cli
         if runner == 'api' and not status['api']['configured']:
             raise Unavailable('the model API is not set up (no API key)')
         if runner == 'claude-code' and not status['claude-code']['available']:
             raise Unavailable('Claude Code (the `claude` command) is not installed or does not start')
+        if runner == 'codex' and not status['codex']['available']:
+            raise Unavailable('Codex CLI is not installed or does not support the required flags')
         jid = time.strftime('%Y%m%d-%H%M%S-') + ''.join(secrets.choice(string.ascii_lowercase + string.digits) for _ in range(6))
         j = {'id': jid, 'kind': kind, 'project': project, 'runner': runner, 'state': 'queued', 'created': now_ms(), 'log': []}
         title = self.title(kind, project, clean)
@@ -664,9 +667,9 @@ class Manager:
             raise box['e']
         return box['v']
 
-    # ---------- Claude Code in a throwaway work folder ----------
+    # ---------- CLI runners in a throwaway work folder ----------
     def work_dir(self):
-        """A fresh folder outside the repository (system temp, 0700) for one Claude Code run: it gets only copies of the
+        """A fresh folder outside the repository (system temp, 0700) for one CLI run: it gets only copies of the
         job's inputs and read-only references, and the server reads back the one output file it names."""
         return os.path.realpath(tempfile.mkdtemp(prefix='homeplot-job-'))
 
@@ -681,8 +684,13 @@ class Manager:
         finally:
             priv.pop('proc', None)
 
+    def run_cli(self, j, priv, prompt, work, images=()):
+        if j['runner'] == 'codex':
+            return codex_cli.run(prompt, work, priv['cancel'].is_set, lambda s: self.log(j['id'], s), images)
+        return self.run_claude(j, priv, prompt, work)
+
     def keep(self, jid, work, name, as_name=None):
-        """Copies a work-folder file into the job folder (the record of what Claude wrote)."""
+        """Copies a work-folder file into the job folder (the record of what the runner wrote)."""
         src = os.path.join(work, name)
         if os.path.isfile(src) and not os.path.islink(src):
             shutil.copyfile(src, os.path.join(self.dir, jid, as_name or name))
@@ -770,9 +778,9 @@ class Manager:
         scale, sizes = inp.get('scale') or [], [tuple(x) if x else None for x in inp.get('sizes') or []]
         for g in scale_groups(scale):
             self.log(jid, f'scale: image {g["image"] + 1} {g["mpp"]:.6f} m/px from {g["n"]} measurement' + ('s' if g['n'] > 1 else ''))
-        cc = j['runner'] == 'claude-code'
+        cli = j['runner'] in config.CLI_RUNNERS
         values = {'SAMPLE_PLAN': self.sample_plan(), 'HINT': inp['hint'] or '(none)', 'NAME': inp['name'], 'SCALE': scale_prompt(scale, sizes),
-                  'OUTPUT_PATH': 'plan.json' if cc else '', 'FLOORS': self.floors(), 'IMAGES': ', '.join(imgs), 'RUNNER': j['runner']}
+                  'OUTPUT_PATH': 'plan.json' if cli else '', 'FLOORS': self.floors(), 'IMAGES': ', '.join(imgs), 'RUNNER': j['runner']}
         prompt = self.prompt('plan-from-image', values)
         candidate = os.path.join(d, 'candidate.json')
 
@@ -786,15 +794,15 @@ class Manager:
                 plan['name'] = inp['name']
             return plan, self.plan_errors(plan, candidate)
 
-        if not cc:
+        if not cli:
             with open(os.path.join(d, 'prompt.txt'), 'w', encoding='utf-8') as f:  # what the model was told (debugging, tests)
                 f.write(prompt)
             images = [(MIME[n.rsplit('.', 1)[1]], open(os.path.join(d, n), 'rb').read()) for n in imgs]
             prompt += ('\n\nThe floor plan image(s) are attached. Reply with the complete plan as one ```json fenced block.')
             plan = self.ask_api(j, priv, prompt, images, fake_name(inp.get('hint'), 'plan-from-image'), check)
         else:
-            prompt += (f'\n\nYou are in an empty work folder. The floor plan image(s): {values["IMAGES"]} (read them with the Read tool). '
-                       'Write the complete plan JSON to plan.json in this folder and nothing else. There is no shell: the '
+            prompt += (f'\n\nYou are in an empty work folder. Use the supplied floor plan images: {values["IMAGES"]}. '
+                       'Write the complete plan JSON to plan.json in this folder and nothing else. The '
                        'server checks the file with tools/check-plan.mjs after you finish.')
             with open(os.path.join(d, 'prompt.txt'), 'w', encoding='utf-8') as f:
                 f.write(prompt)
@@ -802,14 +810,14 @@ class Manager:
             try:
                 for n in imgs:
                     shutil.copyfile(os.path.join(d, n), os.path.join(work, n))
-                self.run_claude(j, priv, prompt, work)
+                self.run_cli(j, priv, prompt, work, imgs)
                 self.check_cancel(priv)
                 self.keep(jid, work, 'plan.json', 'answer.json')
                 text = self.read_output(work, 'plan.json')
             finally:
                 shutil.rmtree(work, ignore_errors=True)
             if text is None:
-                raise RuntimeError('Claude Code did not write plan.json')
+                raise RuntimeError('The runner did not write plan.json')
             plan, errs = check('```json\n' + text + '\n```')
             if errs:
                 raise RuntimeError('the plan did not pass validation: ' + '; '.join(errs[:10]))
@@ -967,9 +975,9 @@ class Manager:
         req = '\n\n'.join(x for x in (inp.get('requestText'), inp.get('text')) if x)
         if inp.get('request') is not None:
             req = f'istek {inp["request"]} (set meta.req: {inp["request"]})\n\n' + req
-        cc = j['runner'] == 'claude-code'
+        cli = j['runner'] in config.CLI_RUNNERS
         values = {'REQUEST': req, 'REQUEST_ID': inp.get('request') if inp.get('request') is not None else 'none', 'SIZE': size,
-                  'MODEL_ID': mid, 'OUTPUT_PATH': f'{mid}.mjs' if cc else '', 'IMAGES': ', '.join(photos) or '(none)', 'RUNNER': j['runner']}
+                  'MODEL_ID': mid, 'OUTPUT_PATH': f'{mid}.mjs' if cli else '', 'IMAGES': ', '.join(photos) or '(none)', 'RUNNER': j['runner']}
         prompt = self.prompt('model-from-request', values)
         kit = '## File contract' + prompt.split('## File contract', 1)[-1]  # the review rounds get the same rules and kit
         self.log(jid, f'model id {mid}')
@@ -1003,7 +1011,7 @@ class Manager:
                 built.update(src=src, meta=meta, glb=glb)
             return errs
 
-        if not cc:
+        if not cli:
             images = [(MIME[n.rsplit('.', 1)[1]], open(os.path.join(d, n), 'rb').read()) for n in photos]
             prompt += f'\n\nReply with the complete source of models/src/{mid}.mjs as one ```js fenced block.'
 
@@ -1020,9 +1028,8 @@ class Manager:
 
             self.ask_api(j, priv, prompt, images, fake_name(inp.get('text'), 'model-from-request'), check)
         else:
-            prompt += (f'\n\nYou are in a work folder holding the reference photos ({values["IMAGES"]}; read them with the Read '
-                       'tool) and, read-only for reference, catalog.js (the primitive kit) and models-README.md. Write the '
-                       f'model source to {mid}.mjs in this folder and change no other file. There is no shell: the server '
+            prompt += (f'\n\nYou are in a work folder with photos ({values["IMAGES"]}), catalog.js and models-README.md. Write the '
+                       f'model source to {mid}.mjs in this folder and change no other file. The server '
                        'builds the GLB and checks the size after you finish.')
             work = self.work_dir()
             try:
@@ -1030,14 +1037,14 @@ class Manager:
                     shutil.copyfile(os.path.join(d, n), os.path.join(work, n))
                 shutil.copyfile(os.path.join(self.root, 'src', 'catalog.js'), os.path.join(work, 'catalog.js'))
                 shutil.copyfile(os.path.join(self.root, 'models', 'README.md'), os.path.join(work, 'models-README.md'))
-                self.run_claude(j, priv, prompt, work)
+                self.run_cli(j, priv, prompt, work, photos)
                 self.check_cancel(priv)
                 self.keep(jid, work, f'{mid}.mjs', 'model.mjs')
                 src = self.read_output(work, f'{mid}.mjs', 1024 * 1024)
             finally:
                 shutil.rmtree(work, ignore_errors=True)
             if src is None:
-                raise RuntimeError(f'Claude Code did not write {mid}.mjs')
+                raise RuntimeError(f'The runner did not write {mid}.mjs')
             self.progress(jid, 'build', 2, steps)
             errs = build(src)
             if errs:
@@ -1059,7 +1066,7 @@ class Manager:
         """Up to REVIEW_ROUNDS rounds: render the current build (ai/render.py), show it beside the photos, take a corrected
         source. A round that changes nothing, a render that fails or a fix that does not build ends the rounds; the last
         good build stays in `built`. Never fails the job."""
-        jid, d, cc = j['id'], os.path.join(self.dir, j['id']), j['runner'] == 'claude-code'
+        jid, d, cli = j['id'], os.path.join(self.dir, j['id']), j['runner'] in config.CLI_RUNNERS
         mid = values['MODEL_ID']
         for rnd in range(1, REVIEW_ROUNDS + 1):
             self.check_cancel(priv)
@@ -1074,12 +1081,12 @@ class Manager:
             self.progress(jid, 'review', 2 + 2 * rnd, steps, round=rnd, rounds=REVIEW_ROUNDS)
             rv = {**values, 'ROUND': rnd, 'ROUNDS': REVIEW_ROUNDS, 'RENDER': png, 'SOURCE': built['src']}
             try:
-                if cc:
+                if cli:
                     rv['OUTPUT'] = (f'The work folder holds the photos, {png}, the current source as {mid}.mjs and, read-only for '
-                                    'reference, catalog.js and models-README.md (read the images with the Read tool). If the '
+                                    'reference, catalog.js and models-README.md. If the '
                                     f'model needs fixing, edit {mid}.mjs (change no other file); if it already matches, leave '
-                                    'it untouched. Answer with one line: what you changed, or "no change". There is no shell: '
-                                    'the server builds and renders it again.')
+                                    'it untouched. Answer with one line: what you changed, or "no change". The '
+                                    'server builds and renders it again.')
                     prompt = self.prompt('model-review', rv) + '\n\n# Reference: the source rules and the primitive kit\n\n' + kit
                     work = self.work_dir()
                     try:
@@ -1088,7 +1095,7 @@ class Manager:
                         shutil.copyfile(os.path.join(self.root, 'src', 'catalog.js'), os.path.join(work, 'catalog.js'))
                         shutil.copyfile(os.path.join(self.root, 'models', 'README.md'), os.path.join(work, 'models-README.md'))
                         write_atomic(os.path.join(work, f'{mid}.mjs'), built['src'])
-                        self.run_claude(j, priv, prompt, work)
+                        self.run_cli(j, priv, prompt, work, photos + [png])
                         self.check_cancel(priv)
                         self.keep(jid, work, f'{mid}.mjs', f'model-review-{rnd}.mjs')
                         src = self.read_output(work, f'{mid}.mjs', 1024 * 1024)
@@ -1131,7 +1138,7 @@ class Manager:
                 return
             self.log(jid, f'review {rnd}: model updated')
 
-    # ---------- fix-notes (Claude Code only: needs a tool loop) ----------
+    # ---------- fix-notes (requires a CLI runner) ----------
     def run_fix_notes(self, j, priv):
         """Claude edits a COPY of the project's plan.json beside a copy of its notes (+ photos), in a work folder. The
         edited plan is applied only if it adds no plan error, and only if the project's plan did not change meanwhile
@@ -1163,7 +1170,7 @@ class Manager:
             name = json.loads(before).get('name') or project
         except (ValueError, AttributeError):
             name = project
-        values = {'PROJECT': project, 'NAME': name, 'HINT': priv['input'].get('hint') or '(none)', 'NOTES': notes, 'RUNNER': 'claude-code'}
+        values = {'PROJECT': project, 'NAME': name, 'HINT': priv['input'].get('hint') or '(none)', 'NOTES': notes, 'RUNNER': j['runner']}
         prompt = self.prompt('fix-notes', values)
         work = self.work_dir()
         try:
@@ -1180,7 +1187,8 @@ class Manager:
                     p = os.path.join(notes_dir, n)
                     if os.path.isfile(p) and not os.path.islink(p):
                         shutil.copyfile(p, os.path.join(work, n))
-            result = self.run_claude(j, priv, prompt, work)
+            images = sorted(n for n in os.listdir(work) if NOTE_PHOTO.match(n))
+            result = self.run_cli(j, priv, prompt, work, images)
             self.check_cancel(priv)
             self.keep(jid, work, 'plan.json', 'plan-after.json')
             after = self.read_output(work, 'plan.json')

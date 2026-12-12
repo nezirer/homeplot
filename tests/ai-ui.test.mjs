@@ -20,6 +20,16 @@ test('fix-notes needs Claude Code whatever the config says', () => {
   assert.equal(runnerStatus(info(false, true), 'fix-notes').usable, false);
 });
 
+test('Codex is honored for notes and is the fallback CLI when Claude Code is unavailable', () => {
+  const configured = info(true, true, 'codex');
+  configured.runners.codex = { available: true };
+  assert.deepEqual(runnerStatus(configured, 'fix-notes'), { usable: true, runner: 'codex' });
+  assert.deepEqual(runnerStatus(configured, 'model-from-request'), { usable: true, runner: 'codex' });
+  const fallback = info(false, false);
+  fallback.runners.codex = { available: true };
+  assert.deepEqual(runnerStatus(fallback, 'plan-from-image'), { usable: true, runner: 'codex' });
+});
+
 test('job lines and results', () => {
   assert.equal(jobLine({ state: 'running', log: ['a', 'b', ' '] }), 'b');
   assert.equal(jobLine({ state: 'queued', log: [] }), 'Sırada bekliyor…');
