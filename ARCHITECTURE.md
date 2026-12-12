@@ -46,13 +46,18 @@ except the AI provider the user picks.
 ## AI runners
 
 Every AI task is a **job** with a kind, inputs from disk or the request, and outputs that are validated before they are
-written. A job can run on one of two **runners**:
+written. A job can run on one of four **runners**:
 
 1. **Claude Code (subscription).** The user's own `claude` CLI, on their Claude plan. Interactive: the user runs
    `claude` in the folder and asks (workflows in `.claude/workflows/`, rules in `CLAUDE.md`). From the app: the server
    starts `claude -p "<task>"` headless in a throwaway work folder that holds only copies of the job's inputs (not in
    the repo), so the same job buttons work without a terminal.
-2. **Model API (any provider).** The server calls the provider's HTTP API with the user's key: Anthropic Messages API
+2. **Codex (subscription).** The signed-in `codex` CLI runs the same jobs in a temporary folder with a dedicated
+   filesystem permission profile and tool network access disabled. Photos are attached with `--image`.
+3. **Gemini (subscription).** The signed-in Antigravity CLI (`agy`) runs the same jobs headless in a temporary folder
+   with `--mode accept-edits`, `--sandbox`, `--disable-slash-commands`, and per-session `--settings` restricting access
+   to the workspace and denying shell, web, and MCP tools.
+4. **Model API (any provider).** The server calls the provider's HTTP API with the user's key: Anthropic Messages API
    or any OpenAI-compatible Chat Completions endpoint (OpenAI, OpenRouter, Google Gemini's OpenAI endpoint, a local
    Ollama / LM Studio). The model returns structured output (JSON or one source file); the server validates it and
    writes it. No tool loop, no shell access for the model.
@@ -61,9 +66,9 @@ written. A job can run on one of two **runners**:
 
 | Kind | Input | Output (validated) | Runners |
 |---|---|---|---|
-| `plan-from-image` | floor-plan image(s), project name, optional known measure (e.g. "entrance door 90 cm") | new `projects/<id>/plan.json` (`valid_plan` + geometry check `tools/check-plan.mjs`) | API, Claude Code |
-| `model-from-request` | catalog request id (`notlar/istekler.md`) or text + photos, w × d × h | one source file → built in the node permission sandbox → meta whitelist, size within 2 cm → up to 2 review rounds (headless Chrome render beside the photos, corrected source rebuilt the same way) → the server installs `models/src/<id>.mjs`, `models/<id>.glb`, the `models.json` entry | API, Claude Code (both need Node 22+) |
-| `fix-notes` | the project's open notes (+ photos) | an edited copy of the project's `plan.json` (no code changes: those need an interactive `claude`) | Claude Code only (needs a tool loop) |
+| `plan-from-image` | floor-plan image(s), project name, optional known measure (e.g. "entrance door 90 cm") | new `projects/<id>/plan.json` (`valid_plan` + geometry check `tools/check-plan.mjs`) | API, Claude Code, Codex, Gemini |
+| `model-from-request` | catalog request id (`notlar/istekler.md`) or text + photos, w × d × h | one source file → built in the node permission sandbox → meta whitelist, size within 2 cm → up to 2 review rounds (headless Chrome render beside the photos, corrected source rebuilt the same way) → the server installs `models/src/<id>.mjs`, `models/<id>.glb`, the `models.json` entry | API, Claude Code, Codex, Gemini (all need Node 22+) |
+| `fix-notes` | the project's open notes (+ photos) | an edited copy of the project's `plan.json` (no code changes: those need an interactive `claude`) | Claude Code, Codex, Gemini |
 
 ### Keys and safety
 

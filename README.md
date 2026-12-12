@@ -86,8 +86,8 @@ any agent can drive it. See [ARCHITECTURE.md](ARCHITECTURE.md) for the whole pic
 
 `CLAUDE.md` (also read as `AGENTS.md` by Codex, Cursor and Copilot) holds the rules an agent follows in this repo.
 
-**In the app (one click).** *Ayarlar → Yapay zekâ* picks the runner: Claude Code on your subscription, or an API key
-(Anthropic, or OpenAI-compatible: OpenAI, OpenRouter, Gemini, a local Ollama), kept only on your own disk. Jobs then
+**In the app (one click).** *Ayarlar → Yapay zekâ* picks the runner: Claude Code, Codex or Gemini on your subscription, or an API key
+(Anthropic, or OpenAI-compatible: OpenAI, OpenRouter, Gemini, a local Ollama), kept only on your own disk. For Codex, install the Codex CLI and sign in with `codex login`; for Gemini, install the Antigravity CLI (`agy`) and sign in with `agy login`. Jobs then
 run in the background and show in the *Yapay zekâ* pill at the bottom left: a new project from a floor-plan photo
 (with an optional scale you mark on the image), a model from a catalog request, applying your open notes. Every
 result passes the same validators before anything is written. Early: see [ARCHITECTURE.md](ARCHITECTURE.md#ai-runners).

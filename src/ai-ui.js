@@ -75,11 +75,14 @@ function initSettings() {
     msg(done); return true;
   }
   const runBtns = [...pane.querySelectorAll('[data-runner]')];
-  runBtns.forEach((b, i) => {
+  runBtns.forEach((b) => {
     b.onclick = () => { if (b.getAttribute('aria-checked') !== 'true') put({ runner: b.dataset.runner }); };
     b.onkeydown = (e) => { // radiogroup: arrows move the choice
       const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return;
-      e.preventDefault(); const n = runBtns[(i + d + runBtns.length) % runBtns.length]; if (!n.disabled) { n.focus(); n.click(); }
+      e.preventDefault();
+      const enabled = runBtns.filter((button) => !button.disabled);
+      const n = enabled[(enabled.indexOf(b) + d + enabled.length) % enabled.length];
+      n.focus(); n.click();
     };
   });
   $('#aiProvider').onchange = (e) => put({ provider: e.target.value });
@@ -115,7 +118,7 @@ export let openSettings = () => { $('#setModal').hidden = false; $('#sett-ai')?.
 
 function renderSettings(i) {
   $('#aiOff').hidden = !!i; $('#aiFields').disabled = !i; $('#aiReset').disabled = !i;
-  const cc = i?.runners['claude-code'], api = i?.runners.api, c = i?.config || {};
+  const cc = i?.runners['claude-code'], codex = i?.runners.codex, gemini = i?.runners.gemini, api = i?.runners.api, c = i?.config || {};
   const run = runnerStatus(i).runner;
   document.querySelectorAll('#aiRunner [data-runner]').forEach((b) => {
     b.setAttribute('aria-checked', String(b.dataset.runner === run)); b.tabIndex = b.dataset.runner === (run || 'claude-code') ? 0 : -1;
@@ -125,7 +128,17 @@ function renderSettings(i) {
   const cci = $('#aiCcInfo');
   cci.textContent = !i ? '' : cc?.available ? `Claude Code bulundu: ${cc.version || 'sürüm bilinmiyor'}` : 'Claude Code bulunamadı: claude CLI kurulu değil. Kur (claude.com/claude-code), bir kez "claude" ile giriş yap, Homeplot\'u yeniden başlat.';
   cci.className = cc?.available ? 'ok' : i ? 'bad' : '';
-  $('#aiApiInfo').textContent = !i ? 'Claude Code aboneliğinle ya da bir model sağlayıcısının API anahtarıyla çalışır.'
+  const cdb = $('#aiRunner [data-runner="codex"]');
+  cdb.disabled = !!i && !codex?.available && run !== 'codex';
+  const cdi = $('#aiCodexInfo');
+  cdi.textContent = !i ? '' : codex?.available ? `Codex bulundu: ${codex.version}` : 'Codex CLI kullanılamıyor. Kur ya da güncelle, ardından codex login ile giriş yap.';
+  cdi.className = codex?.available ? 'ok' : i ? 'bad' : '';
+  const gmb = $('#aiRunner [data-runner="gemini"]');
+  gmb.disabled = !!i && !gemini?.available && run !== 'gemini';
+  const gmi = $('#aiGeminiInfo');
+  gmi.textContent = !i ? '' : gemini?.available ? `Gemini bulundu: ${gemini.version}` : 'Gemini CLI (agy) kullanılamıyor. Kur ya da güncelle, ardından agy login ile giriş yap.';
+  gmi.className = gemini?.available ? 'ok' : i ? 'bad' : '';
+  $('#aiApiInfo').textContent = !i ? 'Claude Code, Codex, Gemini veya bir sağlayıcının API anahtarıyla çalışır.'
     : api?.configured ? `API hazır${c.model ? ': ' + c.model : ''}.` : 'API için anahtar gerekli (aşağıda).';
   const prov = $('#aiProvider'); prov.value = c.provider || 'anthropic';
   const base = $('#aiBase'), model = $('#aiModel');
@@ -294,9 +307,12 @@ function initAppHooks() {
   if (fix) fix.onclick = async () => {
     const inp = notesInput ? await notesInput().catch(() => null) : null;
     if (inp && !inp.open) { flash('Açık not yok: önce Not aracıyla plana not bırak.'); return; }
-    if (!await ask('Açık notlar Claude Code\'a verilsin mi? Notlara göre planı değiştirebilir. Sonucu beğenmezsen işin kartındaki "Önceki plana dön" eski planı geri getirir.')) return;
+    const st = runnerStatus(await aiInfo(), 'fix-notes');
+    if (!st.usable) { flash(st.reason); return; }
+    const name = { codex: 'Codex’e', gemini: 'Gemini’ye' }[st.runner] || 'Claude Code’a';
+    if (!await ask(`Açık notlar ${name} verilsin mi? Notlara göre planı değiştirebilir. Sonucu beğenmezsen işin kartındaki "Önceki plana dön" eski planı geri getirir.`)) return;
     fix.disabled = true; const label = fix.textContent; fix.textContent = 'Gönderiliyor…';
-    try { await startJob('fix-notes', inp ? { notes: inp.notes, ...(inp.photos?.length ? { photos: inp.photos } : {}) } : {}, { runner: 'claude-code' }); flash('Notları uygulama işi başladı (Yapay zekâ işleri).'); }
+    try { await startJob('fix-notes', inp ? { notes: inp.notes, ...(inp.photos?.length ? { photos: inp.photos } : {}) } : {}, { runner: st.runner }); flash('Notları uygulama işi başladı (Yapay zekâ işleri).'); }
     catch (e) { flash(e.message); }
     fix.disabled = false; fix.textContent = label;
   };
@@ -328,7 +344,7 @@ function initAppHooks() {
   setInterval(() => showLimit(info), 60e3); // "5 dk önce" keeps up
   onInfo((i) => {
     showLimit(i);
-    if (fix) fix.hidden = !i?.runners['claude-code']?.available;
+    if (fix) fix.hidden = !runnerStatus(i, 'fix-notes').usable;
     document.querySelectorAll('.req .ai').forEach((b) => { b.hidden = !i; });
   });
 }
@@ -391,7 +407,7 @@ export function initNewPhoto(form) {
     }
     const rl = $('#planRunner'), line = $('#planRunLine');
     line?.classList.toggle('bad', !st.usable);
-    rl.textContent = st.usable ? (st.runner === 'claude-code' ? 'Claude Code aboneliğinle çalışır.' : 'API anahtarınla çalışır.') : st.reason;
+    rl.textContent = st.usable ? (st.runner === 'api' ? 'API anahtarınla çalışır.' : `${RUNNERS[st.runner]} ile çalışır.`) : st.reason;
     $('#planSet').textContent = st.usable ? 'Değiştir' : 'Ayarları aç';
     radio.disabled = !info; $('#photoWhy').textContent = info ? 'Fotoğraf ya da ekran görüntüsü yükle; yapay zekâ duvarları, kapıları ve odaları çıkarır.' : 'Yapay zekâ için sunucuyu yeniden başlat';
     if (!info && photo) { form.elements.kind.value = 'rect'; sync(); }

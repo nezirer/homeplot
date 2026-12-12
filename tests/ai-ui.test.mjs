@@ -20,6 +20,29 @@ test('fix-notes needs Claude Code whatever the config says', () => {
   assert.equal(runnerStatus(info(false, true), 'fix-notes').usable, false);
 });
 
+test('Codex is honored for notes and is the fallback CLI when Claude Code is unavailable', () => {
+  const configured = info(true, true, 'codex');
+  configured.runners.codex = { available: true };
+  assert.deepEqual(runnerStatus(configured, 'fix-notes'), { usable: true, runner: 'codex' });
+  assert.deepEqual(runnerStatus(configured, 'model-from-request'), { usable: true, runner: 'codex' });
+  const fallback = info(false, false);
+  fallback.runners.codex = { available: true };
+  assert.deepEqual(runnerStatus(fallback, 'plan-from-image'), { usable: true, runner: 'codex' });
+});
+
+test('Gemini is honored for notes and is the fallback CLI when Claude Code and Codex are unavailable', () => {
+  const configured = info(true, true, 'gemini');
+  configured.runners.gemini = { available: true };
+  assert.deepEqual(runnerStatus(configured, 'fix-notes'), { usable: true, runner: 'gemini' });
+  assert.deepEqual(runnerStatus(configured, 'model-from-request'), { usable: true, runner: 'gemini' });
+  const fallback = info(false, false);
+  fallback.runners.gemini = { available: true };
+  assert.deepEqual(runnerStatus(fallback, 'plan-from-image'), { usable: true, runner: 'gemini' });
+  assert.deepEqual(runnerStatus(fallback, 'fix-notes'), { usable: true, runner: 'gemini' });
+  assert.match(errorText('Gemini CLI failed; check its installation and run agy login').text, /agy login/);
+  assert.match(errorText('Gemini CLI is not installed or does not support the required flags').text, /Gemini CLI/);
+});
+
 test('job lines and results', () => {
   assert.equal(jobLine({ state: 'running', log: ['a', 'b', ' '] }), 'b');
   assert.equal(jobLine({ state: 'queued', log: [] }), 'Sırada bekliyor…');

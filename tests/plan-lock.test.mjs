@@ -84,7 +84,7 @@ for bom in (False, True):
         f.write(plan(2.5, 'before'))
     jid = f'zzrace-apply-{int(bom)}'
     os.makedirs(os.path.join(m.dir, jid), exist_ok=True)
-    j = {'id': jid, 'kind': 'fix-notes', 'project': pid, 'state': 'running', 'created': 1, 'log': []}
+    j = {'id': jid, 'kind': 'fix-notes', 'project': pid, 'runner': 'claude-code', 'state': 'running', 'created': 1, 'log': []}
     m.jobs[jid] = j
     priv = {'input': {}, 'files': [], 'cancel': threading.Event()}
 
