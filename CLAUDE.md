@@ -175,7 +175,7 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
 - Wall paint (`state.paint` "<wall>:<face>") and floors (`state.floors` "<room>") are keyed by index in every variant: Sil renumbers paint
   (`renumberPaint`); an undo that removes walls/rooms (drawn wall, split) cuts their keys from all variants (`cutIndexed`, deps `designCut`) and redo
   puts them back (`designAdd`).
-- Undo: own stack of `{ p: plan JSON, items: [[uid, dx, dz]] }`; Geri al / Cmd+Z act on it while the tool is on. Items carried by a wall move are
+- Undo: structure snapshots retain their item deltas. Geri al / Cmd+Z follows the chronological order of structure and design changes across tools. Items carried by a wall move are
   saved into the design without a design-undo step (`shiftItems`) and undone by their delta, so later Taşı moves of them survive.
   The same delta goes into every design undo/redo snapshot (`shiftSnapshot`, state.js), so a later design undo keeps them at the wall.
   `applyPlan` rounds every plan number to mm (`roundPlan`); item positions/sizes are rounded to mm too (`mm`, state.js).
@@ -286,7 +286,7 @@ Design: `ARCHITECTURE.md` → AI runners; HTTP: `docs/API.md` → AI jobs.
   sources, the meta whitelist (= `models/meta.mjs`), `slug()` (= `projects.js` slug, `tests/models-sandbox.test.mjs` runs both).
   `ai/jobs.py`: one worker thread, jobs in memory (last 50) and in `jobs/<id>/` (gitignored, 0700, ids from `secrets`);
   kinds `plan-from-image` (new project only, never `ev`/existing), `model-from-request` (regex first filter, then the
-  sandboxed build, meta whitelist, size within 2 cm; then up to `REVIEW_ROUNDS` (2) review rounds: `ai/render.py` renders the
+  sandboxed build, metadata whitelist, and geometry fitted to its catalog dimensions; then up to `REVIEW_ROUNDS` (2) review rounds: `ai/render.py` renders the
   GLB in headless Chrome (`ai/render.html`, four views, file:// page, three.js from the CDN; `HOMEPLOT_CHROME` = path or `off`,
   tests use `tests/fixtures/ai/fake-chrome.mjs`), prompt `model-review.md` shows it beside the photos, a changed source is
   rebuilt and checked the same way, anything failing keeps the last good build; id = slug of the built `meta.name`; a GLB
@@ -345,7 +345,7 @@ New furniture is drawn as a GLB, not as a new builder in `catalog.js`.
 2. `node models/export.mjs <id>` builds the source in the node permission sandbox (Node 22.15+), checks `meta` against the
    whitelist in `models/meta.mjs` (keys `name` ≤ 60 chars without `<>`, `cat` one of Salon/Hol/Yatak odası/Mutfak/Banyo,
    `w/d/h` 0.01-6 m, `color` `#rrggbb`, `wall`, `req`, `light`, `link`, `price`, `brand`) and writes `models/<id>.glb` and its entry in `models/models.json`
-   (warns if the built size is more than 2 cm off `meta`).
+   (the regular repository exporter warns if the built size is more than 2 cm off `meta`).
 3. The app fetches `models/models.json` at start (`loadModels`) and adds each entry to `CATALOG`: catalog card with
    a rendered thumbnail, placeable like any item. Resizing stretches the GLB; the item colour picker does not recolour
    it (bake variants as separate models). A GLB entry with the same id as a built-in replaces it.

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addOpening, setOpening, freeAlong, wallUnder, openingRot, hostWall, frame, pick, OPENING_GAP } from '../src/structure-geo.js';
+import { addWall, createsOpeningConflict, addOpening, setOpening, freeAlong, wallUnder, openingRot, hostWall, frame, pick, OPENING_GAP } from '../src/structure-geo.js';
 import { buildWalls } from '../src/plan.js';
 
 // 4 x 3 box, 10 cm walls (face lines = inner faces, body outside), a door on the north wall at x 2.05 (0.9 wide).
@@ -99,4 +99,16 @@ test('appearance survives resizing and movement, and changing kind removes incom
   const recoloured = setOpening(resized, 0, { style: { frame: 'wood' } });
   assert.deepEqual(recoloured.openings[0][7], { door: 'glazed', frame: 'wood' });
   assert.equal(setOpening(recoloured, 0, { kind: 'W' }).openings[0].length, 7);
+});
+
+test('room partitions cannot cut an opening and precise opening offsets are honoured or refused', () => {
+  const p = plan(), crossing = addWall(p, [2.05, 1], [2.05, 3.05], 0.1);
+  assert.equal(createsOpeningConflict(p, crossing), true);
+  const clear = addWall(p, [0.9, 1], [0.9, 3.05], 0.1);
+  assert.equal(createsOpeningConflict(p, clear), false);
+  assert.equal(setOpening(clear, 0, { start: 0.35 }), null); // its jamb would land across the partition
+  const moved = setOpening(clear, 0, { start: 2.25 });
+  near(moved.openings[0][1], 2.7);
+  assert.equal(setOpening(clear, 0, { start: 3.65 }), null); // do not silently move an exact request
+  assert.equal(addOpening(clear, 'W', 0.9, 3.05), null);
 });

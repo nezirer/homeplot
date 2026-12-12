@@ -5,6 +5,7 @@ import { initAI, initNewPhoto, openSettings, onRetry } from './ai-ui.js';
 import * as aiUi from './ai-ui.js'; // planJobs / openDock: guarded until they exist
 import { initNewDxf } from './dxf-ui.js';
 import { modals, ask } from './dialogs.js';
+import { restoreProject } from './project-backup.js';
 
 const $ = (s) => document.querySelector(s);
 // Access token (serve.py): a tab opened without the launcher's ?t= link has no token cookie. Viewing still works; every
@@ -41,9 +42,13 @@ if (pid && ID.test(pid)) {
     await import('./app.js');
     try { markOpened(ls, pid); } catch {}
     document.title = `${(await import('./plan.js')).PLAN.name} · Homeplot`;
+    if (q.has('yapi')) {
+      history.replaceState(null, '', '?p=' + encodeURIComponent(pid));
+      if (matchMedia('(min-width: 761px)').matches) (await import('./app.js')).beginLayout();
+    }
     if (q.has('ciz')) { // new "Duvarları kendin çiz" project: straight into Yapı → Duvar çiz (outer walls)
       history.replaceState(null, '', '?p=' + encodeURIComponent(pid));
-      document.querySelector('#tools [data-tool=struct]')?.click();
+      (await import('./app.js')).beginLayout();
       (await import('./structure.js')).drawOutline();
       for (const t of ['pointerdown', 'pointerup', 'click']) removeEventListener(t, keep, true);
       const cv = document.querySelector('#view canvas');
@@ -120,6 +125,21 @@ async function showStart(msg = '') {
   document.title = 'Projeler · Homeplot';
   $('#startMsg').textContent = msg;
   $('#newProj').onclick = openNew;
+  $('#restoreProject').onclick = () => $('#restoreFile').click();
+  $('#restoreFile').onchange = async (e) => {
+    const file = e.target.files[0]; e.target.value = '';
+    if (!file) return;
+    $('#restoreProject').disabled = true;
+    try {
+      const pack = JSON.parse(await file.text());
+      const name = cleanName(await ask('Geri yüklenecek projenin adı', { value: cleanName(pack?.plan?.name) }));
+      if (!name) return;
+      const id = slug(name, (await serverList()).map((p) => p.id));
+      await restoreProject(pack, id, name, putPlan);
+      go(id);
+    } catch (err) { await showStart(err.message); }
+    finally { $('#restoreProject').disabled = false; }
+  };
   let list = [];
   try { list = await serverList(); } catch (e) { $('#startMsg').textContent = e.message; }
   const opened = (() => { try { return readList(ls).opened; } catch { return {}; } })();
@@ -265,7 +285,7 @@ function openNew() {
       const id = slug(name, (await serverList()).map((x) => x.id));
       if (f.elements.kind.value === 'draw') { await putPlan(id, drawPlan(name), { create: true }); location.href = `?p=${encodeURIComponent(id)}&ciz`; return; }
       await putPlan(id, blankPlan(name, +f.elements.w.value / 100, +f.elements.d.value / 100), { create: true }); // kind 'rect'
-      go(id);
+      location.href = `?p=${encodeURIComponent(id)}&yapi`;
     } catch (er) { err.textContent = er.message; go_.disabled = false; }
   };
 }

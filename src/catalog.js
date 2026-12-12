@@ -285,7 +285,10 @@ export function registerUserModel(meta, scene) {
   const fit = new THREE.Group(), wrap = new THREE.Group(); scene.position.fromArray(f.offset); fit.scale.fromArray(f.scale); fit.add(scene); wrap.add(fit); // glbBuild overwrites wrap.scale, so the fit lives one level down
   const key = 'user:' + meta.id;
   glbScenes.set(key, wrap); glbLoads.set(key, Promise.resolve(wrap));
-  CATALOG[meta.id] = { name: meta.name, cat: meta.cat, w: meta.w, d: meta.d, h: meta.h, color: '#cccccc', user: true, glb: key, build: glbBuild({ glb: key, w: meta.w, d: meta.d, h: meta.h }) };
+  CATALOG[meta.id] = { name: meta.name, cat: meta.cat, w: meta.w, d: meta.d, h: meta.h,
+    color: /^#[\da-f]{6}$/i.test(meta.color || '') ? meta.color : '#cccccc',
+    wall: meta.wall === true, light: meta.light,
+    user: true, glb: key, build: glbBuild({ glb: key, w: meta.w, d: meta.d, h: meta.h }) };
 }
 export function unregisterUserModel(id) { delete CATALOG[id]; glbScenes.delete('user:' + id); glbLoads.delete('user:' + id); }
 

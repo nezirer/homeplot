@@ -152,12 +152,19 @@ async function sandboxBuild(src, out) {
   const g = new Group();
   build(g, { w: meta.w, d: meta.d, h: meta.h, color: meta.color });
   g.traverse((o) => { if (o.isMesh) o.name ||= o.material?.name || 'part'; });
-  const size = new Box3().setFromObject(g).getSize(new Vector3());
-  const off = ['w', 'd', 'h'].map((k, i) => [k, [size.x, size.z, size.y][i], meta[k]]).filter(([, got, want]) => !(Math.abs(got - want) <= 0.02));
-  if (off.length) console.warn('warning: model size differs from meta (m):', off.map(([k, got, want]) => `${k} ${got.toFixed(3)} vs ${want}`).join(', '));
-  const glb = await new GLTFExporter().parseAsync(g, { binary: true });
+  const bounds = new Box3().setFromObject(g), size = bounds.getSize(new Vector3());
+  const fitted = new Group();
+  const dimensions = [size.x, size.z, size.y];
+  if (dimensions.every((v) => Number.isFinite(v) && v > 0)) {
+    const centre = bounds.getCenter(new Vector3());
+    g.position.set(-centre.x, -bounds.min.y, -centre.z);
+    fitted.scale.set(meta.w / size.x, meta.h / size.y, meta.d / size.z);
+    dimensions.splice(0, 3, meta.w, meta.d, meta.h);
+  }
+  fitted.add(g);
+  const glb = await new GLTFExporter().parseAsync(fitted, { binary: true });
   writeFileSync(path.join(out, 'model.glb'), Buffer.from(glb));
-  writeFileSync(path.join(out, 'entry.json'), JSON.stringify({ meta, size: [size.x, size.z, size.y] }));
+  writeFileSync(path.join(out, 'entry.json'), JSON.stringify({ meta, size: dimensions }));
   console.log(`models/model.glb  ${(glb.byteLength / 1024).toFixed(0)} KB  size ${size.x.toFixed(2)} x ${size.z.toFixed(2)} x ${size.y.toFixed(2)} m (w x d x h)`);
 }
 

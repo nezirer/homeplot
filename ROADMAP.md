@@ -18,6 +18,12 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   beside the editing tools on desktop and in the Yapı sheet on phones.
 - **Rooms by hand**: trace and name multiple room polygons in Yapı without requiring closed walls.
 - **Plan glazing**: windows and balcony doors show as wall gaps with glazing lines when unselected.
+- **Desktop design flow**: new rectangles open in Yapı; labelled tools, editable wall lengths, room floor and paint controls,
+  safe starting position in Gez, and a render framing preview.
+- **Openings and editing history**: walls cannot cut through an opening; exact opening offsets, hinge and swing controls;
+  structure and design changes undo and redo in chronological order.
+- **Measurements and handoff**: saved dimensions, furniture overlap and front clearance, approximate room-to-room passage checks, measured SVG plans,
+  printable plan/product/render presentations, and restorable project bundles with variants, photos and model assets.
 - **Drawing angles**: enter a numeric angle for a wall segment and see its live length.
 - **Furniture**: catalog with search and room filters, drag, resize, rotate, duplicate, lock built-ins; GLB pipeline
   (`models/`), user-added `.glb` models, model export/import.

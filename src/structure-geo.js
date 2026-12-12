@@ -1,3 +1,5 @@
+import { overlapDepth, pointInPoly } from './measure-geo.js';
+
 // Pure geometry for the Yapı tool: move a face wall with its joined walls, room corners and openings; move or drop
 // an opening. Plans are { faceWalls, openings, rooms } as in plan.json; every function returns a new plan.
 // Plan coords: metres, +y up. A face wall [x1,y1,x2,y2,t,h?] has its body on the LEFT of x1,y1 -> x2,y2.
@@ -130,6 +132,27 @@ export function renumberPaint(paint, deleted) {
     out[`${n > deleted ? n - 1 : n}:${face}`] = v;
   }
   return out;
+}
+
+// An opening occupies the full thickness of its host. Other walls must leave that rectangle clear.
+function wallStrip(f, start, end) {
+  return [[start, 0], [end, 0], [end, f.t], [start, f.t]].map(([along, off]) =>
+    [f.x1 + f.ux * along + f.nx * off, f.y1 + f.uy * along + f.ny * off]);
+}
+function crossesOpening(plan, o) {
+  const host = hostWall(plan, o);
+  if (host < 0) return false;
+  const f = frame(plan.faceWalls[host]), { along } = local(f, o[1], o[2]);
+  const gap = wallStrip(f, along - o[4] / 2, along + o[4] / 2);
+  return plan.faceWalls.some((w, i) => {
+    if (i === host) return false;
+    const other = frame(w);
+    return overlapDepth(gap, wallStrip(other, 0, other.L)) > 0.002;
+  });
+}
+export function createsOpeningConflict(before, after) {
+  return after.openings.some((o, i) => crossesOpening(after, o) &&
+    (!before.openings[i] || !crossesOpening(before, before.openings[i])));
 }
 
 // New wall drawn as its centre line a -> b (plan points), thickness t: stored as a face line (body on its left).
@@ -438,17 +461,19 @@ export function addOpening(plan, kind, x, y, dims = {}) {
   if (a == null) return null;
   const p = clone(plan), o = [kind, ...onCentre(f, a), sill, w, h, openingRot(f)];
   p.openings.push(o);
-  if (hostWall(p, o) !== wi) return null; // another wall would claim it (overlapping walls): refuse rather than misplace
+  if (hostWall(p, o) !== wi || crossesOpening(p, o)) return null; // another wall would claim it (overlapping walls): refuse rather than misplace
   return { plan: p, index: p.openings.length - 1, wall: wi };
 }
 
 // Change opening oi's kind / sill / w / h ({ kind?, sill?, w?, h? }). A wider opening shifts along its wall to the
 // nearest spot where it fits; null if it fits nowhere on that wall.
-export function setOpening(plan, oi, { kind, sill, w, h, style } = {}) {
+export function setOpening(plan, oi, { kind, sill, w, h, style, start } = {}) {
   const p = clone(plan), o = p.openings[oi], wi = hostWall(plan, plan.openings[oi]);
-  if (w != null && w !== o[4] && wi >= 0) {
-    const f = frame(p.faceWalls[wi]), a = freeAlong(plan, wi, local(f, o[1], o[2]).along, w, oi);
-    if (a == null) return null;
+  if (wi >= 0 && (start != null || (w != null && w !== o[4]))) {
+    const f = frame(p.faceWalls[wi]), width = w ?? o[4];
+    const desired = start == null ? local(f, o[1], o[2]).along : start + width / 2;
+    const a = freeAlong(plan, wi, desired, width, oi);
+    if (a == null || (start != null && Math.abs(a - desired) > 0.001)) return null;
     const cur = local(f, o[1], o[2]).along;
     o[1] = mm(o[1] + f.ux * (a - cur)); o[2] = mm(o[2] + f.uy * (a - cur));
   }
@@ -457,7 +482,26 @@ export function setOpening(plan, oi, { kind, sill, w, h, style } = {}) {
   if (sill != null) o[3] = sill;
   if (w != null) o[4] = w;
   if (h != null) o[5] = h;
+  if (createsOpeningConflict(plan, p)) return null;
   return p;
+}
+
+// Select faces next to this room. A face shared by multiple rooms is edited individually with the paint tool.
+export function roomWallFaces(walls, rooms, ri) {
+  return walls.flatMap((w, wi) => {
+    const f = frame(w);
+    if (!(f.L > 0.02)) return [];
+    const n = Math.max(2, Math.ceil(f.L / 0.25));
+    return [-1, 1].flatMap((side) => {
+      const neighbours = new Set();
+      for (let j = 0; j < n; j++) {
+        const a = (j + 0.5) * f.L / n, start = side * (f.t / 2 + 0.04);
+        const room = rooms.findIndex(([, , pts]) => pointInPoly(f.x1 + f.ux * a + f.nx * start, f.y1 + f.uy * a + f.ny * start, pts));
+        if (room >= 0) neighbours.add(room);
+      }
+      return neighbours.size === 1 && neighbours.has(ri) ? [`${wi}:${side < 0 ? 4 : 5}`] : [];
+    });
+  });
 }
 
 // Duvar boya in the plan view: the wall face nearest to (x, y) among centre lines whose body is within reach of the point,
