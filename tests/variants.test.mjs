@@ -99,3 +99,49 @@ test('deleting the base variant promotes the next one with the house notes', () 
   assert.deepEqual(s.notes, design().notes);
   assert.deepEqual(s.requests, design().requests);
 });
+
+test('a tab keeps writing its own variant after another tab switches the shared index', () => {
+  const { ls, st } = setup(), b = st.create('B', ls.getItem(STORE));
+  const other = variantStore(() => ls, STORE);
+  const s = st.read(); // tab 1 shows the base design
+  other.setActive(b); // tab 2 picks B
+  s.items[0].x = 9;
+  st.write(JSON.stringify(s));
+  assert.equal(JSON.parse(ls.getItem(STORE)).items[0].x, 9);
+  assert.equal(JSON.parse(ls.getItem(STORE + ':' + b)).items[0].x, 1); // B untouched
+  assert.equal(st.active(), BASE);
+});
+
+test('a write over another tab’s newer save of the same variant is refused', async () => {
+  const { VariantConflict } = await import('../src/variants.js');
+  const { ls, st } = setup(), other = variantStore(() => ls, STORE);
+  const mine = st.read(), theirs = other.read();
+  theirs.items[0].x = 5; other.write(JSON.stringify(theirs));
+  mine.items[0].x = 7;
+  assert.throws(() => st.write(JSON.stringify(mine)), VariantConflict);
+  assert.equal(JSON.parse(ls.getItem(STORE)).items[0].x, 5);
+  const b = other.create('B', ls.getItem(STORE)); other.setActive(b);
+  const t3 = variantStore(() => ls, STORE); t3.read();
+  other.remove(b); // deleted while tab 3 shows it
+  assert.throws(() => t3.write(JSON.stringify(design())), VariantConflict);
+});
+
+test('stale house notes from a variant tab never overwrite newer ones', async () => {
+  const { VariantConflict } = await import('../src/variants.js');
+  const { ls, st } = setup(), b = st.create('B', ls.getItem(STORE)); st.setActive(b);
+  const base = variantStore(() => ls, STORE); base.setActive(BASE);
+  const v = st.read(), h = base.read();
+  h.notes.push({ id: 2, text: 'new' }); base.write(JSON.stringify(h));
+  v.items[0].x = 4; st.write(JSON.stringify(v)); // same notes as before: still fine, base keeps the new note
+  assert.equal(JSON.parse(ls.getItem(STORE)).notes.length, 2);
+  v.notes = [{ id: 3, text: 'mine' }];
+  assert.throws(() => st.write(JSON.stringify(v)), VariantConflict);
+  assert.equal(JSON.parse(ls.getItem(STORE)).notes.length, 2);
+});
+
+test('create rolls its save back when the index cannot be written', () => {
+  const { ls, st } = setup(), set = ls.setItem;
+  ls.setItem = (k, v) => { if (k === INDEX) throw new Error('quota'); set(k, v); };
+  assert.throws(() => st.create('B', ls.getItem(STORE)), /quota/);
+  assert.deepEqual([...ls.m.keys()], [STORE]);
+});
