@@ -1,4 +1,4 @@
-// "Yapı elemanları" sidebar tab: door / window / wall cards that start the Yapı tool's placing modes (click) or add the
+// "Yapı elemanları" sidebar panel (its own left-edge tab, opened by app.js like the catalog): door / window / wall cards that start the Yapı tool's placing modes (click) or add the
 // element where it is dropped on a wall in the plan (drag). Geometry and saving stay in structure.js.
 export const STRUCT_CARDS = [
   { id: 'D', name: 'İç kapı', dims: { sill: 0, w: 0.9, h: 2.1 } },
@@ -25,22 +25,6 @@ const SYM = {
 
 // deps: { $, structure, mode: () => 1|2|3, flash }
 export function initStructTab({ $, structure, mode, flash }) {
-  const tabs = [...document.querySelectorAll('#sideTabs [role=tab]')];
-  const show = (id) => {
-    tabs.forEach((t) => { const on = t.dataset.tab === id; t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1; $('#' + t.getAttribute('aria-controls')).hidden = !on; });
-    try { localStorage.setItem('ev-sidetab', id); } catch {}
-  };
-  tabs.forEach((t, i) => {
-    t.onclick = () => show(t.dataset.tab);
-    t.onkeydown = (e) => {
-      const j = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
-      if (j == null) return;
-      e.preventDefault(); const n = tabs[(j + tabs.length) % tabs.length]; show(n.dataset.tab); n.focus();
-    };
-  });
-  let saved = null; try { saved = localStorage.getItem('ev-sidetab'); } catch {}
-  show(tabs.some((t) => t.dataset.tab === saved) ? saved : 'cat');
-
   const structOn = () => document.querySelector('#tools [data-tool=struct]').click(); // Yapı on = plan mode too
   const start = (c) => {
     structOn();

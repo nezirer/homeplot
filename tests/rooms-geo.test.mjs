@@ -1,7 +1,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { roomsFromWalls, addMissingRooms, roomsAfterDraw, signedArea, coverage, centreOf } from '../src/rooms-geo.js';
+import { roomsFromWalls, addMissingRooms, addManualRoom, roomsAfterDraw, signedArea, coverage, centreOf } from '../src/rooms-geo.js';
+
+test('manual rooms can be added repeatedly and reject invalid outlines', () => {
+  const plan = { rooms: [], faceWalls: [], openings: [], defaultItems: [] };
+  const first = addManualRoom(plan, [[0, 0], [3, 0], [3, 3], [0, 3]]);
+  const second = addManualRoom(first, [[3, 0], [6, 0], [6, 3], [3, 3]]);
+  assert.deepEqual(second.rooms.map((r) => r[0]), ['Oda', 'Oda 2']);
+  assert.equal(plan.rooms.length, 0);
+  assert.equal(addManualRoom(plan, [[0, 0], [2, 2], [0, 2], [2, 0]]), null);
+  assert.equal(addManualRoom(plan, [[0, 0], [1, 0], [2, 0]]), null);
+  assert.equal(addManualRoom(plan, [[0, 0], [2, 0], [2, 0], [0, 2]]), null);
+  assert.equal(addManualRoom(first, [[1, 1], [2, 1], [2, 2], [1, 2]]), null); // nested
+  assert.equal(addManualRoom(first, [[-1, -1], [4, -1], [4, 4], [-1, 4]]), null); // enclosing
+  assert.equal(addManualRoom(first, [[2, 1], [4, 1], [4, 2], [2, 2]]), null); // partial overlap
+});
 import { addWall } from '../src/structure-geo.js';
 import { buildWalls } from '../src/plan.js';
 import { checkPlan } from '../tools/check-plan.mjs';
@@ -133,6 +147,14 @@ test('structure-draw: closing the chain, typed lengths, thickness after the outl
   for (const k of ['3', '5', '0']) assert.equal(D.typeKey(d, k), 'edit');
   assert.equal(D.typeKey(d, 'x'), null);
   assert.deepEqual(D.typedPoint(d), [3.5, 0]);
+  d.angle = 90; assert.deepEqual(D.typedPoint(d), [0, 3.5]);
+  d.typed = ''; d.b = [2, 0]; assert.ok(Math.abs(D.target(d)[1] - 2) < 1e-9);
+  d.angle = 45; d.b = [2, 2]; assert.ok(Math.abs(D.target(d)[0] - 2) < 1e-9);
+  d.n = 2; d.b = [0.1, 0.1]; assert.deepEqual(D.target(d), d.start);
+  d.typed = '300'; assert.deepEqual(D.target(d), D.typedPoint(d));
+  d.typed = '';
+  d.n = 0; d.b = [3, 0.0001];
+  d.angle = null; d.typed = '350';
   assert.deepEqual(D.target(d), [3.5, 0]);
   assert.equal(D.typeKey(d, 'Backspace'), 'edit'); assert.equal(d.typed, '35');
   assert.equal(D.typeKey(d, ','), 'edit'); assert.equal(D.typeKey(d, '5'), 'edit'); assert.equal(D.typedLength(d), 0.355);
@@ -146,7 +168,8 @@ test('structure-draw: closing the chain, typed lengths, thickness after the outl
   const next = D.afterClose(d);
   assert.deepEqual([next.a, next.start, next.n, next.t, next.outline], [null, null, 0, D.INNER_T, false]);
   assert.equal(D.newDrawing(false).t, D.INNER_T);
-  assert.match(D.panelHTML(D.newDrawing(true)), /başlangıca tıklayınca kapanır/);
+  assert.match(D.panelHTML(D.newDrawing(true)), /— cm/);
+  assert.match(D.panelHTML({ ...D.newDrawing(true), a: [0, 0], b: [2, 0] }), /200 cm/);
 });
 
 test('roomsAfterDraw: an L partition split gives each region the options that apply (partOptions) and the index pairs', () => {

@@ -57,17 +57,17 @@
   .row { display: flex; gap: 6px; align-items: center; }
   input[type=color] { width: 36px; height: 28px; border: 1px solid var(--line); border-radius: 6px; padding: 2px; background: #fff; }
   body[data-tool="floor"] #floorOpts { display: grid; grid-template-columns: repeat(2, 148px); gap: 3px; }
-  /* Zemin: the list docks at the view's left edge (not over the middle of the plan), full names */
-  @media (min-width: 761px) { body[data-tool="floor"] #toolOpts { left: 44px; transform: none; max-height: calc(100% - var(--ot) - 56px); overflow-y: auto; } }
+  /* Floor materials and stone controls */
+  @media (min-width: 761px) { body[data-tool="floor"] #toolOpts { max-height: calc(100% - 68px); overflow-y: auto; } }
+  #floorStone { grid-column: 1 / -1; }
+  #floorStone label, #wallStone label { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0; }
+  #floorStone input[type="number"], #wallStone input[type="number"] { width: 64px; }
   #floorOpts button { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 3px 6px; font-size: 12px; text-align: left; border-radius: 6px; }
   #floorOpts button span { overflow-wrap: anywhere; line-height: 1.2; }
   #floorOpts button::before { content: ""; flex: none; width: 14px; height: 14px; border-radius: 4px; background: var(--sw); border: 1px solid rgba(0,0,0,.15); }
   #floorOpts button.on { background: var(--soft); color: var(--ink); border-color: var(--ink); }
   .chk { display: flex; gap: 6px; align-items: center; margin-top: 10px; color: var(--mute); }
   /* side tabs */
-  #sideTabs { display: flex; gap: 4px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
-  #sideTabs button { flex: 1; border: 0; border-bottom: 2px solid transparent; border-radius: 6px 6px 0 0; padding: 6px 4px; background: none; }
-  #sideTabs button[aria-selected=true] { border-bottom-color: var(--ink); font-weight: 600; }
   #structCards .card svg { width: 100%; aspect-ratio: 3 / 2; border-radius: 6px; background: var(--soft); margin-bottom: 3px; color: var(--ink); }
   /* catalog */
   #catSearch { width: 100%; font: inherit; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
@@ -98,15 +98,16 @@
   #reqThumbs button { position: absolute; top: -4px; right: -4px; padding: 0 5px; border-radius: 50%; }
   #reqErr { color: #e5484d; }
   /* selection panel */
-  /* Overlays in #view: one layout. Top row (12 px): #clearBadge left, #tools centred, #mapCtl right. Panels start below the
-     toolbar (--ot) in the right column left of #mapCtl; --rr = width the render panel takes on the right (body.rp). */
-  #view { --ot: 60px; --rr: 0px; }
-  body.rp #view { --rr: 312px; }
-  #selPanel { position: absolute; top: var(--ot); right: calc(60px + var(--rr)); z-index: 2; width: 300px; max-width: calc(100% - 72px - var(--rr)); max-height: calc(100% - var(--ot) - 56px); overflow-y: auto; background: #fff; padding: 12px; border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.15); }
+  /* View controls: tools and map controls on the right; their panels open beside them. */
+  #view { --ot: 60px; }
+  #selPanel { position: absolute; top: var(--ot); right: 108px; z-index: 2; width: 300px; max-width: calc(100% - 72px); max-height: calc(100% - var(--ot) - 56px); overflow-y: auto; background: #fff; padding: 12px; border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.15); }
   /* Katalog handle: a tab on the view's left edge (= the sidebar's right edge when open), vertical text; always shows its label */
-  #sideToggle { position: absolute; left: 0; top: 50%; transform: translateY(-50%); z-index: 3; flex-direction: column; padding: 10px 6px; border-left: 0; border-radius: 0 10px 10px 0; box-shadow: 0 2px 10px rgba(0,0,0,.15); }
-  #sideToggle .lbl { display: inline !important; writing-mode: vertical-rl; }
-  body[data-tool="floor"] #toolOpts, #selPanel.left { left: 44px; }
+  /* left edge tabs: Katalog and Yapı each open their own panel in the sidebar slot; the open one is dark, click it again = close */
+  #edgeTabs { position: absolute; left: 0; top: 50%; transform: translateY(-50%); z-index: 3; display: flex; flex-direction: column; gap: 8px; }
+  #edgeTabs button { flex-direction: column; padding: 10px 6px; border-left: 0; border-radius: 0 10px 10px 0; box-shadow: 0 2px 10px rgba(0,0,0,.15); }
+  #edgeTabs button[aria-expanded=true] { background: var(--ink); color: #fff; border-color: var(--ink); }
+  #edgeTabs .lbl { display: inline !important; writing-mode: vertical-rl; }
+  #selPanel.left { left: 44px; }
   #selPanel[hidden] { display: none; }
   #selPanel.left { right: auto; } /* item under the right column: the panel moves to the other side */
   #selPanel h2 { justify-content: space-between; margin-bottom: 2px; }
@@ -136,12 +137,13 @@
   .note-row.done span { text-decoration: line-through; }
   .pin { pointer-events: auto; width: 24px; height: 24px; padding: 0; border-radius: 50%; transform: translateY(-50%); border: 2px solid #fff; background: #2d7ff9; color: #fff; font-weight: 700; font-size: 11px; box-shadow: 0 2px 6px rgba(0,0,0,.35); cursor: pointer; }
   .pin.cur { outline: 3px solid var(--sel); }
-  #noteBox { position: absolute; bottom: 48px; right: calc(12px + var(--rr)); z-index: 3; width: 300px; max-width: calc(100% - 24px); background: #fff; padding: 12px; border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.15); }
-  #notesBtn { position: absolute; bottom: 12px; right: calc(12px + var(--rr)); z-index: 4; box-shadow: 0 2px 10px rgba(0,0,0,.15); }
-  #lowBtn { position: absolute; bottom: 52px; right: calc(12px + var(--rr)); z-index: 4; box-shadow: 0 2px 10px rgba(0,0,0,.15); }
+  #noteBox { position: absolute; bottom: 48px; right: 12px; z-index: 3; width: 300px; max-width: calc(100% - 24px); background: #fff; padding: 12px; border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.15); }
+  #viewBR { position: absolute; bottom: 12px; right: 12px; z-index: 4; display: flex; gap: 8px; } /* bottom right: Render + Notlar */
+  #viewBR button { box-shadow: 0 2px 10px rgba(0,0,0,.15); }
+  #lowBtn { position: absolute; bottom: 52px; right: 12px; z-index: 4; box-shadow: 0 2px 10px rgba(0,0,0,.15); }
   #lowBtn[aria-pressed="true"] { background: #2b2b2b; color: #fff; }
   body:not([data-mode="2"]) #lowBtn, #view:has(#notesPanel:not([hidden])) #lowBtn { display: none; }
-  #notesPanel { position: absolute; bottom: 48px; right: calc(12px + var(--rr)); z-index: 3; width: 300px; max-width: calc(100% - 24px); max-height: calc(100% - var(--ot) - 56px); overflow-y: auto; background: #fff; padding: 12px; border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.15); }
+  #notesPanel { position: absolute; bottom: 48px; right: 12px; z-index: 3; width: 300px; max-width: calc(100% - 24px); max-height: calc(100% - var(--ot) - 56px); overflow-y: auto; background: #fff; padding: 12px; border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.15); }
   #notesPanel[hidden] { display: none; }
   #notesPanel h2 { justify-content: space-between; align-items: center; }
   #noteBox[hidden] { display: none; }
@@ -192,12 +194,13 @@
     .setpanes { min-height: 0; }
   }
   /* start screen (start.js): project cards */
-  body.start > :not(#start, #newModal, #setModal, #aiJobs, script) { display: none !important; }
+  body.start > :not(#start, #newModal, #setModal, #aiJobs, .ask-dialog, script) { display: none !important; }
   body.start { display: block; overflow: auto; }
   #start[hidden] { display: none; }
   #start > header .brand { flex: 1; }
   #startMsg { margin: 14px 18px 0; color: #b3261e; } #startMsg:empty { display: none; }
   #projGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; padding: 18px; }
+  #startCatalog { padding: 0 18px 24px; } #startCatalog h2 { margin: 0 0 12px; } #startCatSearch { display: block; width: min(360px, 100%); margin: 6px 0 14px; } #startCatGrid .card { cursor: default; } #startCatGrid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
   .proj { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
   .proj svg { width: 100%; aspect-ratio: 4 / 3; background: var(--soft); border-radius: 8px; cursor: pointer; }
   .proj svg .wall { stroke: var(--ink); stroke-linecap: square; fill: none; } .proj svg .room { fill: #e9e2d6; }
@@ -309,20 +312,20 @@
   .room-label b { display: block; font-size: 12px; }
   .room-label.tight span { display: none; } .room-label.tight b { font-size: 11px; } /* labels would overlap: name only */
   body.eve .room-label { color: #f4f1ea; text-shadow: 0 0 3px #000, 0 0 3px #000; } /* evening: lamps on, dark scene */
-  #tools { position: absolute; top: 12px; left: calc((100% - var(--rr)) / 2); transform: translateX(-50%); z-index: 3; gap: 2px; padding: 3px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,.12); }
+  #tools { position: absolute; top: 12px; right: 60px; display: flex; flex-direction: column; z-index: 3; gap: 2px; padding: 3px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,.12); }
   #tools button, #mapCtl button { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; flex: none; }
   #tools button { border: 0; background: transparent; } #tools button.on { background: var(--ink); }
-  #mapCtl { position: absolute; top: 12px; right: calc(12px + var(--rr)); z-index: 3; display: flex; flex-direction: column; gap: 2px; padding: 3px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,.12); }
+  #mapCtl { position: absolute; top: 12px; right: 12px; z-index: 3; display: flex; flex-direction: column; gap: 2px; padding: 3px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,.12); }
   #mapCtl button { border: 0; background: transparent; } #mapCtl button[aria-pressed="true"] { background: var(--soft); color: var(--mute); }
   body[data-mode="3"] #mapCtl :is(#vReset, #vZoomIn, #vZoomOut), body[data-mode="3"] #tools { display: none; }
-  #toolOpts { position: absolute; top: var(--ot); left: calc((100% - var(--rr)) / 2); transform: translateX(-50%); z-index: 3; display: none; max-width: calc(100% - 24px); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,.12); padding: 8px; }
+  #toolOpts { position: absolute; top: 12px; right: 108px; z-index: 3; display: none; max-width: calc(100% - 120px); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,.12); padding: 8px; }
   body:is([data-tool="paint"], [data-tool="floor"], [data-tool="measure"]) #toolOpts { display: block; }
   body[data-mode="3"] #toolOpts { display: none; }
   #toolOpts .row button { flex: 1; }
   body.nolabels .room-label { display: none; }
   body.noarea .room-label span, body.nopins .pin { display: none; }
   body.nohint #hint:not(.flash) { display: none; }
-  #hint { position: absolute; left: 16px; bottom: 16px; z-index: 2; pointer-events: none; color: #fff; background: rgba(20,22,25,.72); padding: 3px 8px; font-size: 13px; line-height: 1.3; border-radius: 6px; width: fit-content; max-width: min(720px, calc(100% - 112px - var(--rr))); transition: opacity .3s; } /* 112: clear of the Notlar button */
+  #hint { position: absolute; left: 16px; bottom: 16px; z-index: 2; pointer-events: none; color: #fff; background: rgba(20,22,25,.72); padding: 3px 8px; font-size: 13px; line-height: 1.3; border-radius: 6px; width: fit-content; max-width: min(720px, calc(100% - 144px)); transition: opacity .3s; }
   #hint.dim { opacity: .35; }
   /* Gez on touch screens (app.js): drag the view to look, hold these to walk (collisions as in ⚙ Gez) */
   #walkPad { position: absolute; right: 16px; bottom: 60px; z-index: 3; display: grid; grid-template-columns: repeat(3, 52px); grid-template-rows: repeat(2, 52px); gap: 6px; touch-action: none; user-select: none; -webkit-user-select: none; }
@@ -331,9 +334,10 @@
   #walkPad button.on { background: var(--acc); color: #fff; border-color: var(--acc); }
   #walkPad [data-k=KeyW] { grid-column: 2; grid-row: 1; } #walkPad [data-k=KeyA] { grid-column: 1; grid-row: 2; } #walkPad [data-k=KeyS] { grid-column: 2; grid-row: 2; } #walkPad [data-k=KeyD] { grid-column: 3; grid-row: 2; }
   body[data-tool="struct"] #view canvas { cursor: pointer; }
-  #structPanel { position: absolute; right: calc(60px + var(--rr)); top: var(--ot); z-index: 3; width: max-content; max-width: min(540px, calc(100% - 72px - var(--rr))); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,.12); padding: 8px 10px; font-size: 13px; display: flex; gap: 6px 8px; align-items: center; flex-wrap: wrap; }
+  #structPanel { position: absolute; right: 108px; top: 12px; z-index: 3; width: max-content; max-width: min(360px, calc(100% - 120px)); max-height: calc(100% - 24px); overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,.12); padding: 8px 10px; font-size: 13px; display: flex; gap: 6px 8px; align-items: center; flex-wrap: wrap; }
   #structPanel[hidden] { display: none; } #structPanel input[type=number] { width: 52px; } #structPanel select { max-width: 96px; }
   #structPanel button { padding: 5px 9px; } #structPanel .br { flex-basis: 100%; height: 0; } #structPanel .br:last-child { display: none; }
+  #structPanel .draw-types { display: inline-flex; } #structPanel .draw-types button { border-radius: 0; } #structPanel .draw-types button:first-child { border-radius: 6px 0 0 6px; } #structPanel .draw-types button:last-child { border-radius: 0 6px 6px 0; } #structPanel [data-a=length] { min-width: 54px; text-align: center; font-variant-numeric: tabular-nums; }
   #structPanel .info { flex-basis: 100%; color: var(--mute); font-size: 12px; } #structPanel label { white-space: nowrap; }
   #structPanel .link { background: none; border: 0; padding: 5px 2px; color: var(--mute); text-decoration: underline; font-size: 12px; cursor: pointer; }
   #structPanel .rej { flex-basis: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; } #structPanel .rej > span { display: flex; gap: 10px; align-items: center; }
@@ -343,24 +347,64 @@
   #clearBadge { position: absolute; top: 12px; left: 12px; z-index: 2; background: #fff; color: #b3261e; border: 1px solid #f0c4bf; padding: 5px 10px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.12); cursor: help; }
   #clearBadge[hidden] { display: none; }
   #crosshair { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: rgba(255,255,255,.9); box-shadow: 0 0 0 1px rgba(0,0,0,.4); pointer-events: none; }
-  /* render studio (render.js) */
-  #rpanel { position: absolute; top: 12px; right: 12px; bottom: 12px; z-index: 3; width: 300px; max-width: calc(100% - 24px); overflow-y: auto; background: #fff; padding: 12px; border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.15); }
-  #rpanel[hidden], #rpanel [hidden][hidden] { display: none; } /* doubled: beats #rpanel .set and .photo-add */
-  /* narrow desktop: the render panel takes the sidebar's room instead of covering the plan */
-  @media (min-width: 761px) and (max-width: 1100px) { body.rp main { grid-template-columns: 1fr; } body.rp aside { display: none; } }
-  #rpanel h2 { justify-content: space-between; }
-  #rpanel h3 small { text-transform: none; letter-spacing: 0; font-weight: 400; }
-  #rpanel .set { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line); }
-  #rpanel .set select, #rpanel .set input[type=date] { font: inherit; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
-  #rpanel .set input[type=range] { width: 110px; } #rpanel output { min-width: 40px; text-align: right; color: var(--mute); }
-  #rpanel small { color: var(--mute); font-size: 13px; }
+  /* render studio (render.js): full-screen overlay (z 40; the viewer is 41, the path tracer 45): gallery left, settings right */
+  #rpStudio { position: fixed; inset: 0; z-index: 40; background: rgba(15,17,20,.45); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 20px; }
+  .rs-window { width: min(1200px, 100%); height: min(850px, 100%); min-height: 0; display: flex; flex-direction: column; background: var(--bg); border-radius: 14px; overflow: hidden; box-shadow: 0 12px 48px rgba(0,0,0,.28); }
+  .ask-dialog { max-width: min(440px, calc(100vw - 32px)); border: 1px solid var(--line); border-radius: 12px; padding: 20px; background: var(--panel); color: var(--ink); box-shadow: 0 12px 48px rgba(0,0,0,.28); }
+  .ask-dialog::backdrop { background: rgba(15,17,20,.5); } .ask-dialog p { margin: 0 0 16px; white-space: pre-wrap; } .ask-dialog input { width: 100%; margin-bottom: 16px; } .ask-dialog .row { justify-content: flex-end; }
+  #cameraMenu { position: absolute; right: 0; bottom: calc(100% + 8px); min-width: 160px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 4px 16px rgba(0,0,0,.16); }
+  #cameraMenu[hidden] { display: none; } #cameraMenu button { display: block; width: 100%; text-align: left; border: 0; box-shadow: none; }
+  #rpStudio[hidden], #rpStudio [hidden][hidden] { display: none; } /* doubled: beats the display rules below */
+  .rs-top { display: flex; align-items: center; gap: 12px; padding: 10px 18px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .rs-top h2 { margin: 0; font-size: 16px; } #rsStatus { flex: 1; color: var(--mute); font-size: 13px; }
+  #rpStart { background: var(--acc); color: var(--acc-ink); border-color: var(--acc); font-size: 15px; font-weight: 600; padding: 9px 20px; }
+  #rpStart:disabled { opacity: .6; }
+  .rs-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 390px; }
+  .rs-main, .rs-side { overflow-y: auto; padding: 18px 20px; }
+  .rs-side { background: var(--panel); border-left: 1px solid var(--line); }
+  #rpStudio h3 { margin: 18px 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--mute); }
+  #rpStudio h3:first-child { margin-top: 0; }
+  #rpStudio h3 small { text-transform: none; letter-spacing: 0; font-weight: 400; }
+  #rpStudio small { color: var(--mute); font-size: 12px; }
+  #rpGallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 16px; }
+  #rpGallery .empty { grid-column: 1 / -1; padding: 48px 12px; text-align: center; color: var(--mute); border: 1px dashed var(--line); border-radius: 12px; }
+  #rpGallery button { display: block; padding: 0; text-align: left; font-size: 12px; color: var(--mute); border-radius: 10px; overflow: hidden; background: var(--panel); }
+  #rpGallery img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; background: var(--soft); display: block; }
+  #rpGallery span { display: block; padding: 6px 10px; }
+  .rs-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .rs-card { position: relative; display: block; padding: 0; overflow: hidden; text-align: left; border: 2px solid var(--line); border-radius: 10px; background: var(--panel); }
+  .rs-card img, .rs-card .ph { display: block; width: 100%; aspect-ratio: 2 / 1; object-fit: cover; background: var(--soft); }
+  .rs-card .ph { display: flex; align-items: center; justify-content: center; text-align: center; padding: 6px; color: var(--mute); font-size: 12px; }
+  .rs-card b { display: block; padding: 4px 8px 5px; font-weight: 600; font-size: 12px; }
+  .rs-card[aria-checked=true] { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc); }
+  .rs-card[aria-checked=true] b::after { content: " ✓"; color: var(--acc); }
+  .rs-credit { margin: 6px 0 0; font-size: 11px; color: var(--mute); }
+  .rs-seg { display: flex; gap: 3px; background: #efede8; padding: 3px; border-radius: 10px; }
+  .rs-seg button { flex: 1; border: 0; background: transparent; padding: 6px 4px; font-size: 12px; }
+  .rs-seg button[aria-checked=true] { background: var(--panel); box-shadow: 0 1px 3px rgba(0,0,0,.15); font-weight: 600; }
+  .rs-set { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; }
+  .rs-set input[type=date] { font: inherit; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
+  .rs-set input[type=range] { flex: 1; min-width: 0; } .rs-set .row { flex: 1; justify-content: flex-end; }
+  .rs-set output { min-width: 44px; text-align: right; color: var(--mute); }
+  #dlTimeVal { font-size: 20px; font-weight: 600; color: var(--ink); min-width: 62px; }
+  #rpStudio .photo-add { display: block; margin-top: 8px; text-align: center; }
+  #vwList { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  #vwList .empty { grid-column: 1 / -1; font-size: 12px; }
+  .vw { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel); }
+  .vw .vw-go { display: block; width: 100%; padding: 0; border: 0; border-radius: 0; background: none; }
+  .vw img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: var(--soft); }
+  .vw input { width: 100%; min-width: 0; font: inherit; padding: 3px 8px; border: 1px solid transparent; border-radius: 6px; background: none; }
+  .vw input:hover, .vw input:focus { border-color: var(--line); background: var(--soft); }
+  .vw small { display: block; padding: 0 8px; }
+  .vw .row { padding: 4px 6px 6px; gap: 4px; } .vw button { padding: 3px 8px; font-size: 12px; } .vw .row button:first-child { flex: 1; }
+  @media (max-width: 760px) {
+    #rpStudio { padding: 8px; } .rs-body { display: block; overflow-y: auto; }
+    .rs-main, .rs-side { overflow: visible; padding: 14px; border: 0; }
+    .rs-top { padding: 8px 12px; } #rpStart { padding: 8px 14px; }
+    #rpGallery { grid-template-columns: 1fr 1fr; gap: 10px; }
+  }
   .rp-bar { height: 6px; margin: 10px 0 4px; border-radius: 3px; background: var(--soft); overflow: hidden; }
   .rp-bar i { display: block; height: 100%; width: 0; background: var(--acc); transition: width .2s; }
-  #rpGallery { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
-  #rpGallery .empty { grid-column: 1 / -1; color: var(--mute); font-size: 13px; }
-  #rpGallery button { display: block; padding: 0; border: 0; background: none; text-align: left; font-size: 12px; color: var(--mute); }
-  #rpGallery img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; background: var(--soft); display: block; }
-  #rpMore { margin-top: 12px; } #rpMore summary { cursor: pointer; font-weight: 600; }
   #rpModal { position: fixed; inset: 0; z-index: 45; background: rgba(15,17,20,.94); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; color: #fff; }
   #rpModal[hidden] { display: none; }
   #rpCanvas { min-height: 0; flex: 1; display: flex; align-items: center; justify-content: center; max-width: 100%; }
@@ -371,23 +415,16 @@
   #rpView[hidden] { display: none; }
   #rpView img { max-width: 100%; max-height: calc(100% - 60px); border-radius: 8px; object-fit: contain; }
   #rpView .row { color: #fff; align-items: center; flex-wrap: wrap; justify-content: center; }
-  #vwList { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
-  .vw { display: grid; grid-template-columns: 64px 1fr auto auto; gap: 6px; align-items: center; }
-  .vw img { width: 64px; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; background: var(--soft); cursor: pointer; }
-  .vw input { width: 100%; min-width: 0; font: inherit; padding: 3px 6px; border: 1px solid transparent; border-radius: 6px; background: none; }
-  .vw input:hover, .vw input:focus { border-color: var(--line); background: var(--soft); }
-  .vw small { display: block; padding: 0 6px; font-size: 12px; }
-  .vw button { padding: 3px 7px; font-size: 13px; }
   /* small/touch screens: the mouse hint would cover the plan; only short flash messages show */
   @media (max-width: 760px) { #hint:not(.flash) { display: none; } }
   @media (max-width: 760px) { main { grid-template-columns: 1fr; grid-template-rows: 55% 45%; } aside { order: 2; border-right: 0; border-top: 1px solid var(--line); }
     body.noside main { grid-template-rows: 1fr; } /* Katalog closed: the view takes the whole height */ }
   /* phone: panels dock as a bottom sheet over the sidebar half, so the plan stays visible */
   @media (max-width: 760px) {
-    body.rp #view { --rr: 0px; }
-    #selPanel, #noteBox, #notesPanel, #structPanel, #rpanel, #toolOpts { position: fixed; left: 0; right: 0; bottom: 0; top: auto; transform: none; width: auto; max-width: none; overflow-y: auto; z-index: 6; border-radius: 12px 12px 0 0; }
-    #selPanel, #noteBox, #notesPanel, #structPanel, #rpanel, #toolOpts { max-height: 40%; }
+    #selPanel, #noteBox, #notesPanel, #structPanel, #toolOpts { position: fixed; left: 0; right: 0; bottom: 0; top: auto; transform: none; width: auto; max-width: none; overflow-y: auto; z-index: 6; border-radius: 12px 12px 0 0; }
+    #selPanel, #noteBox, #notesPanel, #structPanel, #toolOpts { max-height: 40%; }
     #selPanel.left { left: 0; right: 0; }
+    #view:has(#structPanel:not([hidden])) #hint { top: 58px; bottom: auto; max-width: calc(100% - 132px); }
     body > header { padding: 8px 10px; gap: 8px; } .actions { gap: 4px; } #varBtn { max-width: 104px; }
     .tabs button { padding: 6px 9px; }
   }
@@ -500,13 +537,11 @@
     <div id="variants"></div>
     <button id="undo" class="ib" title="Geri al (Cmd/Ctrl+Z)" aria-label="Geri al"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg><span class="lbl">Geri al</span></button>
     <button id="redo" class="ib" title="İleri al (Cmd/Ctrl+Shift+Z)" aria-label="İleri al"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg><span class="lbl">İleri al</span></button>
-    <button id="ptBtn" title="Render paneli: gerçekçi ışık (path tracing), kayıtlı bakış açıları, gün ışığı. Planda 3D'ye geçer.">Render</button>
     <button id="listBtn" class="ib" title="Yerleştirilen ürünlerin listesi: ölçü, fiyat, link; CSV ya da PDF" aria-label="Liste"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg><span class="lbl">Liste</span></button>
     <button id="setBtn" class="ib" title="Uygulama ayarları" aria-label="Ayarlar"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="lbl">Ayarlar</span></button>
     <div id="fileWrap">
-      <button id="fileBtn" title="Dosya: görüntü al, dışa / içe aktar, sıfırla" aria-label="Dosya menüsü" aria-haspopup="menu" aria-expanded="false" aria-controls="fileMenu"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></svg></button>
+      <button id="fileBtn" title="Dosya: dışa / içe aktar, sıfırla" aria-label="Dosya menüsü" aria-haspopup="menu" aria-expanded="false" aria-controls="fileMenu"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></svg></button>
       <div id="fileMenu" role="menu" aria-label="Dosya" hidden>
-        <button id="shot" role="menuitem" tabindex="-1" title="Ekrandaki görüntüyü PNG olarak indir">Görüntü al <small>PNG</small></button>
         <button id="export" role="menuitem" tabindex="-1" title="Bu tasarımı JSON dosyası olarak indir">Dışa aktar <small>JSON</small></button>
         <button id="importBtn" role="menuitem" tabindex="-1" title="Dışa aktarılmış bir JSON tasarımını yükle">İçe aktar…</button>
         <hr>
@@ -528,15 +563,11 @@
 </div>
 <main>
   <aside id="side">
-    <div id="sideTabs" role="tablist" aria-label="Sol panel">
-      <button role="tab" id="tabBtnCat" data-tab="cat" aria-controls="tabCat" aria-selected="true">Katalog</button>
-      <button role="tab" id="tabBtnStruct" data-tab="struct" aria-controls="tabStruct" aria-selected="false" tabindex="-1">Yapı elemanları</button>
-    </div>
-    <div id="tabStruct" role="tabpanel" aria-labelledby="tabBtnStruct" hidden>
+    <div id="tabStruct" hidden>
       <h2>Yapı elemanları <small>tıkla ya da duvara sürükle</small></h2>
       <div id="structCards" class="cat-grid"></div>
     </div>
-    <div id="tabCat" role="tabpanel" aria-labelledby="tabBtnCat">
+    <div id="tabCat">
     <section>
       <h2>Katalog istekleri <small id="reqCount"></small></h2>
       <div id="reqList"></div>
@@ -573,9 +604,16 @@
     </div>
   </aside>
   <div id="view">
-    <button id="sideToggle" class="ib" title="Katalog panelini aç/kapa (Katalog istekleri + Katalog)" aria-expanded="true" aria-controls="side"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11V8a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v3M3 13a2 2 0 0 1 4 0v2h10v-2a2 2 0 0 1 4 0v5H3zM6 18v2M18 18v2"/></svg><span class="lbl">Katalog</span></button>
+    <div id="edgeTabs">
+      <button id="sideToggle" class="ib" title="Katalog panelini aç/kapa (Katalog istekleri + Katalog)" aria-expanded="true" aria-controls="tabCat"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11V8a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v3M3 13a2 2 0 0 1 4 0v2h10v-2a2 2 0 0 1 4 0v5H3zM6 18v2M18 18v2"/></svg><span class="lbl">Katalog</span></button>
+      <button id="structToggle" class="ib" title="Yapı elemanları panelini aç/kapa (kapı, pencere, duvar)" aria-expanded="false" aria-controls="tabStruct"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18M5 21V4h9v17M14 6h5v15"/><path d="M11 12v1.5"/></svg><span class="lbl">Yapı</span></button>
+    </div>
     <button id="lowBtn" aria-pressed="true" title="Duvarları alçalt / tam yükseklik (H)">Yarım duvar <small>H</small></button>
-    <button id="notesBtn" aria-expanded="false" aria-controls="notesPanel">Notlar</button>
+    <div id="viewBR">
+      <button id="ptBtn" title="Kamera" aria-label="Kamera" aria-haspopup="menu" aria-expanded="false" aria-controls="cameraMenu"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="4"/></svg></button>
+      <div id="cameraMenu" role="menu" aria-label="Kamera" hidden><button id="cameraRender" role="menuitem" tabindex="-1">Render</button><button id="shot" role="menuitem" tabindex="-1">Anlık görüntü</button></div>
+      <button id="notesBtn" aria-expanded="false" aria-controls="notesPanel">Notlar</button>
+    </div>
     <div id="notesPanel" hidden>
       <h2>Notlar <small id="noteCount"></small><button class="x" id="notesClose" aria-label="Kapat">✕</button></h2>
       <div id="noteList"></div>
@@ -596,9 +634,11 @@
     <div id="toolOpts" role="group" aria-label="Araç seçenekleri">
       <div id="paintOpts" class="sub">
         <div id="swatches"></div>
+        <details id="wallStone"><summary>Mermer ayrıntıları</summary></details>
+        <label>Yüzey <select id="paintMaterial"><option value="">Boya</option><option>Carrara</option><option>Calacatta</option><option>Emperador</option><option>Nero Marquina</option><option>Traverten</option></select></label>
         <div class="row"><input type="color" id="paintColor" value="#b5c4b1" title="Özel renk" aria-label="Özel renk"><button id="allWalls" title="Tüm duvarları bu renge boya">Tüm duvarlar</button></div>
       </div>
-      <div id="floorOpts" class="sub"></div>
+      <div id="floorOpts" class="sub"><details id="floorStone"><summary>Mermer ayrıntıları</summary></details></div>
       <div id="measureOpts" class="sub"><button id="measureClear">Ölçüleri temizle</button></div>
     </div>
     <div id="mapCtl" role="group" aria-label="Görünüm">
@@ -637,30 +677,41 @@
       <label class="btn photo-add">Fotoğraf ekle <small>ya da yapıştır / sürükle</small><input type="file" id="notePhotoIn" accept="image/*" multiple hidden></label>
       <div class="row" style="margin-top:8px"><label class="chk" style="margin:0;flex:1"><input type="checkbox" id="noteDone"> Yapıldı</label><button id="noteDel" class="danger">Sil</button></div>
     </div>
-    <div id="rpanel" hidden role="complementary" aria-label="Render">
-      <h2>Render<button class="x" title="Kapat: render durur" aria-label="Kapat">✕</button></h2>
-      <button id="rpStart" class="pri" style="width:100%" title="Şimdiki kamera açısından render al; bitince galeriye kaydedilir">Yeni render</button>
-      <h3>Önceki renderlar</h3>
-      <div id="rpGallery"></div>
-      <details id="rpMore"><summary>Kamera ve ışık</summary>
-      <h3>Bakış açıları</h3>
-      <button id="vwAdd" style="width:100%">＋ Bu açıyı kaydet</button>
-      <div id="vwList"></div>
-      <h3>Gün ışığı <small>İstanbul · 41.01 K, 28.98 D</small></h3>
-      <label class="chk"><input type="checkbox" id="dlOn"> Güneşi tarih ve saate göre ayarla</label>
-      <label class="set" for="dlNorth" title="Planda kuzeyin yönü: 0° = yukarı, 90° = sağ">Kuzey yönü<span class="row"><input type="range" id="dlNorth" min="0" max="359" step="1"><output id="dlNorthVal"></output></span></label>
-      <label class="set" for="dlDate">Tarih<input type="date" id="dlDate"></label>
-      <label class="set" for="dlTime">Saat<span class="row"><input type="range" id="dlTime" min="5" max="21" step="0.25"><output id="dlTimeVal"></output></span></label>
-      <small id="dlInfo"></small>
-      <h3>Pencere manzarası <small>yalnızca renderda</small></h3>
-      <label class="set" for="skyBg">Manzara<select id="skyBg"></select></label>
-      <label class="btn photo-add" id="skyPhotoBtn" hidden>Fotoğraf seç <small>panorama (2:1) ya da normal fotoğraf</small><input type="file" id="skyPhotoIn" accept="image/*" hidden></label>
-      <label class="set" for="skyTurn" id="skyTurnRow" hidden title="Fotoğrafı pencerelerin önünde döndür">Yön<span class="row"><input type="range" id="skyTurn" min="0" max="359" step="1"><output id="skyTurnVal"></output></span></label>
-      <small id="skyInfo"></small>
-      <h3>Akşam ışıkları</h3>
-      <label class="set" for="skyEve" title="Lambalar ışık verir; lambası olmayan odaya tavan lambası konur">Lambalar<select id="skyEve"><option value="auto">Güneş batınca yanar</option><option value="on">Akşam: hep yanar, güneş yok</option><option value="off">Kapalı</option></select></label>
-      <small id="eveInfo"></small>
-      </details>
+    <div id="rpStudio" hidden><div class="rs-window" role="dialog" aria-modal="true" aria-labelledby="rsTitle">
+      <div class="rs-top">
+        <h2 id="rsTitle">Render stüdyosu</h2>
+        <span id="rsStatus" role="status" aria-live="polite"></span>
+        <button id="rpStart" title="Şimdiki kamera açısından render al; bitince galeriye kaydedilir">Yeni render</button>
+        <button class="x" id="rsClose" title="Kapat (Esc)" aria-label="Kapat">✕</button>
+      </div>
+      <div class="rs-body">
+        <div class="rs-main">
+          <h3>Renderlarım</h3>
+          <div id="rpGallery"></div>
+        </div>
+        <div class="rs-side">
+          <h3>Bakış açıları</h3>
+          <button id="vwAdd" style="width:100%" title="Şimdiki kamerayı kaydet">＋ Bu açıyı kaydet</button>
+          <div id="vwList"></div>
+          <h3>Gün ışığı <small>İstanbul · 41.01 K, 28.98 D</small></h3>
+          <label class="chk"><input type="checkbox" id="dlOn"> Güneşi tarih ve saate göre ayarla</label>
+          <label class="rs-set" for="dlTime">Saat<span class="row"><input type="range" id="dlTime" min="5" max="21" step="0.25"><output id="dlTimeVal"></output></span></label>
+          <label class="rs-set" for="dlDate">Tarih<input type="date" id="dlDate"></label>
+          <label class="rs-set" for="dlNorth" title="Planda kuzeyin yönü: 0° = yukarı, 90° = sağ">Kuzey yönü<span class="row"><input type="range" id="dlNorth" min="0" max="359" step="1"><output id="dlNorthVal"></output></span></label>
+          <small id="dlInfo"></small>
+          <h3>Pencere manzarası <small>yalnızca renderda</small></h3>
+          <div id="skyCards" class="rs-cards" role="radiogroup" aria-label="Pencere manzarası"></div>
+          <label class="btn photo-add" id="skyPhotoBtn" hidden>Fotoğrafı değiştir <small>panorama (2:1) ya da normal fotoğraf</small><input type="file" id="skyPhotoIn" accept="image/*" hidden></label>
+          <label class="rs-set" for="skyTurn" id="skyTurnRow" hidden title="Fotoğrafı pencerelerin önünde döndür">Yön<span class="row"><input type="range" id="skyTurn" min="0" max="359" step="1"><output id="skyTurnVal"></output></span></label>
+          <small id="skyInfo"></small>
+          <h3 id="eveLbl">Akşam ışıkları</h3>
+          <div id="skyEve" class="rs-seg" role="radiogroup" aria-labelledby="eveLbl" title="Lambalar ışık verir; lambası olmayan odaya tavan lambası konur">
+            <button type="button" role="radio" data-v="auto" title="Güneş batınca yanar">Otomatik</button><button type="button" role="radio" data-v="on" title="Hep yanar, güneş yok">Akşam</button><button type="button" role="radio" data-v="off">Kapalı</button>
+          </div>
+          <small id="eveInfo"></small>
+        </div>
+      </div>
+    </div>
     </div>
     <div id="modelModal" hidden><div id="modelBox" role="dialog" aria-label="Model detayı"><header><h2></h2><button class="add">Ekle</button><button class="x" aria-label="Kapat">✕</button></header><p></p><div class="mv"></div></div></div>
     <div id="viewer" hidden><header><b></b><small>sürükle = döndür · tekerlek = yakınlaş · sağ tık = kaydır</small><button class="x" aria-label="Kapat">✕</button></header></div>
@@ -683,6 +734,7 @@
   <header><h1 class="brand">Homeplot · Projeler</h1><button id="startSet" title="Yapay zekâ ayarları: Claude Code ya da API anahtarı">Ayarlar</button><button id="newProj" class="on">Yeni proje</button></header>
   <p id="startMsg" role="alert"></p>
   <div id="projGrid" aria-label="Projeler"></div>
+  <section id="startCatalog"><h2>Katalog</h2><label for="startCatSearch">Model ara</label><input id="startCatSearch" type="search" placeholder="Model veya kategori"><div id="startCatGrid" class="cat-grid"></div></section>
 </div>
 <div id="newModal" hidden><form id="newBox" role="dialog" aria-modal="true" aria-labelledby="newTitle" data-step="1" data-kind="rect">
   <header><button type="button" class="linkb" id="newBack" hidden>← Geri</button><h2 id="newTitle">Yeni proje</h2><button type="button" class="x" aria-label="Kapat">✕</button></header>
