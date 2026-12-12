@@ -27,7 +27,7 @@ import * as structure from './structure.js';
 import { initStructTab } from './struct-tab.js';
 import { footprint, labelPoint, freeSpot, passageZones } from './measure-geo.js';
 import { initRender } from './render.js';
-import { initAI, reqButton } from './ai-ui.js';
+import { initAI, reqButton, drawRequest } from './ai-ui.js';
 import { modals, MOD, ask } from './dialogs.js';
 
 const $ = (s) => document.querySelector(s);
@@ -1989,7 +1989,7 @@ function renderReqs() {
     const ph = document.createElement('div'); ph.className = 'req-ph';
     r.photos.forEach(async (id) => { const url = await photoURL(id), img = new Image(); img.src = url; img.alt = r.name; img.onclick = () => showPhoto(url); ph.append(img); });
     row.append(ph);
-    if (!drawn(r)) row.append(reqButton(r, () => Promise.all(r.photos.map(photoData)))); // AI job: model-from-request
+    row.append(reqButton(r, () => Promise.all(r.photos.map(photoData)), drawn(r))); // AI job: model-from-request
     list.append(row);
   }
 }
@@ -2010,21 +2010,28 @@ function openReq() {
   $('#reqModal').dataset.room = room ? room[0] : ''; // room of the selected item, else unknown
   reqErr(''); $('#reqModal').hidden = false; $('#reqText').focus();
 }
-async function addReq() {
+async function addReq(drawNow = false) {
   const p = parseRequest($('#reqText').value);
   if (!p.name) { reqErr('Ne çizileceğini yaz (örn. TV ünitesi).'); $('#reqText').focus(); return; }
   reqErr('');
   const id = Math.max(0, ...reqs().map((r) => r.id)) + 1;
   const r = { id, name: p.name, cat: $('#reqModal').dataset.room || 'Belirtilmedi', w: p.w, d: p.d, h: p.h, text: p.text, photos: [] };
-  const busy = (on) => { $('#reqAdd').disabled = on; $('#reqAdd').classList.toggle('busy', on); $('#reqAdd').setAttribute('aria-busy', String(on)); };
+  const busy = (on) => {
+    $('#reqAdd').disabled = on; $('#reqDraw').disabled = on;
+    const btn = drawNow ? $('#reqDraw') : $('#reqAdd');
+    btn.classList.toggle('busy', on); btn.setAttribute('aria-busy', String(on));
+  };
   busy(true); // photos are shrunk and stored first: a moment for big ones
   try { for (const f of reqPics) r.photos.push(await storePhoto(f, 'k' + id)); }
   catch (err) { console.error(err); reqErr('Fotoğraf eklenemedi, istek kaydedilmedi: ' + (err.message || err)); busy(false); return; }
-  busy(false);
   reqs().push(r); save(); renderReqs(); syncReqFile();
+  if (drawNow) {
+    try { await drawRequest(r, () => Promise.all(r.photos.map(photoData))); }
+    catch (err) { flash(err.message || String(err)); }
+  } else flash('İstek kaydedildi: ' + p.name);
+  busy(false);
   $('#reqText').value = ''; reqPics = []; renderReqPics();
   $('#reqModal').hidden = true;
-  flash('İstek kaydedildi: ' + p.name);
 }
 function showPhoto(url) { const lb = $('#lightbox'); lb.querySelector('img').src = url; lb.hidden = false; }
 // For Claude-in-Chrome: ev.photo(id) -> data URL of a note photo.
@@ -2052,13 +2059,14 @@ function bindNoteBox() {
   $('#umModal').onclick = (e) => { if (e.target.id === 'umModal' || e.target.classList.contains('x')) $('#umModal').hidden = true; };
   $('#notesBtn').onclick = () => { const on = $('#notesPanel').hidden; if (on && editNote) { save(); closeNote(); } setNotesPanel(on); };
   $('#notesClose').onclick = () => setNotesPanel(false);
-  $('#reqAdd').onclick = addReq;
+  $('#reqAdd').onclick = () => addReq(false);
+  $('#reqDraw').onclick = () => addReq(true);
   $('#reqOpen').onclick = openReq;
   $('#reqFiles').onchange = (e) => { addReqPics([...e.target.files]); e.target.value = ''; };
   $('#reqBox').addEventListener('paste', (e) => { const fs = [...e.clipboardData.files]; if (fs.length) { e.preventDefault(); addReqPics(fs); } });
   $('#reqBox').addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); });
   $('#reqBox').addEventListener('drop', (e) => { if (e.dataTransfer.files.length) { e.preventDefault(); addReqPics([...e.dataTransfer.files]); } });
-  $('#reqText').onkeydown = (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) addReq(); };
+  $('#reqText').onkeydown = (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) addReq(!$('#reqDraw').hidden); };
   $('#reqModal').onclick = (e) => { if (e.target.id === 'reqModal' || e.target.classList.contains('x')) $('#reqModal').hidden = true; };
   $('#noteText').oninput = (e) => { if (editNote) { editNote.text = e.target.value; renderNotes(); } };
   $('#noteText').onchange = () => { save(); buildNotes(); };

@@ -342,26 +342,68 @@ function initAppHooks() {
     lim.classList.toggle('warn', t.warn);
   };
   setInterval(() => showLimit(info), 60e3); // "5 dk önce" keeps up
+  const setRunner = async (runner) => {
+    const r = await fetch('/api/ai/config', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ runner }) }).catch(() => null);
+    if (!r?.ok) {
+      flash(r?.status === 401 ? 'Değiştirilemedi: bu sekme Homeplot\'a bağlı değil.' : 'Çalıştırıcı değiştirilemedi.');
+      return;
+    }
+    const x = await json(r);
+    if (x?.runners) { info = x; infoP = Promise.resolve(x); subs.forEach((f) => f(x)); } else await aiInfo(true);
+    flash(`Çalıştırıcı: ${RUNNERS[runner] || runner}`);
+  };
+  const syncPicks = (i) => {
+    const run = runnerStatus(i, 'model-from-request').runner;
+    const bar = $('#reqBarRunner'), row = $('#reqRunRow'), draw = $('#reqDraw');
+    if (bar) bar.hidden = !i;
+    if (row) row.hidden = !i;
+    if (draw) draw.hidden = !i;
+    document.querySelectorAll('.ai-pick').forEach((g) => {
+      g.querySelectorAll('[data-runner]').forEach((b) => {
+        const id = b.dataset.runner;
+        const ok = id === 'api' ? !!i?.runners?.api?.configured : !!i?.runners?.[id]?.available;
+        b.setAttribute('aria-checked', String(id === run));
+        b.tabIndex = id === (run || 'claude-code') ? 0 : -1;
+        b.disabled = !!i && !ok && id !== run;
+      });
+    });
+  };
+  document.querySelectorAll('.ai-pick').forEach((g) => {
+    const btns = [...g.querySelectorAll('[data-runner]')];
+    btns.forEach((b) => {
+      b.onclick = () => { if (b.getAttribute('aria-checked') !== 'true') setRunner(b.dataset.runner); };
+      b.onkeydown = (e) => {
+        const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return;
+        e.preventDefault();
+        const enabled = btns.filter((x) => !x.disabled);
+        const n = enabled[(enabled.indexOf(b) + d + enabled.length) % enabled.length];
+        n.focus(); n.click();
+      };
+    });
+  });
   onInfo((i) => {
     showLimit(i);
+    syncPicks(i);
     if (fix) fix.hidden = !runnerStatus(i, 'fix-notes').usable;
     document.querySelectorAll('.req .ai').forEach((b) => { b.hidden = !i; });
   });
 }
-// "Yapay zekâ ile çiz" for one catalog request row; photos() resolves to the request's photos as data URLs.
-export function reqButton(r, photos) {
+export async function drawRequest(r, photos) {
+  const st = runnerStatus(await aiInfo(), 'model-from-request');
+  if (!st.usable) throw new Error(st.reason);
+  const pics = await photos().catch(() => []);
+  await startJob('model-from-request', requestInput(r, await Promise.all(pics.map(shrinkData))));
+  flash(`Model çizimi başladı (${RUNNERS[st.runner] || st.runner}): ${r.name}`);
+}
+// "Yapay zekâ ile çiz" / "Yeniden çiz" for one catalog request row; photos() resolves to the request's photos as data URLs.
+export function reqButton(r, photos, isDrawn = false) {
   const b = document.createElement('button');
-  b.type = 'button'; b.className = 'ai'; b.textContent = 'Yapay zekâ ile çiz'; b.hidden = !info;
-  b.title = 'Bu isteği yapay zekâya çizdir: model kataloğa eklenir';
+  b.type = 'button'; b.className = 'ai'; b.textContent = isDrawn ? 'Yeniden çiz' : 'Yapay zekâ ile çiz'; b.hidden = !info;
+  b.title = isDrawn ? 'Bu isteği seçili yapay zekâyla yeniden çiz: yeni model kataloğa eklenir' : 'Bu isteği yapay zekâya çizdir: model kataloğa eklenir';
   b.onclick = async () => {
     b.disabled = true;
-    try {
-      const st = runnerStatus(await aiInfo(), 'model-from-request');
-      if (!st.usable) throw new Error(st.reason);
-      const pics = await photos().catch(() => []);
-      await startJob('model-from-request', requestInput(r, await Promise.all(pics.map(shrinkData))));
-      flash(`Model çizimi başladı: ${r.name}`);
-    } catch (e) { flash(e.message); }
+    try { await drawRequest(r, photos); }
+    catch (e) { flash(e.message); }
     b.disabled = false;
   };
   return b;
