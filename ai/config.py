@@ -6,7 +6,7 @@ import ipaddress, json, os, threading
 from urllib.parse import urlparse
 
 PROVIDERS = ('anthropic', 'openai')
-CLI_RUNNERS = ('claude-code', 'codex')
+CLI_RUNNERS = ('claude-code', 'codex', 'gemini')
 RUNNERS = ('api', *CLI_RUNNERS)
 DEFAULT_MODEL = {'anthropic': 'claude-sonnet-5-5', 'openai': 'gpt-4o'}
 DEFAULT_BASE = {'anthropic': 'https://api.anthropic.com', 'openai': 'https://api.openai.com/v1'}
@@ -132,7 +132,7 @@ def update(body):
     if extra:
         return None, 'unknown field: ' + ', '.join(sorted(extra)), False
     if 'runner' in body and body['runner'] is not None and body['runner'] not in RUNNERS:
-        return None, 'runner must be "api", "claude-code", "codex" or null', False
+        return None, 'runner must be "api", "claude-code", "codex", "gemini" or null', False
     if body.get('provider') is not None and body['provider'] not in PROVIDERS:
         return None, 'provider must be "anthropic" or "openai"', False
     if body.get('baseUrl') is not None:

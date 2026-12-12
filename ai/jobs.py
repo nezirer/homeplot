@@ -5,7 +5,7 @@
 # permission sandbox (sandbox.build_model); every subprocess gets a minimal environment (no API keys).
 import base64, binascii, hashlib, json, math, os, queue, re, secrets, shutil, string, struct, subprocess, tempfile, threading, time
 
-from . import claude_code, codex_cli, config, providers, render, sandbox
+from . import claude_code, codex_cli, config, gemini_cli, providers, render, sandbox
 from .files import project_lock, write_atomic  # the same per-project lock serve.py takes for a plan PUT
 
 KEEP = 50
@@ -389,7 +389,7 @@ class Manager:
     def runners(self):
         c = config.load()
         cc, lim = claude_code.status(), claude_code.last_limit()
-        return {'claude-code': {**cc, 'limit': lim} if cc['available'] and lim else cc, 'codex': codex_cli.status(), 'api': {'configured': config.api_configured(c)}}, c
+        return {'claude-code': {**cc, 'limit': lim} if cc['available'] and lim else cc, 'codex': codex_cli.status(), 'gemini': gemini_cli.status(), 'api': {'configured': config.api_configured(c)}}, c
 
     def submit(self, body):
         """Validates a POST /api/jobs body and queues the job. Returns its id. Raises BadInput / Unavailable."""
@@ -404,14 +404,14 @@ class Manager:
                                     or not os.path.isfile(os.path.join(self.root, 'projects', project, 'plan.json'))):
             raise BadInput('no such project')
         if body.get('runner') not in (None, *config.RUNNERS):
-            raise BadInput('runner must be "api", "claude-code" or "codex"')
+            raise BadInput('runner must be "api", "claude-code", "codex" or "gemini"')
         files, clean = getattr(self, 'check_' + kind.replace('-', '_'))(project, inp)
         status, c = self.runners()
         runner = body.get('runner') or c.get('runner')
-        cli = 'claude-code' if status['claude-code']['available'] or not status['codex']['available'] else 'codex'
+        cli = next((r for r in config.CLI_RUNNERS if status[r]['available']), config.CLI_RUNNERS[0])
         if kind == 'fix-notes':
             if body.get('runner') == 'api':
-                raise BadInput('fix-notes runs on Claude Code or Codex only')
+                raise BadInput('fix-notes runs on Claude Code, Codex or Gemini only')
             runner = runner if runner in config.CLI_RUNNERS else cli
         if runner not in config.RUNNERS:
             runner = 'api' if status['api']['configured'] else cli
@@ -421,6 +421,8 @@ class Manager:
             raise Unavailable('Claude Code (the `claude` command) is not installed or does not start')
         if runner == 'codex' and not status['codex']['available']:
             raise Unavailable('Codex CLI is not installed or does not support the required flags')
+        if runner == 'gemini' and not status['gemini']['available']:
+            raise Unavailable('Gemini CLI is not installed or does not support the required flags')
         jid = time.strftime('%Y%m%d-%H%M%S-') + ''.join(secrets.choice(string.ascii_lowercase + string.digits) for _ in range(6))
         j = {'id': jid, 'kind': kind, 'project': project, 'runner': runner, 'state': 'queued', 'created': now_ms(), 'log': []}
         title = self.title(kind, project, clean)
@@ -687,6 +689,8 @@ class Manager:
     def run_cli(self, j, priv, prompt, work, images=()):
         if j['runner'] == 'codex':
             return codex_cli.run(prompt, work, priv['cancel'].is_set, lambda s: self.log(j['id'], s), images)
+        if j['runner'] == 'gemini':
+            return gemini_cli.run(prompt, work, priv['cancel'].is_set, lambda s: self.log(j['id'], s))
         return self.run_claude(j, priv, prompt, work)
 
     def keep(self, jid, work, name, as_name=None):

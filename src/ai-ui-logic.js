@@ -2,7 +2,7 @@
 
 export const KINDS = { 'plan-from-image': 'Kat planından proje', 'model-from-request': 'Model çizimi', 'fix-notes': 'Notları uygula' };
 export const STATES = { queued: 'Sırada', running: 'Çalışıyor', done: 'Bitti', failed: 'Başarısız', cancelled: 'İptal edildi' };
-export const RUNNERS = { 'claude-code': 'Claude Code (abonelik)', codex: 'Codex (abonelik)', api: 'API anahtarı' };
+export const RUNNERS = { 'claude-code': 'Claude Code (abonelik)', codex: 'Codex (abonelik)', gemini: 'Gemini (abonelik)', api: 'API anahtarı' };
 // Address placeholders per provider (empty field = the provider's default address on the server).
 export const BASE_HINT = { anthropic: 'https://api.anthropic.com', openai: 'https://api.openai.com/v1' };
 export const MAX_IMAGES = 4, MAX_SIDE = 2400;
@@ -12,17 +12,19 @@ export const isActive = (job) => job?.state === 'queued' || job?.state === 'runn
 // Keep the automatic runner order in sync with the jobs API.
 export function runnerStatus(info, kind) {
   if (!info?.runners) return { usable: false, runner: null, reason: 'Yapay zekâ için sunucuyu yeniden başlat.' };
-  const cc = !!info.runners['claude-code']?.available, codex = !!info.runners.codex?.available, api = !!info.runners.api?.configured;
-  const cli = cc || !codex ? 'claude-code' : 'codex';
+  const cc = !!info.runners['claude-code']?.available, codex = !!info.runners.codex?.available, gemini = !!info.runners.gemini?.available, api = !!info.runners.api?.configured;
+  const cli = cc ? 'claude-code' : codex ? 'codex' : gemini ? 'gemini' : 'claude-code';
   const preferred = info.config?.runner;
   const want = kind === 'fix-notes' ? (preferred && preferred !== 'api' ? preferred : cli)
     : preferred || (api ? 'api' : cli);
   if (want === 'codex') return codex ? { usable: true, runner: want }
     : { usable: false, runner: want, reason: 'Codex CLI kullanılamıyor. Ayarlar → Yapay zekâ.' };
+  if (want === 'gemini') return gemini ? { usable: true, runner: want }
+    : { usable: false, runner: want, reason: 'Gemini CLI (agy) kullanılamıyor. Ayarlar → Yapay zekâ.' };
   if (want === 'claude-code') return cc ? { usable: true, runner: want }
     : { usable: false, runner: want, reason: preferred === want ? 'Claude Code bulunamadı: claude CLI kurulu değil. Ayarlar → Yapay zekâ.'
-      : kind === 'fix-notes' ? 'Notları uygulamak için Claude Code veya Codex CLI gerekli.'
-      : 'Çalıştırıcı yok: Claude Code veya Codex CLI kur ya da Ayarlar → Yapay zekâ bölümünden API anahtarı ekle.' };
+      : kind === 'fix-notes' ? 'Notları uygulamak için Claude Code, Codex veya Gemini CLI gerekli.'
+      : 'Çalıştırıcı yok: Claude Code, Codex veya Gemini CLI kur ya da Ayarlar → Yapay zekâ bölümünden API anahtarı ekle.' };
   return api ? { usable: true, runner: want } : { usable: false, runner: want, reason: 'API anahtarı yok. Ayarlar → Yapay zekâ bölümünden ekle.' };
 }
 
@@ -42,6 +44,8 @@ const ERRORS = [
   [/claude.*(not installed|not found|does not start)|too old to run jobs/i, 'Claude Code bulunamadı ya da çok eski: kur ya da güncelle (claude update), sonra Homeplot\'u yeniden başlat.'],
   [/Codex CLI failed/i, 'Codex işi başlatamadı ya da tamamlayamadı. Terminalde codex login ile oturumunu kontrol et.'],
   [/Codex CLI is not installed/i, 'Codex CLI kullanılamıyor. Codex CLI’yi kur ya da güncelle.'],
+  [/Gemini CLI failed/i, 'Gemini işi başlatamadı ya da tamamlayamadı. Terminalde agy login ile oturumunu kontrol et.'],
+  [/Gemini CLI is not installed/i, 'Gemini CLI (agy) kullanılamıyor. Kur ya da güncelle.'],
   [/did not finish within/i, 'İş zamanında bitmedi; yeniden dene.'],
   [/Node\.js|permission model/i, 'Model çizmek için Node.js 22 ya da yenisi gerekli (nodejs.org); kurup Homeplot\'u yeniden başlat.'],
   [/declined the request/i, 'Model isteği reddetti.'],

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Stand-in for the Claude Code and Codex CLIs in tests/ai.test.mjs (POSIX only): --version, --help (the flags the server needs), and
+// Stand-in for the Claude Code, Codex and Gemini (agy) CLIs in tests/ai.test.mjs (POSIX only): --version, --help (the flags the server needs), and
 // `-p` with the prompt on stdin. Like the real CLI under --restricted, its file writes are confined to the working
 // directory (a write outside is refused and reported). Prompt markers:
 //   fake:slow          sleep 30 s first (cancel test)        fake:sleep2   sleep 2 s first
@@ -16,6 +16,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..', '..');
 const argv = process.argv.slice(2);
 const codex = argv.includes('exec');
+const gemini = argv.includes('--input-format');
 if (argv.includes('--version')) { console.log('9.9.9 (Claude Code)'); process.exit(0); }
 if (argv.includes('--help')) {
   if (codex) {
@@ -23,10 +24,15 @@ if (argv.includes('--help')) {
     process.exit(0);
   }
   console.log('Usage: claude [options]\n  --restricted\n  --tools <tools...>\n  --allowedTools <tools...>\n  --disallowedTools <tools...>\n'
-    + '  --permission-mode <mode>\n  --strict-mcp-config\n  --mcp-config <configs...>\n  --safe-mode\n  --permission-prompts <target>\n  --no-session-persistence');
+    + '  --permission-mode <mode>\n  --strict-mcp-config\n  --mcp-config <configs...>\n  --safe-mode\n  --permission-prompts <target>\n  --no-session-persistence\n'
+    + '  --input-format <fmt>\n  --output-format <fmt>\n  --mode <mode>\n  --sandbox\n  --disable-slash-commands\n  --settings <json>');
   process.exit(0);
 }
 const done = (ok, result) => {
+  if (gemini) {
+    console.log(JSON.stringify({ event: 'result', result: { status: ok ? 'SUCCESS' : 'ERROR', response: ok ? result : '', ...(ok ? {} : { error: result }) } }));
+    process.exit(ok ? 0 : 1);
+  }
   console.log(JSON.stringify(codex ? { type: 'item.completed', item: { type: 'agent_message', text: result } }
     : { type: 'result', is_error: !ok, result, num_turns: 1, total_cost_usd: 0 }));
   process.exit(codex && !ok ? 1 : 0);
@@ -38,6 +44,15 @@ if (codex) {
     if (!argv.includes(flag)) done(false, 'missing option: ' + flag);
   }
   if (arg('-a') !== 'never' || argv.includes('--dangerously-bypass-approvals-and-sandbox')) done(false, 'unsafe arguments');
+} else if (gemini) {
+  if (arg('--input-format') !== 'stream-json' || arg('--output-format') !== 'stream-json'
+    || arg('--mode') !== 'accept-edits' || !argv.includes('--sandbox') || !argv.includes('--disable-slash-commands')
+    || argv.includes('--dangerously-skip-permissions')) done(false, 'unsafe arguments: ' + argv.join(' '));
+  let cfg;
+  try { cfg = JSON.parse(arg('--settings') || ''); } catch { done(false, 'bad --settings'); }
+  const deny = cfg?.permissions?.deny || [];
+  if (cfg?.allowNonWorkspaceAccess !== false || cfg?.enableTerminalSandbox !== true || cfg?.disableSlashCommands !== true
+    || !deny.includes('command(*)') || !deny.includes('read_url(*)') || !deny.includes('mcp(*)')) done(false, 'unsafe settings');
 } else if (!argv.includes('--restricted') || /Bash/.test(tools) || arg('--permission-mode') === 'bypassPermissions' || !argv.includes('--strict-mcp-config'))
   done(false, 'unsafe arguments: ' + argv.join(' '));
 
@@ -53,6 +68,13 @@ const write = (p, data) => {
 
 let prompt = '';
 for await (const chunk of process.stdin) prompt += chunk;
+if (gemini) {
+  try {
+    const msg = JSON.parse(prompt.trim().split('\n')[0]);
+    if (msg?.event !== 'user' || typeof msg?.message?.content !== 'string') done(false, 'bad stream-json input');
+    prompt = msg.message.content;
+  } catch { done(false, 'bad stream-json input'); }
+}
 if (prompt.includes('fake:slow')) await new Promise((r) => setTimeout(r, 30000));
 if (prompt.includes('fake:sleep2')) await new Promise((r) => setTimeout(r, 2000));
 const report = { cwd, env: Object.keys(process.env).sort(), args: argv, files: fs.readdirSync(cwd).sort() };

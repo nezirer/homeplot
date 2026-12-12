@@ -118,7 +118,7 @@ export let openSettings = () => { $('#setModal').hidden = false; $('#sett-ai')?.
 
 function renderSettings(i) {
   $('#aiOff').hidden = !!i; $('#aiFields').disabled = !i; $('#aiReset').disabled = !i;
-  const cc = i?.runners['claude-code'], codex = i?.runners.codex, api = i?.runners.api, c = i?.config || {};
+  const cc = i?.runners['claude-code'], codex = i?.runners.codex, gemini = i?.runners.gemini, api = i?.runners.api, c = i?.config || {};
   const run = runnerStatus(i).runner;
   document.querySelectorAll('#aiRunner [data-runner]').forEach((b) => {
     b.setAttribute('aria-checked', String(b.dataset.runner === run)); b.tabIndex = b.dataset.runner === (run || 'claude-code') ? 0 : -1;
@@ -133,7 +133,12 @@ function renderSettings(i) {
   const cdi = $('#aiCodexInfo');
   cdi.textContent = !i ? '' : codex?.available ? `Codex bulundu: ${codex.version}` : 'Codex CLI kullanılamıyor. Kur ya da güncelle, ardından codex login ile giriş yap.';
   cdi.className = codex?.available ? 'ok' : i ? 'bad' : '';
-  $('#aiApiInfo').textContent = !i ? 'Claude Code, Codex veya bir sağlayıcının API anahtarıyla çalışır.'
+  const gmb = $('#aiRunner [data-runner="gemini"]');
+  gmb.disabled = !!i && !gemini?.available && run !== 'gemini';
+  const gmi = $('#aiGeminiInfo');
+  gmi.textContent = !i ? '' : gemini?.available ? `Gemini bulundu: ${gemini.version}` : 'Gemini CLI (agy) kullanılamıyor. Kur ya da güncelle, ardından agy login ile giriş yap.';
+  gmi.className = gemini?.available ? 'ok' : i ? 'bad' : '';
+  $('#aiApiInfo').textContent = !i ? 'Claude Code, Codex, Gemini veya bir sağlayıcının API anahtarıyla çalışır.'
     : api?.configured ? `API hazır${c.model ? ': ' + c.model : ''}.` : 'API için anahtar gerekli (aşağıda).';
   const prov = $('#aiProvider'); prov.value = c.provider || 'anthropic';
   const base = $('#aiBase'), model = $('#aiModel');
@@ -304,7 +309,7 @@ function initAppHooks() {
     if (inp && !inp.open) { flash('Açık not yok: önce Not aracıyla plana not bırak.'); return; }
     const st = runnerStatus(await aiInfo(), 'fix-notes');
     if (!st.usable) { flash(st.reason); return; }
-    const name = st.runner === 'codex' ? 'Codex’e' : 'Claude Code’a';
+    const name = { codex: 'Codex’e', gemini: 'Gemini’ye' }[st.runner] || 'Claude Code’a';
     if (!await ask(`Açık notlar ${name} verilsin mi? Notlara göre planı değiştirebilir. Sonucu beğenmezsen işin kartındaki "Önceki plana dön" eski planı geri getirir.`)) return;
     fix.disabled = true; const label = fix.textContent; fix.textContent = 'Gönderiliyor…';
     try { await startJob('fix-notes', inp ? { notes: inp.notes, ...(inp.photos?.length ? { photos: inp.photos } : {}) } : {}, { runner: st.runner }); flash('Notları uygulama işi başladı (Yapay zekâ işleri).'); }

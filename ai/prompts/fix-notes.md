@@ -1,7 +1,7 @@
 <!--
 Placeholders: {{PROJECT}} {{NAME}} {{HINT}}
 {{PROJECT}} = project id (folder name under projects/; not in the shared list of names: the plan/model prompts do not need it).
-Job kind: fix-notes. Requires a CLI runner (Claude Code or Codex). It runs in a throwaway work folder
+Job kind: fix-notes. Requires a CLI runner (Claude Code, Codex or Gemini). It runs in a throwaway work folder
 holding copies of the project's plan.json, notlar.md and note photos. The
 server applies the edited plan.json only if it adds no plan error and the project's plan did not change meanwhile.
 -->
