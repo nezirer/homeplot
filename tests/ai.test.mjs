@@ -24,7 +24,7 @@ let base, port;
 
 async function start(claude, jobs, extra = {}) {
   const p = await new Promise((ok) => { const s = createServer().listen(0, '127.0.0.1', () => { const q = s.address().port; s.close(() => ok(q)); }); });
-  const env = { ...process.env, HOMEPLOT_CONFIG: CONFIG, HOMEPLOT_HOME: TMP, HOMEPLOT_TOKEN: TOKEN, HOMEPLOT_JOBS_DIR: jobs, HOMEPLOT_AI_FAKE: path.join(ROOT, 'tests', 'fixtures', 'ai'), HOMEPLOT_CLAUDE: claude };
+  const env = { ...process.env, HOMEPLOT_CONFIG: CONFIG, HOMEPLOT_HOME: TMP, HOMEPLOT_TOKEN: TOKEN, HOMEPLOT_JOBS_DIR: jobs, HOMEPLOT_AI_FAKE: path.join(ROOT, 'tests', 'fixtures', 'ai'), HOMEPLOT_CLAUDE: claude, HOMEPLOT_CHROME: 'off' };
   for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'HOMEPLOT_API_KEY']) delete env[k];
   Object.assign(env, extra);
   servers.push(spawn(process.env.PYTHON || 'python3', ['serve.py', String(p)], { cwd: ROOT, stdio: 'ignore', env }));
@@ -473,6 +473,30 @@ test('model-from-request (claude-code): the source Claude writes is built in the
     assert.match(j.error, /ERR_ACCESS_DENIED|restricted/);
     assert.ok(!fs.existsSync(marker));
     assert.deepEqual(repoSnapshot(), snap);
+  });
+
+test('model-from-request (claude-code): render + review rounds, then installed under an id from the model name',
+  { skip: !sandboxed && 'node without --permission' }, async () => {
+    fs.chmodSync(FAKE_CLAUDE, 0o755);
+    const chrome = path.join(ROOT, 'tests', 'fixtures', 'ai', 'fake-chrome.mjs');
+    fs.chmodSync(chrome, 0o755);
+    const manifest = path.join(ROOT, 'models', 'models.json'), before = fs.existsSync(manifest) ? fs.readFileSync(manifest) : null;
+    const s = await start(FAKE_CLAUDE, path.join(TMP, 'jobs-review'), { HOMEPLOT_CHROME: chrome });
+    let mid;
+    try {
+      const r = await fetch(s.base + '/api/jobs', { method: 'POST', body: JSON.stringify({ kind: 'model-from-request', runner: 'claude-code', input: { text: 'Yüksek doğrulukta istiyorum fake:review', w: 0.8, d: 0.4, h: 0.5 } }) });
+      const j = await until((await r.json()).id, undefined, s.base);
+      assert.equal(j.state, 'done', JSON.stringify(j));
+      mid = j.result.model;
+      assert.match(mid, /^sandik(-\d+)?$/); // from meta.name 'Sandık', not the request's first line
+      const log = j.log.map((l) => l.text ?? l).join('\n');
+      assert.match(log, /review 1: model updated/);
+      assert.match(log, /review 2: no change/);
+      assert.match(fs.readFileSync(path.join(ROOT, 'models', 'src', mid + '.mjs'), 'utf8'), /\/\/ reviewed/);
+    } finally {
+      for (const f of [`src/${mid}.mjs`, `${mid}.glb`]) if (mid) fs.rmSync(path.join(ROOT, 'models', f), { force: true });
+      if (before) fs.writeFileSync(manifest, before); else fs.rmSync(manifest, { force: true });
+    }
   });
 
 test('restart: a job that stopped while installing has its half-made project and build folder removed; job ids and folders are private', async () => {

@@ -5,7 +5,7 @@
 # permission sandbox (sandbox.build_model); every subprocess gets a minimal environment (no API keys).
 import base64, binascii, hashlib, json, math, os, queue, re, secrets, shutil, string, struct, subprocess, tempfile, threading, time
 
-from . import claude_code, config, providers, sandbox
+from . import claude_code, config, providers, render, sandbox
 from .files import project_lock, write_atomic  # the same per-project lock serve.py takes for a plan PUT
 
 KEEP = 50
@@ -14,6 +14,7 @@ PID = re.compile(r'^[a-z0-9-]{2,40}$')
 KINDS = ('plan-from-image', 'model-from-request', 'fix-notes')
 NOTES_MAX, NOTE_PHOTOS = 50000, 12  # fix-notes input: the notes text and photos the browser sends
 NOTE_PHOTO = re.compile(r'^n\d+-[A-Za-z0-9_-]{0,80}\.jpg$')
+REVIEW_ROUNDS = 2  # model-from-request: render + compare + fix rounds after the first build (ai/render.py)
 IMAGE_MAX = 7 * 1024 * 1024  # 4 images as base64 (4 x 9.4 MB) stay under serve.py JOBS_MAX (40 MB)
 DATA_URL = re.compile(r'^data:image/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=\s]+)$')
 SIGS = {'jpeg': (b'\xff\xd8\xff',), 'png': (b'\x89PNG',), 'webp': (b'RIFF',)}
@@ -611,7 +612,7 @@ class Manager:
         text = re.sub(r'\A\s*<!--.*?-->\s*', '', text, flags=re.S)  # a leading comment documents the placeholders
         return re.sub(r'\{\{([A-Z_]+)\}\}', lambda m: str(values[m[1]]) if m[1] in values else m[0], text)
 
-    def ask_api(self, j, priv, prompt, images, fixture, check):
+    def ask_api(self, j, priv, prompt, images, fixture, check, tag=''):
         """Model API: one call, validated by `check(text)` -> (value, errors); one retry with the errors sent back."""
         c = config.load()
         jid = j['id']
@@ -619,7 +620,7 @@ class Manager:
         for attempt in (1, 2):
             self.log(jid, f'asking {config.provider(c)} model {config.model(c)}' + (' again with the errors' if attempt == 2 else ''))
             text = self.call_abandonable(priv, lambda: providers.complete(c, None, msgs, fixture))
-            with open(os.path.join(self.dir, jid, f'answer-{attempt}.txt'), 'w', encoding='utf-8') as f:
+            with open(os.path.join(self.dir, jid, f'answer{tag}-{attempt}.txt'), 'w', encoding='utf-8') as f:
                 f.write(text)
             value, errors = check(text)
             if not errors:
@@ -955,6 +956,7 @@ class Manager:
         values = {'REQUEST': req, 'REQUEST_ID': inp.get('request') if inp.get('request') is not None else 'none', 'SIZE': size,
                   'MODEL_ID': mid, 'OUTPUT_PATH': f'{mid}.mjs' if cc else '', 'IMAGES': ', '.join(photos) or '(none)', 'RUNNER': j['runner']}
         prompt = self.prompt('model-from-request', values)
+        kit = '## File contract' + prompt.split('## File contract', 1)[-1]  # the review rounds get the same rules and kit
         self.log(jid, f'model id {mid}')
         if not shutil.which('node'):
             raise RuntimeError('Node.js (`node`) is needed to export a model; install it from nodejs.org')
@@ -1019,13 +1021,90 @@ class Manager:
             errs = build(src)
             if errs:
                 raise RuntimeError('the model did not pass validation: ' + '; '.join(errs[:10]))
+        self.review_model(j, priv, values, kit, photos, built, build, fake_name(inp.get('text'), 'model-from-request'))
         self.check_cancel(priv)
+        # the id comes from the model's own name: the request's first line can be any sentence ("Yüksek doğrulukta istiyorum.")
+        mid = slug(built['meta'].get('name', ''), lambda i: i in self.taken_model_ids(), mid)
+        self.log(jid, f'installing as {mid}')
         self.install_model(jid, mid, built['src'], built['meta'], built['glb'])
         if not self.finish(jid, state='done', result={'model': mid}):  # cancelled meanwhile: take it back
             self.drop_model(mid)
             self.set_pending(jid, None)
             raise Cancelled()
         shutil.rmtree(os.path.join(d, 'build'), ignore_errors=True)
+
+    def review_model(self, j, priv, values, kit, photos, built, build, fixture):
+        """Up to REVIEW_ROUNDS rounds: render the current build (ai/render.py), show it beside the photos, take a corrected
+        source. A round that changes nothing, a render that fails or a fix that does not build ends the rounds; the last
+        good build stays in `built`. Never fails the job."""
+        jid, d, cc = j['id'], os.path.join(self.dir, j['id']), j['runner'] == 'claude-code'
+        mid = values['MODEL_ID']
+        for rnd in range(1, REVIEW_ROUNDS + 1):
+            self.check_cancel(priv)
+            png = f'render-{rnd}.png'
+            why = render.render(built['glb'], os.path.join(d, png))
+            self.check_cancel(priv)
+            if why:
+                self.log(jid, f'review skipped: {why}')
+                return
+            self.log(jid, f'review {rnd}/{REVIEW_ROUNDS}: comparing the render with the photos')
+            rv = {**values, 'ROUND': rnd, 'ROUNDS': REVIEW_ROUNDS, 'RENDER': png, 'SOURCE': built['src']}
+            try:
+                if cc:
+                    rv['OUTPUT'] = (f'The work folder holds the photos, {png}, the current source as {mid}.mjs and, read-only for '
+                                    'reference, catalog.js and models-README.md (read the images with the Read tool). If the '
+                                    f'model needs fixing, edit {mid}.mjs (change no other file); if it already matches, leave '
+                                    'it untouched. Answer with one line: what you changed, or "no change". There is no shell: '
+                                    'the server builds and renders it again.')
+                    prompt = self.prompt('model-review', rv) + '\n\n# Reference: the source rules and the primitive kit\n\n' + kit
+                    work = self.work_dir()
+                    try:
+                        for n in photos + [png]:
+                            shutil.copyfile(os.path.join(d, n), os.path.join(work, n))
+                        shutil.copyfile(os.path.join(self.root, 'src', 'catalog.js'), os.path.join(work, 'catalog.js'))
+                        shutil.copyfile(os.path.join(self.root, 'models', 'README.md'), os.path.join(work, 'models-README.md'))
+                        write_atomic(os.path.join(work, f'{mid}.mjs'), built['src'])
+                        self.run_claude(j, priv, prompt, work)
+                        self.check_cancel(priv)
+                        self.keep(jid, work, f'{mid}.mjs', f'model-review-{rnd}.mjs')
+                        src = self.read_output(work, f'{mid}.mjs', 1024 * 1024)
+                    finally:
+                        shutil.rmtree(work, ignore_errors=True)
+                    if src is None or src == built['src']:
+                        self.log(jid, f'review {rnd}: no change')
+                        return
+                    errs = build(src)
+                    if errs:
+                        self.log(jid, f'review {rnd}: the fix did not pass validation, keeping the previous model: ' + '; '.join(errs[:5]))
+                        return
+                else:
+                    rv['OUTPUT'] = ('The photos come first, the render last. Reply with the complete corrected file as one ```js '
+                                    'fenced block, or with only the word UNCHANGED if the model already matches.')
+                    prompt = self.prompt('model-review', rv) + '\n\n# Reference: the source rules and the primitive kit\n\n' + kit
+                    with open(os.path.join(d, png), 'rb') as f:
+                        shot = f.read()
+                    images = [(MIME[n.rsplit('.', 1)[1]], open(os.path.join(d, n), 'rb').read()) for n in photos] + [('image/png', shot)]
+
+                    def check(text):
+                        src = extract(text, ('js', 'javascript', 'mjs'))
+                        if src is None and text.strip().upper().startswith('UNCHANGED'):
+                            return None, []
+                        if src is None:
+                            return None, ['no ```js block with the model source found (or reply UNCHANGED)']
+                        if src == built['src']:
+                            return None, []
+                        return src, build(src)
+
+                    src = self.ask_api(j, priv, prompt, images, fixture, check, f'-review-{rnd}')
+                    if src is None:
+                        self.log(jid, f'review {rnd}: no change')
+                        return
+            except Cancelled:
+                raise
+            except Exception as e:  # a failed review round keeps the model built so far
+                self.log(jid, f'review {rnd} failed, keeping the previous model: {e}')
+                return
+            self.log(jid, f'review {rnd}: model updated')
 
     # ---------- fix-notes (Claude Code only: needs a tool loop) ----------
     def run_fix_notes(self, j, priv):

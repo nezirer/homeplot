@@ -282,7 +282,11 @@ Design: `ARCHITECTURE.md` → AI runners; HTTP: `docs/API.md` → AI jobs.
   sources, the meta whitelist (= `models/meta.mjs`), `slug()` (= `projects.js` slug, `tests/models-sandbox.test.mjs` runs both).
   `ai/jobs.py`: one worker thread, jobs in memory (last 50) and in `jobs/<id>/` (gitignored, 0700, ids from `secrets`);
   kinds `plan-from-image` (new project only, never `ev`/existing), `model-from-request` (regex first filter, then the
-  sandboxed build, meta whitelist, size within 2 cm; the server installs source + GLB + manifest entry only after that),
+  sandboxed build, meta whitelist, size within 2 cm; then up to `REVIEW_ROUNDS` (2) review rounds: `ai/render.py` renders the
+  GLB in headless Chrome (`ai/render.html`, four views, file:// page, three.js from the CDN; `HOMEPLOT_CHROME` = path or `off`,
+  tests use `tests/fixtures/ai/fake-chrome.mjs`), prompt `model-review.md` shows it beside the photos, a changed source is
+  rebuilt and checked the same way, anything failing keeps the last good build; id = slug of the built `meta.name`;
+  the server installs source + GLB + manifest entry only after that),
   `fix-notes` (Claude Code only; edits a copy of plan.json, applied only if it adds no plan error and the project's plan
   did not change meanwhile; old plan in `jobs/<id>/plan-before.json`; code changes are out of scope for the one-click job).
   Its check-and-write and its undo hold the per-project lock that serve.py's plan PUT takes (`ai/files.py` `lock_for` /
@@ -324,8 +328,10 @@ Design: `ARCHITECTURE.md` → AI runners; HTTP: `docs/API.md` → AI jobs.
 New furniture is drawn as a GLB, not as a new builder in `catalog.js`.
 
 1. Source `models/src/<id>.mjs` exports `meta` (`name, cat, w, d, h` in metres, `color, wall, req`, `light` for lamps: see Render) and
-   `build(g, { w, d, h, color })` using the primitive kit from `catalog.js` (`B`, `SOFT`, `Cy`, …) or any THREE mesh.
-   Origin = floor centre, front faces +z, y up; the model fills exactly w × d × h. Materials only, no textures.
+   `build(g, { w, d, h, color })` using the primitive kit from `catalog.js` (`B`, `SOFT`, `PUFF`, `Cy`, …) or any THREE mesh.
+   Origin = floor centre, front faces +z, y up; the model fills exactly w × d × h. Materials and vertex colours only, no
+   textures: `PUFF` = plump upholstery (bulging faces, pinched corners) with `stripes` / `pattern` as crisp vertex colours
+   (per-triangle colours on a grid aligned to the band edges, re-merged), tested in `tests/puff.test.mjs`.
 2. `node models/export.mjs <id>` builds the source in the node permission sandbox (Node 22.15+), checks `meta` against the
    whitelist in `models/meta.mjs` (keys `name` ≤ 60 chars without `<>`, `cat` one of Salon/Hol/Yatak odası/Mutfak/Banyo,
    `w/d/h` 0.01-6 m, `color` `#rrggbb`, `wall`, `req`, `light`, `link`, `price`, `brand`) and writes `models/<id>.glb` and its entry in `models/models.json`

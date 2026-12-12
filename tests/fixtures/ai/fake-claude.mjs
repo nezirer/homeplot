@@ -5,6 +5,7 @@
 //   fake:slow          sleep 30 s first (cancel test)        fake:sleep2   sleep 2 s first
 //   fake:escape        try to leave the work folder: plant a validator, settings, write into the repo; then a bad plan
 //   fake:model=<name>  write tests/fixtures/models/<name>.mjs (with __MARKER__ = the path after "marker=") as the model
+//   fake:review        model review rounds: the first one adds a `// reviewed` line to the source, later ones change nothing
 // Plan jobs get the plan fixture; fix-notes gets its plan.json edited (wallH 2.6) with a report in `notes`.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -51,7 +52,13 @@ if (prompt.includes('fake:escape')) {
 }
 const planOut = prompt.match(/Write the complete plan JSON to (\S+) in this folder/)?.[1];
 const modelOut = prompt.match(/Write the\s+model source to (\S+) in this folder/)?.[1];
-if (planOut) {
+const reviewOut = prompt.match(/edit (\S+\.mjs) \(change no other file\)/)?.[1];
+if (reviewOut) {
+  const src = fs.readFileSync(path.join(cwd, reviewOut), 'utf8');
+  const shot = fs.readdirSync(cwd).some((n) => /^render-\d\.png$/.test(n));
+  if (prompt.includes('fake:review') && shot && !src.includes('// reviewed')) write(reviewOut, src + '// reviewed\n');
+  done(true, shot ? 'reviewed' : 'no render in the work folder');
+} else if (planOut) {
   const plan = fixturePlan();
   if (prompt.includes('fake:escape')) plan.rooms = [['Oda', 'Meşe', [0, 0, 1, 0]]]; // a room with 2 points: check-plan refuses it
   write(planOut, JSON.stringify(plan));

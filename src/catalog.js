@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fitBox, allModels } from './usermodels.js';
 
 // Furniture is built from simple primitives. Origin = floor center, front faces +z.
@@ -43,6 +44,67 @@ function seamsV(g, w, h, d, y0, n) { // vertical door seams on the front face
 
 // Modular block sofa (note 27): plinth base, wide arms, one deep seat block and back cushion per module, two pillows.
 const SOFT = (g, w, h, d, x, y, z, c, r = 0.035) => add(g, DETAIL.hq ? new RoundedBoxGeometry(w, h, d, 3, Math.min(r, Math.min(w, h, d) / 2 - 0.001)) : new THREE.BoxGeometry(w, h, d), c, { r: 0.95 }, x, y, z); // velvet: matte, soft edges
+// Plump upholstery for GLB model sources (seat/back cushions, pillows, padded arms): a dense box with rounded edges whose
+// broad faces bulge, i.e. it gets thinner towards its edges and pinches at the corners. Fills exactly w × h × d.
+// o (all optional): puff 0..1 (edge thickness lost: 0 = slab, 0.35 default = cushion, 1 = pillow pinched to a seam),
+// round = edge radius m (default 0.04), thin = 'x'|'y'|'z' the axis that thins (default the smallest size), cell = grid
+// step m (default 0.03, ≥ 0.01), r = roughness (default 0.95, velvet), stripes = { color, n, along: 'x'|'y'|'z' }
+// (n bands from −along/2, the first in `color` of the call, wrapping round the shape), pattern = (x, y, z) => hex
+// (local metres, undeformed; overrides stripes). Patterns are vertex colours with crisp edges on the grid lines.
+function puffGeo(w, h, d, o) {
+  const S = { x: w, y: h, z: d }, ax = ['x', 'y', 'z'];
+  const thin = o.thin ?? ax.reduce((a, k) => (S[k] < S[a] ? k : a));
+  const cell = Math.max(0.01, o.cell ?? 0.03), st = o.stripes;
+  const seg = {};
+  for (const k of ax) seg[k] = Math.min(160, 2 * Math.max(2, Math.ceil(S[k] / cell / 2)));
+  if (st && !o.pattern) { const n = Math.max(1, Math.round(st.n)), per = 2 * Math.max(1, Math.ceil(S[st.along] / n / cell / 2)); seg[st.along] = n * per; } // band edges on grid lines
+  const box = new THREE.BoxGeometry(w, h, d, seg.x, seg.y, seg.z);
+  box.deleteAttribute('normal'); box.deleteAttribute('uv');
+  const geo = mergeVertices(box);
+  const pos = geo.attributes.position, orig = pos.array.slice();
+  const H = [w / 2, h / 2, d / 2], ti = ax.indexOf(thin), [ai, bi] = [0, 1, 2].filter((i) => i !== ti);
+  const rr = Math.min(o.round ?? 0.04, ...H.map((v) => v * 0.95)), puff = Math.min(0.92, Math.max(0, o.puff ?? 0.35)); // edges keep 8 %: a zero-thickness seam has no normals
+  const p = new THREE.Vector3(), q = new THREE.Vector3(), lo = new THREE.Vector3(...H.map((v) => rr - v)), hi = new THREE.Vector3(...H.map((v) => v - rr));
+  for (let i = 0; i < pos.count; i++) {
+    p.fromBufferAttribute(pos, i);
+    q.copy(p).clamp(lo, hi);
+    if (rr > 0 && p.distanceToSquared(q) > 1e-12) p.sub(q).setLength(rr).add(q); // rounded edges and corners
+    const ua = Math.abs(orig[i * 3 + ai] / H[ai]), ub = Math.abs(orig[i * 3 + bi] / H[bi]);
+    const f = (1 - ua ** 4) * (1 - ub ** 4);
+    p.setComponent(ti, p.getComponent(ti) * (1 - puff * (1 - Math.sqrt(Math.max(0, f))))); // thinner towards the edges
+    p.setComponent(ai, p.getComponent(ai) * (1 - 0.08 * puff * (1 - ub * ub))); // edges sag between the corners: pointed "ears"
+    p.setComponent(bi, p.getComponent(bi) * (1 - 0.08 * puff * (1 - ua * ua)));
+    pos.setXYZ(i, p.x, p.y, p.z);
+  }
+  geo.computeBoundingBox();
+  const bb = geo.boundingBox; // the sag and rounding leave it a little smaller: stretch it back to exactly w × h × d
+  geo.scale(w / (bb.max.x - bb.min.x), h / (bb.max.y - bb.min.y), d / (bb.max.z - bb.min.z));
+  geo.computeVertexNormals();
+  const paint = o.pattern ?? (st && ((...c) => {
+    const i = ax.indexOf(st.along), n = Math.max(1, Math.round(st.n));
+    return Math.min(n - 1, Math.floor((c[i] + H[i]) / (2 * H[i]) * n)) % 2 ? st.color : null;
+  }));
+  if (!paint) return { geo };
+  const idx = geo.index.array, flat = geo.toNonIndexed(), col = new Float32Array(idx.length * 3), c = new THREE.Color();
+  for (let t = 0; t < idx.length; t += 3) {
+    const m = [0, 1, 2].map((k) => (orig[idx[t] * 3 + k] + orig[idx[t + 1] * 3 + k] + orig[idx[t + 2] * 3 + k]) / 3);
+    c.set(paint(...m) ?? o.base);
+    for (let v = 0; v < 3; v++) col.set([c.r, c.g, c.b], (t + v) * 3);
+  }
+  flat.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return { geo: mergeVertices(flat), painted: true }; // re-indexed: vertices stay split only along colour edges
+}
+const vcMats = new Map();
+function PUFF(g, w, h, d, x, y, z, color, o = {}) {
+  const { geo, painted } = puffGeo(w, h, d, { ...o, base: color });
+  const r = o.r ?? 0.95;
+  if (painted && !vcMats.has(r)) vcMats.set(r, new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: r }));
+  const m = new THREE.Mesh(geo, painted ? vcMats.get(r) : mat(color, { r }));
+  m.position.set(x, y, z);
+  m.castShadow = m.receiveShadow = true;
+  g.add(m);
+  return m;
+}
 function sofa(g, { w, d, h, color: c }) {
   const arm = Math.min(0.26, w * 0.14), iw = w - 2 * arm, soft = shade(c, 0.015);
   B(g, w - 0.08, 0.04, d - 0.08, 0, 0.02, 0, DARK); // recessed plinth, no legs
@@ -226,4 +288,4 @@ export function registerUserModel(meta, scene) {
 export function unregisterUserModel(id) { delete CATALOG[id]; glbScenes.delete('user:' + id); glbLoads.delete('user:' + id); }
 
 // Primitive kit shared with the GLB model sources in models/src (see models/README.md).
-export { add, B, Cy, SOFT, shade, legs, seamsV, DARK, METAL, WHITE, GLASS };
+export { add, B, Cy, SOFT, PUFF, shade, legs, seamsV, DARK, METAL, WHITE, GLASS };

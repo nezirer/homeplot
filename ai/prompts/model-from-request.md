@@ -1,5 +1,6 @@
 <!--
 Placeholders: {{REQUEST}} {{SIZE}} {{MODEL_ID}} {{OUTPUT_PATH}}
+The review rounds (model-review.md) append this prompt's text from "## File contract" on.
 Job kind: model-from-request. May come with reference photos. The server builds the answer in Node's permission sandbox
 (models/export.mjs --sandbox: no processes, no file access but three.js and catalog.js), checks `meta` against the
 whitelist in models/meta.mjs and fails the job when the built size is more than 2 cm off meta.
@@ -9,7 +10,9 @@ The primitive kit is described inline below (no {{KIT}} needed); keep it in sync
 
 Write the three.js source of one catalog model. It is exported to a GLB and placed in a 3D model of a home, so it
 must look like the real product at architectural-model detail: right silhouette, proportions, part layout
-(doors, drawers, legs, cushions, handles), colours and finish. Materials only, no textures.
+(doors, drawers, legs, cushions, handles), colours, patterns and finish. Materials and vertex colours only (stripes and
+other patterns through `PUFF`'s `stripes` / `pattern`), no textures. After you finish, the server renders your model and
+shows it to you next to the photos for up to two correction rounds: get it as close as you can now.
 
 ## The request
 
@@ -33,7 +36,7 @@ and nothing else after it.
 ```js
 // <one line: what it is, and any assumed size>
 import * as THREE from 'three';
-import { B, Cy, SOFT, shade, legs, seamsV, DARK, METAL, WHITE, GLASS } from '../../catalog.js';
+import { B, Cy, SOFT, PUFF, shade, legs, seamsV, DARK, METAL, WHITE, GLASS } from '../../catalog.js';
 
 export const meta = {
   name: 'TV ünitesi',        // display name in Turkish
@@ -74,6 +77,21 @@ CENTRE of the shape. Colours are hex strings like `'#8a6545'`.
   Edges are rounded by up to 12 mm. A box standing on the floor: `B(g, w, h, d, 0, h / 2, 0, c)`.
 - `SOFT(g, w, h, d, x, y, z, color, r = 0.035)`: soft upholstery box (rounded edges of radius `r`, matte velvet).
   Note: the last argument is the radius, not an options object.
+- `PUFF(g, w, h, d, x, y, z, color, o?)`: plump upholstery: seat and back cushions, pillows, padded arms, pouffes,
+  headboards. A dense rounded box whose broad faces bulge: it gets thinner towards its edges and pinches at the corners,
+  like a filled cushion. Fills exactly w × h × d. Use it, not `SOFT`, for anything stuffed. Options `o`, all optional:
+  - `puff` 0..1: how much thickness the edges lose (0 = flat slab, 0.35 default = seat cushion, 0.6-0.8 = loose back
+    cushion, 1 = throw pillow pinched to a seam with pointed "ear" corners).
+  - `round`: edge radius in metres (default 0.04; 0.06-0.10 for very soft, rounded upholstery).
+  - `thin`: `'x' | 'y' | 'z'`, the axis that gets thinner (default: the smallest size). A seat cushion thins in y, a back
+    cushion in z, an arm in x.
+  - `r`: roughness (default 0.95, velvet / fabric).
+  - `stripes: { color, n, along }`: `n` equal bands along the axis `along` (`'x' | 'y' | 'z'`), starting at −along/2 with
+    the call's `color` and alternating with `stripes.color`. Bands wrap round the whole shape (top, front, sides) like a
+    striped fabric, with crisp edges. Count bands from the photo (e.g. `Math.max(3, Math.round(w / 0.12))` for 12 cm bands).
+  - `pattern: (x, y, z) => hex | null`: any other pattern (checks, piping, colour blocks): called with the local position
+    in metres (centre of the part = 0, before the bulge), returns a colour or null for the call's `color`. Edges follow
+    a grid of `cell` metres (default 0.03; use 0.015 for fine patterns).
 - `Cy(g, rTop, rBottom, h, x, y, z, color, o?)`: cylinder (24 sides) with its axis along y, centred at (x, y, z).
   Tapered legs: different radii. A disc: small `h`. Lay it on its side with `.rotation.z = Math.PI / 2` (axis along x)
   or `.rotation.x = Math.PI / 2` (axis along z).
@@ -115,28 +133,34 @@ export function build(g, { w, d, h, color: c }) {
 }
 ```
 
-Sofa (plinth, arms, seat and back cushions per module):
+Striped velvet sofa (plump arms, seat and back cushions, short dark legs, fabric stripes wrapping round each part):
 
 ```js
 export function build(g, { w, d, h, color: c }) {
-  const arm = Math.min(0.26, w * 0.14), iw = w - 2 * arm, soft = shade(c, 0.015);
-  B(g, w - 0.08, 0.04, d - 0.08, 0, 0.02, 0, DARK);
-  for (const s of [-1, 1]) SOFT(g, arm, h - 0.08, d, s * (w / 2 - arm / 2), 0.04 + (h - 0.08) / 2, 0, c);
-  SOFT(g, iw, 0.3, 0.2, 0, 0.19, -d / 2 + 0.1, c);
-  const n = Math.max(1, Math.round(iw / 1.1)), cw = iw / n, sd = d - 0.2;
+  const dk = '#4a1f18', arm = Math.min(0.26, w * 0.11), iw = w - 2 * arm, legH = 0.05, armH = h * 0.85;
+  const bands = (L) => Math.max(3, Math.round(L / 0.12));                       // 12 cm stripes
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) Cy(g, 0.018, 0.015, legH, sx * (w / 2 - 0.1), legH / 2, sz * (d / 2 - 0.1), '#2a1610');
+  B(g, w - 0.1, 0.12, d - 0.1, 0, legH + 0.06, 0, dk);                           // dark base under the cushions
+  for (const s of [-1, 1]) PUFF(g, arm, armH - legH, d, s * (w / 2 - arm / 2), legH + (armH - legH) / 2, 0, c,
+    { puff: 0.3, round: 0.08, thin: 'x', stripes: { color: dk, n: bands(d), along: 'z' } });  // arms, stripes front to back
+  const n = Math.max(1, Math.round(iw / 0.9)), cw = iw / n, sd = d - 0.25;
   for (let i = 0; i < n; i++) {
-    const x = -iw / 2 + cw * (i + 0.5);
-    SOFT(g, cw - 0.012, 0.24, sd, x, 0.16, d / 2 - sd / 2, c);
-    SOFT(g, cw - 0.012, 0.17, sd - 0.01, x, 0.365, d / 2 - sd / 2, soft, 0.05);
-    SOFT(g, cw - 0.012, h - 0.38, 0.24, x, 0.34 + (h - 0.38) / 2, -d / 2 + 0.12, soft);
+    const x = -iw / 2 + cw * (i + 0.5), st = { color: dk, n: bands(cw), along: 'x' };
+    PUFF(g, cw - 0.01, 0.24, sd, x, 0.3, d / 2 - sd / 2, c, { puff: 0.35, round: 0.08, stripes: st });            // seat
+    PUFF(g, cw - 0.01, h - 0.3, 0.24, x, 0.3 + (h - 0.3) / 2, -d / 2 + 0.12, c, { puff: 0.8, round: 0.06, stripes: st }); // back
   }
 }
 ```
 
-(Each file also needs its `meta` export. This sofa's arms and back stop 4 cm below h: in your file the tallest part must reach exactly h.)
+(Each file also needs its `meta` export.)
 
 ## Method
 
-1. List the parts you see, each with its size and position in centimetres relative to the overall box.
-2. Write `meta`, then `build` part by part, biggest first; comment each part in a few words.
+1. Study the photos and write, as a comment block at the top of the file, the parts you see: each with its size and
+   position in centimetres relative to the overall box, its shape (boxy, plump, tapered, tilted), colour hex and pattern.
+   Estimate proportions from the photo (e.g. arm height as a share of the total height), do not fall back on a generic
+   product of that kind.
+2. Write `meta`, then `build` part by part, biggest first; comment each part in a few words. Match the photo's
+   character: plump upholstery = `PUFF` with generous `round`; stripes or patterns = `stripes` / `pattern`, never thin
+   boxes laid on top (they read as ribs).
 3. Check the bounding box in your head: lowest point y = 0, highest y = h, x from −w/2 to w/2, z from −d/2 to d/2.
