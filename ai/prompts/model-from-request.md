@@ -1,5 +1,5 @@
 <!--
-Placeholders: {{REQUEST}} {{SIZE}} {{MODEL_ID}} {{OUTPUT_PATH}}
+Placeholders: {{REQUEST}} {{SIZE}} {{OUTPUT_PATH}} (the installed id comes from meta.name afterwards)
 The review rounds (model-review.md) append this prompt's text from "## File contract" on.
 Job kind: model-from-request. May come with reference photos. The server builds the answer in Node's permission sandbox
 (models/export.mjs --sandbox: no processes, no file access but three.js and catalog.js), checks `meta` against the
@@ -21,14 +21,13 @@ shows it to you next to the photos for up to two correction rounds: get it as cl
 - Size (width × depth × height, metres): {{SIZE}}
   If "unknown" or partly missing, choose a standard size for this kind of product (from the photos' proportions if
   there are photos) and say so in a comment at the top of the file.
-- Model id: `{{MODEL_ID}}`
 - If reference photos are attached, study every one: form first, then parts, then colours.
 
 ## Output
 
 If this path is not empty, write the source file to it (UTF-8) and answer only with a one-line summary: `{{OUTPUT_PATH}}`
 
-Otherwise answer with exactly ONE fenced block, ```js … ```, holding the complete file `models/src/{{MODEL_ID}}.mjs`
+Otherwise answer with exactly ONE fenced block, ```js … ```, holding the complete source file
 and nothing else after it.
 
 ## File contract
@@ -88,9 +87,9 @@ CENTRE of the shape. Colours are hex strings like `'#8a6545'`.
   - `r`: roughness (default 0.95, velvet / fabric).
   - `stripes: { color, n, along }`: `n` equal bands along the axis `along` (`'x' | 'y' | 'z'`), starting at −along/2 with
     the call's `color` and alternating with `stripes.color`. Bands wrap round the whole shape (top, front, sides) like a
-    striped fabric, with crisp edges. Count bands from the photo (e.g. `Math.max(3, Math.round(w / 0.12))` for 12 cm bands).
+    striped fabric, with crisp edges. At most 200 bands. Count bands from the photo (e.g. `Math.max(3, Math.round(w / 0.12))` for 12 cm bands).
   - `pattern: (x, y, z) => hex | null`: any other pattern (checks, piping, colour blocks): called with the local position
-    in metres (centre of the part = 0, before the bulge), returns a colour or null for the call's `color`. Edges follow
+    in metres (centre of the part = 0, before the bulge), returns a `#rrggbb` colour or null for the call's `color` (anything else also gives `color`). Edges follow
     a grid of `cell` metres (default 0.03; use 0.015 for fine patterns).
 - `Cy(g, rTop, rBottom, h, x, y, z, color, o?)`: cylinder (24 sides) with its axis along y, centred at (x, y, z).
   Tapered legs: different radii. A disc: small `h`. Lay it on its side with `.rotation.z = Math.PI / 2` (axis along x)

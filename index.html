@@ -465,6 +465,19 @@
   .job p { grid-column: 1 / -1; margin: 0; font-size: 12px; color: var(--mute); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .job.failed p { color: #b3261e; } .job .acts { grid-column: 1 / -1; display: flex; gap: 6px; } .job .acts:empty { display: none; }
   .job button { padding: 2px 8px; font-size: 12px; } .job > button { padding: 0 6px; }
+  .job .prog { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 3px; font-size: 12px; min-width: 240px; }
+  .job .pl { display: flex; justify-content: space-between; gap: 8px; } .job .pt { color: var(--mute); font-variant-numeric: tabular-nums; }
+  .job .pbar { display: flex; height: 6px; border-radius: 3px; background: var(--soft); overflow: hidden; }
+  .job .pbar i { display: block; background: var(--acc); transition: width .4s; }
+  .job .pbar i.cur { opacity: .45; animation: aipulse 1.2s ease-in-out infinite; }
+  .job .prog small { color: var(--mute); overflow-wrap: anywhere; }
+  @media (prefers-reduced-motion: reduce) { .job .pbar i.cur { animation: none; } }
+  #claudeLimit { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12px; color: var(--mute); margin: -4px 0 8px; }
+  #claudeLimit[hidden] { display: none; } #claudeLimit .lt { color: var(--ink); }
+  #claudeLimit .lbar { flex: 1 0 100%; height: 4px; border-radius: 2px; background: var(--soft); overflow: hidden; } #claudeLimit .lbar[hidden] { display: none; }
+  #claudeLimit .lbar i { display: block; height: 100%; background: #2f8a4a; } #claudeLimit.warn .lbar i { background: #b3261e; } #claudeLimit.warn .lt { color: #b3261e; }
+  #claudeLimit button { padding: 1px 8px; font-size: 12px; }
+  .card { position: relative; } .card .aib { position: absolute; top: 10px; left: 10px; padding: 1px 6px; border-radius: 6px; font: 600 11px/1.5 system-ui, sans-serif; color: #fff; background: #6d4bd8; letter-spacing: .3px; }
   .req .ai { grid-column: 1 / -1; justify-self: start; padding: 2px 8px; font-size: 12px; }
   #newBox .set[hidden] { display: none; }
   #photoFields { padding: 4px 0 6px; } #photoFields[hidden], #rectFields[hidden], #drawFields[hidden], #newStep1[hidden], #newStep2[hidden], #newBack[hidden] { display: none; }
@@ -570,6 +583,7 @@
     <div id="tabCat">
     <section>
       <h2>Katalog istekleri <small id="reqCount"></small></h2>
+      <div id="claudeLimit" hidden></div>
       <div id="reqList"></div>
       <button id="reqOpen" class="btnlike">+ Yeni çizim isteği</button>
       <div id="reqModal" hidden><div id="reqBox" role="dialog" aria-label="Yeni çizim isteği"><header><h2>Yeni çizim isteği</h2><button class="x" aria-label="Kapat">✕</button></header>

@@ -1698,6 +1698,7 @@ function renderCatalog() {
       const b = document.createElement('button'); b.className = 'card'; b.draggable = true;
       b.innerHTML = `<img alt="" draggable="false"><b></b><span>${Math.round(d.w * 100)} × ${Math.round(d.d * 100)} × ${Math.round(d.h * 100)} cm</span>`;
       b.querySelector('b').append(d.name);
+      if (d.ai) b.append(Object.assign(document.createElement('i'), { className: 'aib', textContent: 'AI', title: 'Yapay zekâyla çizildi' }));
       const img = b.querySelector('img');
       img.onvisible = () => (d.glb ? loadGlb(d.glb).then(() => thumb(id)) : thumb(id)).then((u) => { img.src = u; invalidate(); }, () => {});
       thumbIO.observe(img);

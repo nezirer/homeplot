@@ -349,8 +349,21 @@ class Manager:
                 return False
             j.update(kw, finished=now_ms())
             j.pop('pending', None)
+            j.pop('progress', None)
             self.save_record(j)
             return True
+
+    def progress(self, jid, stage=None, step=None, of=None, activity=None, **extra):
+        """What the job does now, for the dock: { stage, step, of, round?, rounds?, since, activity? }. A new stage drops
+        the activity; an activity alone (a Claude tool call: { tool, target }) keeps the stage. Replaced, never mutated,
+        so a reader holding the old dict is safe."""
+        with self.lock:
+            j = self.jobs.get(jid)
+            if not j or j['state'] != 'running':
+                return
+            old = j.get('progress') or {}
+            j['progress'] = dict(old, activity=activity) if stage is None else {'stage': stage, 'step': step, 'of': of, 'since': now_ms(), **extra}
+            self.save_record(j)
 
     def set_pending(self, jid, pending):
         """Records what the job is about to install, so a restart (or a cancel) can remove it again."""
@@ -375,7 +388,8 @@ class Manager:
     # ---------- submit / cancel ----------
     def runners(self):
         c = config.load()
-        return {'claude-code': claude_code.status(), 'api': {'configured': config.api_configured(c)}}, c
+        cc, lim = claude_code.status(), claude_code.last_limit()
+        return {'claude-code': {**cc, 'limit': lim} if cc['available'] and lim else cc, 'api': {'configured': config.api_configured(c)}}, c
 
     def submit(self, body):
         """Validates a POST /api/jobs body and queues the job. Returns its id. Raises BadInput / Unavailable."""
@@ -662,7 +676,8 @@ class Manager:
             if priv['cancel'].is_set():
                 claude_code.kill(p)
         try:
-            return claude_code.run(prompt, work, priv['cancel'].is_set, lambda s: self.log(j['id'], s), started=started)
+            return claude_code.run(prompt, work, priv['cancel'].is_set, lambda s: self.log(j['id'], s), started=started,
+                                   activity=lambda tool, target: self.progress(j['id'], activity={'tool': tool, 'target': target}))
         finally:
             priv.pop('proc', None)
 
@@ -935,7 +950,7 @@ class Manager:
             manifest = {}
         if not isinstance(manifest, dict):
             raise RuntimeError('models/models.json is not an object')
-        manifest[mid] = {**{k: meta[k] for k in sandbox.META_KEYS if k in meta}, 'glb': f'models/{mid}.glb'}
+        manifest[mid] = {**{k: meta[k] for k in sandbox.META_KEYS if k in meta}, 'glb': f'models/{mid}.glb', 'ai': True}  # drawn by an AI job: the catalog card says so
         write_atomic(mp, json.dumps(manifest, indent=2, ensure_ascii=False) + '\n')
 
     def run_model_from_request(self, j, priv):
@@ -961,6 +976,8 @@ class Manager:
         if not shutil.which('node'):
             raise RuntimeError('Node.js (`node`) is needed to export a model; install it from nodejs.org')
         built = {}
+        steps = 3 + 2 * REVIEW_ROUNDS  # draw, build, (render + review) per round, install
+        self.progress(jid, 'draw', 1, steps)
 
         def build(src):
             """First filter, then the sandboxed build in jobs/<id>/build; the result is kept in `built` until installed."""
@@ -978,6 +995,8 @@ class Manager:
             self.check_cancel(priv)
             if out:
                 self.log(jid, out.split('\n')[-1][:500])
+            if not errs and glb_external(glb):
+                errs = ['the GLB refers to outside files (a uri that is not data:); embed everything']
             if not errs:
                 errs = self.meta_errors(meta, got, inp)
             if not errs:
@@ -996,6 +1015,7 @@ class Manager:
                     return None, ['no ```js block with the model source found']
                 with open(os.path.join(d, 'model.mjs'), 'w', encoding='utf-8') as f:
                     f.write(src)
+                self.progress(jid, 'build', 2, steps)
                 return src, build(src)
 
             self.ask_api(j, priv, prompt, images, fake_name(inp.get('text'), 'model-from-request'), check)
@@ -1018,11 +1038,13 @@ class Manager:
                 shutil.rmtree(work, ignore_errors=True)
             if src is None:
                 raise RuntimeError(f'Claude Code did not write {mid}.mjs')
+            self.progress(jid, 'build', 2, steps)
             errs = build(src)
             if errs:
                 raise RuntimeError('the model did not pass validation: ' + '; '.join(errs[:10]))
         self.review_model(j, priv, values, kit, photos, built, build, fake_name(inp.get('text'), 'model-from-request'))
         self.check_cancel(priv)
+        self.progress(jid, 'install', steps, steps)
         # the id comes from the model's own name: the request's first line can be any sentence ("Yüksek doğrulukta istiyorum.")
         mid = slug(built['meta'].get('name', ''), lambda i: i in self.taken_model_ids(), mid)
         self.log(jid, f'installing as {mid}')
@@ -1041,13 +1063,15 @@ class Manager:
         mid = values['MODEL_ID']
         for rnd in range(1, REVIEW_ROUNDS + 1):
             self.check_cancel(priv)
-            png = f'render-{rnd}.png'
-            why = render.render(built['glb'], os.path.join(d, png))
+            png, steps = f'render-{rnd}.png', 3 + 2 * REVIEW_ROUNDS
+            self.progress(jid, 'render', 1 + 2 * rnd, steps, round=rnd, rounds=REVIEW_ROUNDS)
+            why = render.render(built['glb'], os.path.join(d, png), cancelled=priv['cancel'].is_set)
             self.check_cancel(priv)
             if why:
                 self.log(jid, f'review skipped: {why}')
                 return
             self.log(jid, f'review {rnd}/{REVIEW_ROUNDS}: comparing the render with the photos')
+            self.progress(jid, 'review', 2 + 2 * rnd, steps, round=rnd, rounds=REVIEW_ROUNDS)
             rv = {**values, 'ROUND': rnd, 'ROUNDS': REVIEW_ROUNDS, 'RENDER': png, 'SOURCE': built['src']}
             try:
                 if cc:
@@ -1087,7 +1111,7 @@ class Manager:
 
                     def check(text):
                         src = extract(text, ('js', 'javascript', 'mjs'))
-                        if src is None and text.strip().upper().startswith('UNCHANGED'):
+                        if src is None and 'UNCHANGED' in text.upper():
                             return None, []
                         if src is None:
                             return None, ['no ```js block with the model source found (or reply UNCHANGED)']
@@ -1102,6 +1126,7 @@ class Manager:
             except Cancelled:
                 raise
             except Exception as e:  # a failed review round keeps the model built so far
+                self.check_cancel(priv)  # a cancel that killed the run is a cancel, not a failed round
                 self.log(jid, f'review {rnd} failed, keeping the previous model: {e}')
                 return
             self.log(jid, f'review {rnd}: model updated')
@@ -1192,6 +1217,22 @@ class Manager:
                 if file_hash(plan_path) == res['afterHash']:
                     write_atomic(plan_path, before)
             raise Cancelled()
+
+
+def glb_external(glb):
+    """True when a GLB names a resource outside itself (buffers / images with a uri that is not data:): a loader
+    would fetch it (the render page, the app). A file whose JSON chunk cannot be read counts as external."""
+    try:
+        n = struct.unpack_from('<I', glb, 12)[0]
+        if glb[16:20] != b'JSON':
+            return True
+        doc = json.loads(glb[20:20 + n].decode('utf-8'))
+    except (struct.error, ValueError, UnicodeDecodeError):
+        return True
+    if not isinstance(doc, dict):
+        return True
+    return any(not isinstance(x, dict) or ('uri' in x and not str(x['uri']).startswith('data:'))
+               for k in ('buffers', 'images') for x in (doc.get(k) or []))
 
 
 def fake_name(text, default):

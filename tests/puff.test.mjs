@@ -31,3 +31,20 @@ test('PUFF edges are thinner than its centre; stripes give exactly two colours w
   }
   assert.equal(m.material.vertexColors, true);
 });
+
+test('PUFF survives bad options: non-finite numbers, unknown axes, huge band counts, bad pattern colours', () => {
+  const warn = console.warn; let warned = 0; console.warn = () => { warned++; };
+  try {
+    for (const o of [{ puff: NaN, round: Infinity, cell: -1 }, { thin: 'w' }, { stripes: { color: '#000000', n: 1e6, along: 'x' } },
+      { stripes: { color: '#000000', n: 3, along: 'q' } }, { stripes: { color: '#000000', n: -4, along: 'y' } }, { pattern: () => 'nonsense' }]) {
+      const m = PUFF(new THREE.Group(), 0.5, 0.2, 0.4, 0, 0, 0, '#c27a4a', o), s = box(m);
+      for (const [got, want] of [[s.x, 0.5], [s.y, 0.2], [s.z, 0.4]]) assert.ok(Math.abs(got - want) < 1e-6, JSON.stringify({ o, got, want }));
+      assert.ok(m.geometry.attributes.position.count < 200000, JSON.stringify(o));
+    }
+    const m = PUFF(new THREE.Group(), 0.5, 0.2, 0.4, 0, 0, 0, '#ff0000', { pattern: (x) => (x > 0 ? '#0000ff' : 'nonsense') });
+    const c = m.geometry.attributes.color; let red = 0, blue = 0;
+    for (let i = 0; i < c.count; i++) { if (c.getX(i) > 0.9 && c.getZ(i) < 0.1) red++; if (c.getZ(i) > 0.9 && c.getX(i) < 0.1) blue++; }
+    assert.ok(red > 0 && blue > 0 && red + blue === c.count, `${red} red, ${blue} blue of ${c.count}`);
+    assert.equal(warned, 0, 'no colour warnings');
+  } finally { console.warn = warn; }
+});

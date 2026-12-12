@@ -1,7 +1,9 @@
 <!doctype html>
-<!-- Model render for the AI model jobs (ai/render.py): a file:// page, the GLB inlined as base64 in place of the
-     __GLB__ marker. Draws four views into one 1600 × 1200 canvas; headless Chrome takes the screenshot. -->
-<html><head><meta charset="utf-8"><style>html, body { margin: 0; background: #fff; overflow: hidden; } canvas { display: block; }</style></head>
+<!-- Model render for the AI model jobs (ai/render.py): a file:// page, the GLB inlined as base64 into the atob()
+     call. Draws four views into one 1600 × 1200 canvas; headless Chrome takes the screenshot. -->
+<html><head><meta charset="utf-8">
+<!-- the GLB is the output of untrusted code: the page may load three.js and nothing else (no fetch, no outside image) -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net; connect-src data: blob:; img-src data: blob:; style-src 'unsafe-inline'"><style>html, body { margin: 0; background: #fff; overflow: hidden; } canvas { display: block; }</style></head>
 <body>
 <script type="importmap">{ "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.165.0/build/three.module.js",

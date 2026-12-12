@@ -2,7 +2,7 @@
 // fields and the small app hooks (catalog request → model, notes → fix). Talks to serve.py's /api/ai and /api/jobs
 // (docs/API.md); the AI settings live on the server (~/.homeplot/config.json), not in this browser.
 // Without /api/ai (older server, static file) everything here stays off and says so.
-import { KINDS, STATES, RUNNERS, BASE_HINT, MAX_IMAGES, isActive, runnerStatus, jobLine, jobResult, dockJobs, dockLabel, jobTitle, canRetry, errorText,
+import { KINDS, STATES, RUNNERS, BASE_HINT, MAX_IMAGES, isActive, runnerStatus, jobLine, jobProgress, limitText, jobResult, dockJobs, dockLabel, jobTitle, canRetry, errorText,
   fitSize, requestInput, postError,
   SCALE_MAX, SCALE_MIN_PX, segPx, mpp, toImage, toScreen, fitView, zoomAt, pinchView, clampPt, parseLength, trNum, mppText, pctText,
   scaleReport, scaleWarning, scaleInput, dropImage } from './ai-ui-logic.js';
@@ -179,6 +179,7 @@ function finished(j) {
   if (j.state === 'done') flash(`${KINDS[j.kind] || j.kind} bitti.${res?.text ? ' ' + res.text : ''}`);
   else if (j.state === 'failed') flash(`${KINDS[j.kind] || j.kind} başarısız: ${jobLine(j)}`);
   dispatchEvent(new CustomEvent('ai-job', { detail: j }));
+  if (j.runner === 'claude-code') aiInfo(true); // the run updated the usage limit
 }
 async function cancel(j, btn) {
   btn.disabled = true;
@@ -237,7 +238,19 @@ function renderDock() {
       x.title = 'Listeden kaldır'; x.setAttribute('aria-label', `${b.textContent} işini listeden kaldır`);
       li.append(x);
     } else li.append(document.createElement('span'));
-    const p = document.createElement('p'); p.textContent = res?.text || jobLine(j); if (p.textContent) li.append(p);
+    const prog = jobProgress(j);
+    if (prog) { // running: the step, what Claude is doing, the elapsed time and a bar (never the raw log line)
+      const box = document.createElement('div'), line = document.createElement('div'), what = document.createElement('span'), time = document.createElement('span');
+      box.className = 'prog'; line.className = 'pl'; what.textContent = prog.text; time.textContent = prog.elapsed; time.className = 'pt';
+      line.append(what, time); box.append(line);
+      const bar = document.createElement('div'), done = document.createElement('i'), cur = document.createElement('i');
+      bar.className = 'pbar'; bar.setAttribute('role', 'progressbar'); bar.setAttribute('aria-label', prog.text);
+      bar.setAttribute('aria-valuemin', '0'); bar.setAttribute('aria-valuemax', '100'); bar.setAttribute('aria-valuenow', String(Math.round(prog.done)));
+      done.style.width = prog.done + '%'; cur.className = 'cur'; cur.style.width = prog.cur + '%';
+      bar.append(done, cur); box.append(bar);
+      if (prog.detail) { const d = document.createElement('small'); d.textContent = prog.detail; box.append(d); }
+      li.append(box);
+    } else { const p = document.createElement('p'); p.textContent = res?.text || jobLine(j); if (p.textContent) li.append(p); }
     const raw = j.state === 'failed' ? errorText(j.error).raw : '';
     if (raw) { // the server's own words, for a bug report or a search
       const d = document.createElement('details'), sm = document.createElement('summary'), pre = document.createElement('pre');
@@ -287,7 +300,34 @@ function initAppHooks() {
     catch (e) { flash(e.message); }
     fix.disabled = false; fix.textContent = label;
   };
+  const lim = $('#claudeLimit');
+  if (lim) {
+    lim.innerHTML = '<span class="lt"></span><span class="lbar"><i></i></span><small class="la"></small><button type="button" class="btnlike">Yenile</button>';
+    const b = lim.querySelector('button');
+    b.title = 'Claude Code\'a tek kelimelik bir soru sorup aboneliğin kullanım limitini okur';
+    b.onclick = async () => {
+      b.disabled = true; b.textContent = 'Okunuyor…';
+      const r = await fetch('/api/ai/claude-limit', { method: 'POST' }).catch(() => null);
+      if (!r?.ok) flash('Claude limiti okunamadı' + (r ? `: ${errorText((await json(r))?.error).text}` : '.'));
+      b.disabled = false; b.textContent = 'Yenile';
+      await aiInfo(true);
+    };
+  }
+  const showLimit = (i) => {
+    const cc = i?.runners?.['claude-code'];
+    if (!lim) return;
+    lim.hidden = !cc?.available;
+    if (lim.hidden) return;
+    const t = limitText(cc.limit);
+    lim.querySelector('.lt').textContent = t.text;
+    lim.querySelector('.la').textContent = t.age ? `(${t.age})` : '';
+    lim.querySelector('.lbar').hidden = t.used == null;
+    lim.querySelector('.lbar i').style.width = Math.min(100, t.used ?? 0) + '%';
+    lim.classList.toggle('warn', t.warn);
+  };
+  setInterval(() => showLimit(info), 60e3); // "5 dk önce" keeps up
   onInfo((i) => {
+    showLimit(i);
     if (fix) fix.hidden = !i?.runners['claude-code']?.available;
     document.querySelectorAll('.req .ai').forEach((b) => { b.hidden = !i; });
   });

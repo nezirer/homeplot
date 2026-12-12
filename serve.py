@@ -6,7 +6,7 @@
 # pose header, stored with a .json beside it), DELETE the same path. Run: python3 serve.py [port] [--open]
 # Homeplot.command (macOS) starts it with --open: the browser opens on the app, and a second
 # start while one is running only opens the browser.
-# AI: GET /api/ai, PUT /api/ai/config, POST/GET /api/jobs, GET /api/jobs/<id>, POST /api/jobs/<id>/cancel (package ai/).
+# AI: GET /api/ai, PUT /api/ai/config, POST /api/ai/claude-limit, POST/GET /api/jobs, GET /api/jobs/<id>, POST /api/jobs/<id>/cancel (package ai/).
 # Every request must carry Host localhost:<port> or 127.0.0.1:<port> (DNS rebinding), and a PUT/POST/DELETE with an
 # Origin header must come from that same origin (no other web page can write plans or start paid jobs).
 # Access token: ~/.homeplot/token (env HOMEPLOT_HOME / next to HOMEPLOT_CONFIG; env HOMEPLOT_TOKEN sets it). Every
@@ -22,7 +22,7 @@ if sys.version_info < (3, 9):
 import base64, errno, hashlib, hmac, http.server, json, os, re, secrets, shutil, socketserver, tempfile, threading, time
 import urllib.parse, urllib.request, webbrowser
 
-from ai import config as ai_config, jobs as ai_jobs
+from ai import claude_code as ai_claude, config as ai_config, jobs as ai_jobs
 from ai.files import lock_for, write_atomic  # shared with ai/jobs.py: one lock per project for every plan write
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -475,6 +475,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return self.send_error(400, str(e))
             except ai_jobs.Unavailable as e:
                 return self.send_error(409, str(e))
+        if path == '/api/ai/claude-limit':  # one tiny `claude -p` run, only to read the subscription's usage limit
+            if not ai_claude.status()['available']:
+                return self.send_error(409, 'Claude Code is not available')
+            try:
+                return self.send_json(200, {'limit': ai_claude.probe()})
+            except RuntimeError as e:
+                return self.send_error(502, str(e)[:300])
         m = JOB_CANCEL.match(path)
         if m:
             if not JOBS.cancel(m[1]):

@@ -1,5 +1,5 @@
 <!--
-Placeholders: {{REQUEST}} {{SIZE}} {{MODEL_ID}} {{ROUND}} {{ROUNDS}} {{IMAGES}} {{RENDER}} {{SOURCE}} {{OUTPUT}}
+Placeholders: {{REQUEST}} {{SIZE}} {{ROUND}} {{ROUNDS}} {{IMAGES}} {{RENDER}} {{SOURCE}} {{OUTPUT}}
 Job kind: model-from-request, review round. The server built the model, rendered it (ai/render.py: 3/4 left, 3/4 right,
 front, side) and asks for a corrected source. Same rules as model-from-request.md (that prompt's kit section is
 appended below this one by the server).

@@ -493,6 +493,15 @@ test('model-from-request (claude-code): render + review rounds, then installed u
       assert.match(log, /review 1: model updated/);
       assert.match(log, /review 2: no change/);
       assert.match(fs.readFileSync(path.join(ROOT, 'models', 'src', mid + '.mjs'), 'utf8'), /\/\/ reviewed/);
+      assert.equal(JSON.parse(fs.readFileSync(manifest, 'utf8'))[mid].ai, true); // the catalog card shows it as AI-drawn
+      assert.equal(j.progress, undefined); // the dock's progress is only kept while the job runs
+      // the usage limit: probed on demand, then part of GET /api/ai (numbers and known words only)
+      const p = await fetch(s.base + '/api/ai/claude-limit', { method: 'POST' });
+      assert.equal(p.status, 200);
+      const lim = (await p.json()).limit;
+      assert.deepEqual(lim.windows.five_hour, { used: 0.74, resetsAt: 1797120000, status: 'allowed' });
+      assert.equal(lim.windows.seven_day.extra, undefined);
+      assert.deepEqual((await (await fetch(s.base + '/api/ai')).json()).runners['claude-code'].limit, lim);
     } finally {
       for (const f of [`src/${mid}.mjs`, `${mid}.glb`]) if (mid) fs.rmSync(path.join(ROOT, 'models', f), { force: true });
       if (before) fs.writeFileSync(manifest, before); else fs.rmSync(manifest, { force: true });

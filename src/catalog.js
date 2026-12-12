@@ -52,18 +52,19 @@ const SOFT = (g, w, h, d, x, y, z, c, r = 0.035) => add(g, DETAIL.hq ? new Round
 // (n bands from −along/2, the first in `color` of the call, wrapping round the shape), pattern = (x, y, z) => hex
 // (local metres, undeformed; overrides stripes). Patterns are vertex colours with crisp edges on the grid lines.
 function puffGeo(w, h, d, o) {
-  const S = { x: w, y: h, z: d }, ax = ['x', 'y', 'z'];
-  const thin = o.thin ?? ax.reduce((a, k) => (S[k] < S[a] ? k : a));
-  const cell = Math.max(0.01, o.cell ?? 0.03), st = o.stripes;
+  const S = { x: w, y: h, z: d }, ax = ['x', 'y', 'z'], num = (v, def) => (Number.isFinite(v) ? v : def);
+  const thin = ax.includes(o.thin) ? o.thin : ax.reduce((a, k) => (S[k] < S[a] ? k : a));
+  const cell = Math.max(0.01, num(o.cell, 0.03));
+  const st = o.stripes && ax.includes(o.stripes.along) ? { ...o.stripes, n: Math.min(200, Math.max(1, Math.round(num(o.stripes.n, 1)))) } : null;
   const seg = {};
   for (const k of ax) seg[k] = Math.min(160, 2 * Math.max(2, Math.ceil(S[k] / cell / 2)));
-  if (st && !o.pattern) { const n = Math.max(1, Math.round(st.n)), per = 2 * Math.max(1, Math.ceil(S[st.along] / n / cell / 2)); seg[st.along] = n * per; } // band edges on grid lines
+  if (st && !o.pattern) seg[st.along] = st.n * Math.min(Math.max(1, Math.floor(320 / st.n)), 2 * Math.max(1, Math.ceil(S[st.along] / st.n / cell / 2))); // band edges on grid lines, ≤ ~320 segments
   const box = new THREE.BoxGeometry(w, h, d, seg.x, seg.y, seg.z);
   box.deleteAttribute('normal'); box.deleteAttribute('uv');
   const geo = mergeVertices(box);
   const pos = geo.attributes.position, orig = pos.array.slice();
   const H = [w / 2, h / 2, d / 2], ti = ax.indexOf(thin), [ai, bi] = [0, 1, 2].filter((i) => i !== ti);
-  const rr = Math.min(o.round ?? 0.04, ...H.map((v) => v * 0.95)), puff = Math.min(0.92, Math.max(0, o.puff ?? 0.35)); // edges keep 8 %: a zero-thickness seam has no normals
+  const rr = Math.max(0, Math.min(num(o.round, 0.04), ...H.map((v) => v * 0.95))), puff = Math.min(0.92, Math.max(0, num(o.puff, 0.35))); // edges keep 8 %: a zero-thickness seam has no normals
   const p = new THREE.Vector3(), q = new THREE.Vector3(), lo = new THREE.Vector3(...H.map((v) => rr - v)), hi = new THREE.Vector3(...H.map((v) => v - rr));
   for (let i = 0; i < pos.count; i++) {
     p.fromBufferAttribute(pos, i);
@@ -80,21 +81,22 @@ function puffGeo(w, h, d, o) {
   const bb = geo.boundingBox; // the sag and rounding leave it a little smaller: stretch it back to exactly w × h × d
   geo.scale(w / (bb.max.x - bb.min.x), h / (bb.max.y - bb.min.y), d / (bb.max.z - bb.min.z));
   geo.computeVertexNormals();
-  const paint = o.pattern ?? (st && ((...c) => {
-    const i = ax.indexOf(st.along), n = Math.max(1, Math.round(st.n));
-    return Math.min(n - 1, Math.floor((c[i] + H[i]) / (2 * H[i]) * n)) % 2 ? st.color : null;
-  }));
+  const paint = typeof o.pattern === 'function' ? o.pattern : st && ((...c) => {
+    const i = ax.indexOf(st.along);
+    return Math.min(st.n - 1, Math.floor((c[i] + H[i]) / (2 * H[i]) * st.n)) % 2 ? st.color : null;
+  });
   if (!paint) return { geo };
   const idx = geo.index.array, flat = geo.toNonIndexed(), col = new Float32Array(idx.length * 3), c = new THREE.Color();
   for (let t = 0; t < idx.length; t += 3) {
     const m = [0, 1, 2].map((k) => (orig[idx[t] * 3 + k] + orig[idx[t + 1] * 3 + k] + orig[idx[t + 2] * 3 + k]) / 3);
-    c.set(paint(...m) ?? o.base);
+    const v = paint(...m);
+    c.set(typeof v === 'string' && HEX.test(v) ? v : o.base); // anything but #rrggbb = the part's own colour
     for (let v = 0; v < 3; v++) col.set([c.r, c.g, c.b], (t + v) * 3);
   }
   flat.setAttribute('color', new THREE.BufferAttribute(col, 3));
   return { geo: mergeVertices(flat), painted: true }; // re-indexed: vertices stay split only along colour edges
 }
-const vcMats = new Map();
+const HEX = /^#[0-9a-f]{6}$/i, vcMats = new Map();
 function PUFF(g, w, h, d, x, y, z, color, o = {}) {
   const { geo, painted } = puffGeo(w, h, d, { ...o, base: color });
   const r = o.r ?? 0.95;

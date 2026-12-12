@@ -58,6 +58,44 @@ export function jobLine(job) {
   return l.length ? String(l[l.length - 1]).trim().replace(/^\d\d:\d\d:\d\d /, '') : job.state === 'queued' ? 'Sırada bekliyor…' : '';
 }
 
+// The progress of a running job for the dock (the server's job.progress, docs/API.md): a step line, the current Claude
+// tool call, the elapsed time and the bar ({ done, cur } in %: the finished steps and the step running now).
+const STAGES = { draw: 'Model çiziliyor', build: 'Derleniyor, ölçüler kontrol ediliyor', render: 'Kıyas {r}/{n}: render alınıyor',
+  review: 'Kıyas {r}/{n}: fotoğrafla karşılaştırılıyor', install: 'Kataloğa ekleniyor' };
+const TOOLS = { Read: 'okuyor', Write: 'yazıyor', Edit: 'düzenliyor', Glob: 'dosya arıyor', Grep: 'dosyada arıyor' };
+const clock = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+export function jobProgress(job, now = Date.now()) {
+  if (!isActive(job)) return null;
+  if (job.state === 'queued') return { text: 'Sırada bekliyor…', detail: '', elapsed: '', done: 0, cur: 0 };
+  const p = job.progress && typeof job.progress === 'object' ? job.progress : {};
+  const of = Number.isInteger(p.of) && p.of > 0 ? p.of : 0, step = of && Number.isInteger(p.step) ? Math.min(Math.max(p.step, 1), of) : 0;
+  let text = STAGES[p.stage] ? STAGES[p.stage].replace('{r}', p.round ?? '?').replace('{n}', p.rounds ?? '?') : 'Çalışıyor';
+  if (step) text = `Adım ${step}/${of} · ${text}`;
+  const a = p.activity && typeof p.activity === 'object' ? p.activity : null, verb = a && TOOLS[a.tool];
+  const detail = verb ? `Claude ${a.target ? `${a.target} ` : ''}${verb}` : a?.tool ? `Claude: ${a.tool}` : '';
+  return { text, detail, elapsed: job.started ? clock(now - job.started) : '', done: step ? ((step - 1) / of) * 100 : 0, cur: step ? 100 / of : 0 };
+}
+
+// The Claude subscription's usage limit (GET /api/ai → runners['claude-code'].limit) as one line for the catalog panel.
+const WIN = { five_hour: '5 saat', seven_day: 'Hafta' };
+export function limitText(lim, now = Date.now()) {
+  const wins = lim && typeof lim.windows === 'object' && lim.windows ? lim.windows : {};
+  const parts = [], hhmm = (s) => new Date(s * 1000).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+  let used = null, warn = false;
+  for (const k of Object.keys(WIN)) {
+    const w = wins[k]; if (!w || typeof w !== 'object') continue;
+    const u = typeof w.used === 'number' && Number.isFinite(w.used) ? Math.round(w.used * 100) : null;
+    if (k === 'five_hour') used = u;
+    warn ||= (u ?? 0) >= 80 || w.status === 'rejected';
+    const reset = k === 'five_hour' && typeof w.resetsAt === 'number' && w.resetsAt * 1000 > now ? ` (${hhmm(w.resetsAt)}'da sıfırlanır)` : '';
+    parts.push(`${WIN[k]} %${u ?? '?'}${w.status === 'rejected' ? ' · doldu' : ''}${reset}`);
+  }
+  if (!parts.length) return { text: 'Claude limiti henüz bilinmiyor', age: '', used: null, warn: false };
+  const min = typeof lim.at === 'number' ? Math.round((now - lim.at) / 60000) : null;
+  const age = min == null ? '' : min < 1 ? 'az önce' : min < 60 ? `${min} dk önce` : `${Math.round(min / 60)} sa önce`;
+  return { text: 'Claude limiti: ' + parts.join(' · '), age, used, warn };
+}
+
 // What a finished job offers: open the new project (by its name), say where the model went, undo a fix-notes plan.
 export function jobResult(job) {
   if (job.state !== 'done' || !job.result) return null;

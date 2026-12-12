@@ -4,9 +4,12 @@ and the job keeps its first build. The page is ai/render.html with the GLB inlin
 folder; three.js comes from the same CDN as the app)."""
 import base64
 import os
+import pathlib
 import shutil
+import signal
 import subprocess
 import tempfile
+import time
 
 from . import sandbox
 
@@ -36,13 +39,14 @@ def chrome():
     return None
 
 
-def render(glb, out, timeout=90):
-    """Writes the four-view PNG of `glb` (bytes) to `out`. Returns None on success, else the reason (a short text)."""
+def render(glb, out, timeout=90, cancelled=lambda: False):
+    """Writes the four-view PNG of `glb` (bytes) to `out`. Returns None on success, else the reason (a short text).
+    `cancelled()` is polled: a cancel stops Chrome at once (its whole process group)."""
     exe = chrome()
     if not exe:
         return 'no Chrome / Chromium found'
     with open(os.path.join(HERE, 'render.html'), encoding='utf-8') as f:
-        page = f.read().replace('__GLB__', base64.b64encode(glb).decode('ascii'))
+        page = f.read().replace("atob('__GLB__')", "atob('" + base64.b64encode(glb).decode('ascii') + "')")
     tmp = os.path.realpath(tempfile.mkdtemp(prefix='homeplot-render-'))
     try:
         html, png = os.path.join(tmp, 'render.html'), os.path.join(tmp, 'render.png')
@@ -52,14 +56,31 @@ def render(glb, out, timeout=90):
         args = [exe, '--headless=new', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--hide-scrollbars',
                 '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--mute-audio',
                 '--window-size=1600,1200', '--virtual-time-budget=30000', '--user-data-dir=' + os.path.join(tmp, 'profile'),
-                '--screenshot=' + png, 'file://' + html]
+                '--screenshot=' + png, pathlib.Path(html).as_uri()]
         try:
-            subprocess.run(args, cwd=tmp, env=sandbox.env(ENV), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                           stderr=subprocess.DEVNULL, timeout=timeout)
-        except subprocess.TimeoutExpired:
-            return f'Chrome took longer than {timeout} s'
+            # its own session: Chrome's renderer and GPU children go down with it on a cancel or a timeout
+            p = subprocess.Popen(args, cwd=tmp, env=sandbox.env(ENV), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, start_new_session=True)
         except OSError as e:
             return f'Chrome did not start ({e})'
+        end, why = time.monotonic() + timeout, None
+        try:
+            while p.poll() is None:
+                if cancelled():
+                    why = 'cancelled'
+                elif time.monotonic() > end:
+                    why = f'Chrome took longer than {timeout} s'
+                if why:
+                    break
+                time.sleep(0.2)
+        finally:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)  # also when it exited: a leftover child of the group
+            except OSError:
+                pass
+            p.wait()
+        if why:
+            return why
         if not os.path.isfile(png):
             return 'Chrome wrote no screenshot'
         with open(png, 'rb') as f:
