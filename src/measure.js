@@ -1,22 +1,24 @@
-// Ölç tool (temporary dimension lines), wall distances of the selected item and the door/passage clearance check.
-// Everything is drawn on top (no depth test) in plan coords lifted to three (x, y, -planY). Nothing here is saved.
+// Saved dimension lines, distances from the selected item, and layout checks.
+// Everything is drawn on top (no depth test) in plan coords lifted to three (x, y, -planY).
+import { passageRoute } from './passage-route.js';
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { footprint, itemAxes, swingPoly, wallRects, edgesOf, rayHit, snapPoint, passageZones, conflicts, roomAt } from './measure-geo.js';
+import { footprint, itemAxes, swingPoly, wallRects, edgesOf, rayHit, snapPoint, passageZones, conflicts, overlapDepth, roomAt } from './measure-geo.js';
 
 let A; // deps from app.js
-const root = new THREE.Group(), measG = new THREE.Group(), selG = new THREE.Group(), clrG = new THREE.Group();
-root.add(measG, selG, clrG);
+const root = new THREE.Group(), measG = new THREE.Group(), selG = new THREE.Group(), clrG = new THREE.Group(), routeG = new THREE.Group();
+root.add(measG, selG, clrG, routeG);
 const lineMat = (color, opacity = 1) => new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthTest: false });
-const MEAS = lineMat('#e0782f'), SEL = lineMat('#2d7ff9'), RED_LINE = lineMat('#d93b30', 0.7);
+const MEAS = lineMat('#e0782f'), SEL = lineMat('#2d7ff9'), TIGHT = lineMat('#9e461d'), RED_LINE = lineMat('#d93b30', 0.7);
+const ROUTE = lineMat('#128155');
 const fillMat = (opacity) => new THREE.MeshBasicMaterial({ color: '#d93b30', transparent: true, opacity, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
 const ITEM_FILL = fillMat(0.45), ZONE_FILL = fillMat(0.12);
 const Y = 0.02;
 const v3 = ([x, y]) => new THREE.Vector3(x, Y, -y);
 
 let segs = [], wallCorners = [], zones = [];
-const done = []; // finished measurements [[p, q], ...] in plan coords
-let pending = null, cursor = null, measKey = '', selKey = '', clrKey = '';
+let routeMode = false, routeStart = null, routeVersion;
+let pending = null, cursor = null, measKey = '', selKey = '', clrKey = '', selVersion, clrVersion;
 export let found = []; // current clearance conflicts, for the badge and window.ev
 
 // Dimension line p -> q with end ticks and a cm label at its middle.
@@ -47,6 +49,7 @@ function pickPoint(e) {
 
 // Recompute the plan-derived caches after the Yapı tool edited WALLS / OPENINGS / ROOMS in place.
 export function refresh() {
+  clearRoute();
   const rects = wallRects(A.WALLS);
   segs = edgesOf(rects); wallCorners = rects.flat();
   zones = passageZones(A.WALLS, A.OPENINGS, A.ROOMS);
@@ -59,22 +62,66 @@ export function init(deps) {
   refresh();
   const cv = A.renderer.domElement;
   cv.addEventListener('pointermove', (e) => { if (A.tool() === 'measure' && pending) cursor = pickPoint(e); });
-  addEventListener('keydown', (e) => { if (e.code === 'Escape') pending = cursor = null; });
-  document.querySelector('#measureClear').onclick = () => { done.length = 0; pending = cursor = null; };
+  const route = document.querySelector('#measureRoute');
+  route.onclick = () => {
+    routeMode = !routeMode; routeStart = pending = cursor = null; clearRoute();
+    route.setAttribute('aria-pressed', String(routeMode));
+    if (routeMode) A.flash('80 cm geçişi kontrol etmek için başlangıca, sonra varışa tıkla.');
+  };
+  addEventListener('keydown', (e) => {
+    if (e.code !== 'Escape') return;
+    pending = cursor = null;
+    if (routeMode) route.click();
+  });
+  document.querySelector('#measureClear').onclick = () => { if (A.dimensions().length) A.saveDimensions([]); pending = cursor = null; };
   const box = document.querySelector('#clearance');
   box.checked = pref('ev-clearance', '1') === '1';
   box.onchange = () => { try { localStorage.setItem('ev-clearance', box.checked ? '1' : '0'); } catch {} };
-  A.view.append(badge);
+  A.view.append(badge, details);
+  badge.onclick = () => { details.hidden = !details.hidden; badge.setAttribute('aria-expanded', String(!details.hidden)); };
 }
 const pref = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
-const badge = Object.assign(document.createElement('div'), { id: 'clearBadge', hidden: true });
+const badge = Object.assign(document.createElement('button'), { id: 'clearBadge', type: 'button', hidden: true, ariaExpanded: 'false', ariaControls: 'clearDetails' });
+
+const details = Object.assign(document.createElement('ul'), { id: 'clearDetails', hidden: true });
+const spaceItems = () => A.items().filter((it) => {
+  const d = A.catalog[it.type], p = d && A.props(it);
+  return p && !d.noCollide && !d.electrical && p.h > 0.05;
+}).map((it) => {
+  const p = A.props(it);
+  return { it, name: A.catalog[it.type].name, poly: itemPoly(it), lo: p.y, hi: p.y + p.h };
+});
+function hideDetails() {
+  details.hidden = true;
+  badge.setAttribute('aria-expanded', 'false');
+}
+
+function clearRoute() { clear(routeG); A?.invalidate(); }
+function routeDown(e) {
+  const h = A.floorPoint(e);
+  if (!h) return;
+  const p = [h.x, -h.z];
+  if (!routeStart) { clearRoute(); routeStart = p; A.flash('Geçişin varış noktasına tıkla.'); return; }
+  const result = passageRoute(A.plan(), spaceItems().filter(({ lo, hi }) => lo < 1.8 && hi > 0.05).map(({ poly }) => poly), routeStart, p);
+  routeStart = null; clearRoute();
+  if (!result.path) {
+    A.flash(result.tooLarge ? 'Bu plan otomatik geçiş kontrolü için fazla büyük.' : result.endpoint
+      ? 'Başlangıç veya varışın çevresinde 80 cm boşluk yok.' : 'Bu iki nokta arasında 80 cm geçiş bulunamadı.');
+    return;
+  }
+  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(result.path.map(v3)), ROUTE);
+  line.renderOrder = 1002; routeG.add(line); routeVersion = A.version(); A.invalidate();
+  A.flash('Bu noktalar arasında yaklaşık 80 cm genişlikte geçiş var.');
+}
 
 // Pointer down with the Ölç tool: first click starts, second click finishes a measurement.
 export function down(e) {
+  if (routeMode) return routeDown(e);
   const p = pickPoint(e);
   if (!p) return;
   if (!pending) { pending = cursor = p; return; }
-  done.push([pending, p]); pending = cursor = null;
+  const pair = [pending, p]; pending = cursor = null;
+  if (Math.hypot(pair[0][0] - p[0], pair[0][1] - p[1]) >= 0.005) A.saveDimensions([...A.dimensions(), pair]);
 }
 
 // Called every frame; rebuilds only what changed. Returns true when the overlays changed (the view must be drawn).
@@ -82,7 +129,10 @@ export function update() {
   const mode = A.mode(), pt = A.ptOn(), sel = A.selected(), vis = mode !== 3 && !pt;
   let changed = root.visible !== vis;
   root.visible = vis;
-  if (!root.visible) { badge.hidden = true; return changed; }
+  if (!root.visible) { badge.hidden = true; hideDetails(); return changed; }
+
+  if (routeMode && A.tool() !== 'measure') document.querySelector('#measureRoute').click();
+  const done = A.dimensions();
 
   const mk = JSON.stringify([done, pending, cursor]);
   if (mk !== measKey) {
@@ -91,32 +141,40 @@ export function update() {
     if (pending && cursor) dimLine(measG, pending, cursor, MEAS, ' live');
   }
 
-  const p = sel && A.props(sel);
-  const sk = mode === 1 && A.tool() === 'move' && sel ? [sel.x, sel.z, p.w, p.d, sel.rot].join() : '';
-  if (sk !== selKey) {
-    selKey = sk; clear(selG); changed = true;
+  const p = sel && A.props(sel), on = document.querySelector('#clearance').checked, version = A.version();
+  const sk = mode === 1 && A.tool() === 'move' && sel ? [sel.uid, sel.x, sel.z, p.w, p.d, sel.rot, on].join() : '';
+  if (sk !== selKey || (sk && version !== selVersion)) {
+    selKey = sk; selVersion = version; clear(selG); changed = true;
     if (sk) {
       const { ex, ez } = itemAxes(sel.rot || 0), c = [sel.x, -sel.z];
-      for (const [dir, half] of [[ex, p.w / 2], [ez, p.d / 2], [ex.map((v) => -v), p.w / 2], [ez.map((v) => -v), p.d / 2]]) {
-        const s = [c[0] + dir[0] * half, c[1] + dir[1] * half], t = rayHit(s[0], s[1], dir[0], dir[1], segs, 3);
-        if (t != null && t > 0.005) dimLine(selG, s, [s[0] + dir[0] * t, s[1] + dir[1] * t], SEL, ' sel');
+      const neighbours = edgesOf(spaceItems().filter((o) => o.it !== sel && o.lo < p.y + p.h && o.hi > p.y).map((o) => o.poly));
+      const obstacles = [...segs, ...neighbours];
+      for (const [dir, half, front] of [[ex, p.w / 2], [ez, p.d / 2, true], [ex.map((v) => -v), p.w / 2], [ez.map((v) => -v), p.d / 2]]) {
+        const s = [c[0] + dir[0] * half, c[1] + dir[1] * half], t = rayHit(s[0], s[1], dir[0], dir[1], obstacles, 3);
+        if (t != null && t > 0.005) {
+          const tight = on && front && t < 0.8;
+          dimLine(selG, s, [s[0] + dir[0] * t, s[1] + dir[1] * t], tight ? TIGHT : SEL, tight ? ' tight' : ' sel');
+        }
       }
     }
   }
 
-  const on = document.querySelector('#clearance').checked;
-  const ck = on ? A.version() + sk + mode : '';
-  if (ck !== clrKey) {
-    clrKey = ck; clear(clrG); found = []; changed = true;
+  const ck = on ? sk + mode : '';
+  if (version !== routeVersion && routeG.children.length) clearRoute();
+  if (ck !== clrKey || (on && version !== clrVersion)) {
+    clrKey = ck; clrVersion = version; clear(clrG); found = []; changed = true;
     if (on) {
       const swings = A.doorSwings.map((s) => {
         const room = roomAt(A.ROOMS, s.hx + s.ox * 0.4, s.hy + s.oy * 0.4) || 'Oda';
         return { poly: swingPoly(s), name: `${room} kapısı açılımı` };
       });
-      // Ignored: see-through fixtures (noCollide), wall-hung items above 1 m, and built-ins that sit there by design.
-      const items = A.items().filter((it) => { const d = A.catalog[it.type]; return d && !d.noCollide && !it.fitted && A.props(it).y <= 1; })
-        .map((it) => ({ it, name: A.catalog[it.type].name, poly: itemPoly(it) }));
-      found = conflicts(items, [...swings, ...zones]);
+      const items = spaceItems();
+      found = conflicts(items.filter((o) => !o.it.fitted && o.lo <= 1), [...swings, ...zones]);
+      for (const [i, item] of items.entries()) for (const other of items.slice(i + 1)) {
+        if (Math.min(item.hi, other.hi) - Math.max(item.lo, other.lo) > 0.015 && overlapDepth(item.poly, other.poly) > 0.015) {
+          found.push({ item, zone: other, overlap: true });
+        }
+      }
       if (mode === 1) {
         const shown = new Set();
         for (const { item, zone } of found) {
@@ -125,9 +183,12 @@ export function update() {
         }
       }
     }
-    badge.textContent = `⚠ ${found.length} geçiş çakışması`;
-    badge.title = found.map(({ item, zone }) => `${item.name} ↔ ${zone.name}`).join('\n');
+    badge.textContent = `⚠ ${found.length} yerleşim uyarısı`;
+    details.replaceChildren(...found.map(({ item, zone, overlap }) => Object.assign(document.createElement('li'), {
+      textContent: overlap ? `${item.name} ve ${zone.name} üst üste` : `${item.name} · ${zone.name}`
+    })));
   }
   badge.hidden = !found.length;
+  if (badge.hidden) hideDetails();
   return changed;
 }

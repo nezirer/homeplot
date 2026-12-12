@@ -340,7 +340,11 @@ export function initRender(ctx) {
   function openStudio(open) {
     studio.hidden = !open;
     $('#ptBtn').classList.toggle('on', open);
-    if (open) { renderViews(); syncSite(); syncPT(); loadGallery(); readPhotoInfo(); } else invalidate();
+    if (open) {
+      const preview = $('#rpPreview');
+      if (matchMedia('(min-width: 761px)').matches) { preview.src = thumb(); preview.hidden = false; }
+      renderViews(); syncSite(); syncPT(); loadGallery(); readPhotoInfo();
+    } else invalidate();
   }
   const cameraMenu = $('#cameraMenu'), cameraButton = $('#ptBtn');
   const items = [...cameraMenu.querySelectorAll('[role=menuitem]')];
@@ -378,6 +382,7 @@ export function initRender(ctx) {
   });
   studio.addEventListener('click', (e) => { if (e.target === studio) openStudio(false); });
   $('#rsClose').onclick = () => openStudio(false);
+  $('#rpAdjust').onclick = () => { openStudio(false); pageFlash('Kamerayı ayarla, ardından Kamera → Render ile kadrajı kontrol et.'); };
   $('#rpStart').onclick = startPT;
   $('#rpStop').onclick = requestClose;
   $('#rpFinish').onclick = () => { if (pathTracer?.samples >= 1) finishing = true; else flash('Önce birkaç örnek birikmeli.'); };

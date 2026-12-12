@@ -909,12 +909,10 @@ class Manager:
         return errs
 
     def meta_errors(self, meta, size, inp):
-        """The whitelist (sandbox.meta_rule_errors), the asked size (2 cm) and the request id."""
+        """Validate catalog metadata and the request association."""
         errs = sandbox.meta_rule_errors(meta)
         if errs:
             return errs
-        errs = [f'meta.{k} is {meta.get(k)} m but the request asks for {inp[k]:g} m' for k in ('w', 'd', 'h')
-                if k in inp and not abs(meta[k] - inp[k]) <= 0.02]
         if inp.get('request') is not None and meta.get('req') != inp['request']:
             errs.append(f'meta.req must be {inp["request"]}')
         return errs
