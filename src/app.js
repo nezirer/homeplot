@@ -1,3 +1,5 @@
+import { snapElectrical } from './electrical.js';
+import { COLOUR_HEX, HANDLE_HEX } from './opening-style.js';
 import { thumb, disposeModel } from './catalog-thumbs.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -49,6 +51,9 @@ const FLOORS = {
   // CC0 photo textures from polyhaven.com (assets/polyhaven); len = real-world width of one image in meters
   'Foto laminat': { k: 'photo', ph: 'laminate_floor_02', c: '#a07c58', len: 1.7 }, 'Foto balıksırtı': { k: 'photo', ph: 'herringbone_parquet', c: '#8a6440', len: 3.4 },
   'Foto mermer': { k: 'photo', ph: 'marble_01', c: '#e4e1db', len: 1.5 }, 'Foto seramik': { k: 'photo', ph: 'floor_tiles_06', c: '#b8b2a8', len: 3 },
+  'Carrara': { k: 'stone', file: 'carrara', c: '#dadbd7', len: 1 }, 'Calacatta': { k: 'stone', file: 'calacatta', c: '#dfddd6', len: 1 },
+  'Emperador': { k: 'stone', file: 'emperador', c: '#70594c', len: 1 }, 'Nero Marquina': { k: 'stone', file: 'nero-marquina', c: '#333334', len: 1 },
+  'Traverten': { k: 'stone', file: 'travertine', c: '#c9baa4', len: 1 },
 };
 const WALL_COLOR = '#a8a7a4'; // a warm light grey
 const WALL_SWATCHES = [WALL_COLOR, OLD_WALL_COLOR, '#ffffff', '#e8dfd0', '#d9cbb5', '#c7b8a5', '#b5c4b1', '#8fa89a', '#9fb4c7', '#5d7287', '#2f3e46', '#c98a6b', '#e2c290', '#7a5c4f', '#3b3b3b'];
@@ -157,8 +162,14 @@ scene.add(paintGroup);
 const texCache = {};
 const texLoader = new THREE.TextureLoader();
 function floorTexture(name) {
+  if (name && typeof name === 'object') return stoneTexture(name);
   if (texCache[name]) return texCache[name];
-  const { k, c, len = 1, ph } = FLOORS[name] || FLOORS['Meşe'];
+  const { k, c, len = 1, ph, file } = FLOORS[name] || FLOORS['Meşe'];
+  if (file) {
+    const t = texLoader.load(`assets/marble/${file}.jpg`);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / len, 1 / len); t.anisotropy = MAX_ANISO; t.colorSpace = THREE.SRGBColorSpace;
+    return (texCache[name] = new THREE.MeshStandardMaterial({ map: t, roughness: 0.25 }));
+  }
   if (ph) { // floors UVs are in meters, so repeat = 1 / image width
     const ld = (m, srgb) => {
       const t = texLoader.load(`assets/polyhaven/${ph}_${m}_1k.jpg`);
@@ -233,9 +244,50 @@ function floorTexture(name) {
   return (texCache[name] = new THREE.MeshStandardMaterial({ map: t, roughness: k === 'marble' ? 0.25 : 0.7 }));
 }
 
+// A configured stone surface is stored with its material name, so wall/room reindexing and variant copies keep it.
+function stoneTexture(spec) {
+  const entry = FLOORS[spec.name];
+  if (!entry || entry.k !== 'stone') return floorTexture('Meşe');
+  const key = 'stone:' + JSON.stringify(spec);
+  if (texCache[key]) return texCache[key];
+  const width = Math.max(0.2, Math.min(3, Number(spec.width) || 1.2));
+  const height = Math.max(0.2, Math.min(3, Number(spec.height) || 0.6));
+  const grout = Math.max(0, Math.min(0.03, Number(spec.grout) || 0));
+  const vein = Math.max(0.25, Math.min(4, Number(spec.scale) || 1));
+  const canvas = document.createElement('canvas'); canvas.width = 1024; canvas.height = 512;
+  const ctx = canvas.getContext('2d'); ctx.fillStyle = entry.c; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace; texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(1 / (width * 2), 1 / height); texture.center.set(0.5, 0.5);
+  texture.anisotropy = MAX_ANISO;
+  const material = new THREE.MeshStandardMaterial({ map: texture, roughness: spec.finish === 'honed' ? 0.75 : 0.2 });
+  texCache[key] = material;
+  const image = new Image();
+  image.onload = () => {
+    for (let i = 0; i < 2; i++) {
+      ctx.save(); ctx.beginPath(); ctx.rect(i * 512, 0, 512, 512); ctx.clip();
+      ctx.translate(i * 512 + 256, 256);
+      if (spec.bookmatch && i) ctx.scale(-1, 1);
+      ctx.rotate((Number(spec.direction) || 0) * Math.PI / 180);
+      const size = 512 * vein;
+      for (let y = -768; y < 768; y += size) for (let x = -768; x < 768; x += size)
+        ctx.drawImage(image, x, y, size, size);
+      ctx.restore();
+    }
+    if (grout) {
+      ctx.fillStyle = /^#[0-9a-f]{6}$/i.test(spec.groutColor) ? spec.groutColor : '#c9c5bf';
+      const gx = Math.min(70, grout / width * 512), gy = Math.min(70, grout / height * 512);
+      ctx.fillRect(0, 0, 1024, gy); ctx.fillRect(0, 0, gx, 512); ctx.fillRect(512, 0, gx, 512);
+    }
+    texture.needsUpdate = true; invalidate();
+  };
+  image.src = `assets/marble/${entry.file}.jpg`;
+  return material;
+}
+
 // ---------- walls ----------
 const wallMats = {};
-const wallMat = (c) => (wallMats[c] ||= new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 }));
+const wallMat = (c) => (c && typeof c === 'object') || FLOORS[c]?.k === 'stone' ? floorTexture(c) : (wallMats[c] ||= new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 }));
 const TOP_MAT = new THREE.MeshStandardMaterial({ color: '#4a4a4a' });
 const GLASS_MAT = new THREE.MeshStandardMaterial({ color: '#bcd8e6', transparent: true, opacity: 0.3, roughness: 0.05, depthWrite: false });
 const DOOR_MAT = new THREE.MeshStandardMaterial({ color: '#f4f3ef', roughness: 0.4 }); // 1.6 white steel entrance door
@@ -264,16 +316,33 @@ const TRIM_MAT = new THREE.MeshStandardMaterial({ color: '#f4f3ef', roughness: 0
 // Window: bottom fixed pane up to a transom at 0.75 m; above it a wide fixed pane and a narrower opening sash.
 // Balcony door: two sashes; `half` leaves the right one open so the walk mode can reach the balcony.
 const LEVER_MAT = new THREE.MeshStandardMaterial({ color: '#d7d7d7', metalness: 0.7, roughness: 0.3 });
-function glazing(w, t, s, e, y0, y1, half) {
+const appearanceMats = {};
+function appearanceMat(colour, fallback, glass = false) {
+  if (!colour) return fallback;
+  const key = `${glass ? 'glass:' : 'solid:'}${colour}`;
+  return appearanceMats[key] ||= new THREE.MeshStandardMaterial(glass
+    ? { color: colour === 'tinted' ? '#738b98' : '#e5edf0', transparent: true, opacity: colour === 'frosted' ? 0.7 : 0.5, roughness: colour === 'frosted' ? 0.8 : 0.1, depthWrite: false }
+    : { color: colour, roughness: 0.45 });
+}
+function glazing(w, t, s, e, y0, y1, half, style = {}) {
   const f = 0.06, fd = Math.min(t, 0.08), out = [], glass = [];
-  const fr = (a, b, c, d, dep = fd) => out.push(boxAlongWall(w, dep, a, b, c, d, FRAME_MAT));
-  const gl = (a, b, c, d) => { const g = boxAlongWall(w, 0.012, a, b, c, d, GLASS_MAT); g.castShadow = false; out.push(g); glass.push(g); };
+  const frameMat = appearanceMat(COLOUR_HEX[style.frame], FRAME_MAT), glassMat = appearanceMat(style.glass === 'clear' ? null : style.glass, GLASS_MAT, true);
+  const fr = (a, b, c, d, dep = fd) => out.push(boxAlongWall(w, dep, a, b, c, d, frameMat));
+  const gl = (a, b, c, d) => { const g = boxAlongWall(w, 0.012, a, b, c, d, glassMat); g.castShadow = false; out.push(g); glass.push(g); };
   const sash = (a, b, c, d, leverAt) => { // opening sash: inner frame + lever
     const k = 0.05; fr(a, a + k, c, d, fd - 0.01); fr(b - k, b, c, d, fd - 0.01); fr(a + k, b - k, c, c + k, fd - 0.01); fr(a + k, b - k, d - k, d, fd - 0.01);
     if (leverAt != null) out.push(boxAlongWall(w, fd + 0.06, leverAt - 0.012, leverAt + 0.012, (c + d) / 2 - 0.07, (c + d) / 2 + 0.07, LEVER_MAT));
   };
   fr(s, s + f, y0, y1); fr(e - f, e, y0, y1); fr(s + f, e - f, y1 - f, y1);
-  if (half) {
+  if (style.window && style.window !== 'default') {
+    fr(s + f, e - f, y0, y0 + f);
+    gl(s + f, e - f, y0 + f, y1 - f);
+    if (style.window === 'multi' || style.window === 'sliding') {
+      const mid = (s + e) / 2; fr(mid - 0.025, mid + 0.025, y0 + f, y1 - f);
+      if (style.window === 'multi') fr(s + f, e - f, (y0 + y1) / 2 - 0.025, (y0 + y1) / 2 + 0.025);
+    }
+    if (style.window === 'tilt' || style.window === 'sliding') sash(s + f, e - f, y0 + f, y1 - f, e - f - 0.06);
+  } else if (half) {
     const mid = (s + e) / 2;
     sash(s + f, mid, y0, y1 - f, mid - 0.03);
     gl(s + f + 0.05, mid - 0.05, y0 + 0.05, y1 - f - 0.05);
@@ -318,10 +387,10 @@ function buildWalls() {
     if (len < 0.01) return;
     const ux = (x2 - x1) / len, uy = (y2 - y1) / len, wallAlongX = Math.abs(ux) > 0.5;
     const cuts = [];
-    for (const [kind, ox, oy, sill, ow, oh, rot] of OPENINGS) {
+    for (const [kind, ox, oy, sill, ow, oh, rot, style] of OPENINGS) {
       const along = (ox - x1) * ux + (oy - y1) * uy, perp = Math.abs(-(ox - x1) * uy + (oy - y1) * ux);
       if (perp > t / 2 + 0.12 || (Math.abs(Math.cos(rot * DEG)) > 0.5) !== wallAlongX || along < -0.05 || along > len + 0.05) continue;
-      cuts.push({ kind, s: Math.max(0, along - ow / 2), e: Math.min(len, along + ow / 2), z0: sill, z1: Math.min(wallH, sill + oh) });
+      cuts.push({ kind, s: Math.max(0, along - ow / 2), e: Math.min(len, along + ow / 2), z0: sill, z1: Math.min(wallH, sill + oh), style: style || {} });
     }
     cuts.sort((a, b) => a.s - b.s);
     const mats = [base, base, TOP_MAT, base, wallMat(state.paint[`${wi}:4`] || state.wallColor), wallMat(state.paint[`${wi}:5`] || state.wallColor)];
@@ -330,21 +399,30 @@ function buildWalls() {
     let cur = 0;
     for (const c of cuts) {
       if (c.s > cur) pieces.push([cur, c.s, 0, wallH]);
-      if (c.z0 > 0.01) pieces.push([c.s, c.e, 0, c.z0]);
-      if (c.z1 < wallH - 0.01) pieces.push([c.s, c.e, c.z1, wallH, c.kind !== 'W' && c.kind !== 'G']); // over a door: hidden in plan, which reads as a cut
+      if (c.z0 > 0.01) pieces.push([c.s, c.e, 0, c.z0, true]);
+      if (c.z1 < wallH - 0.01) pieces.push([c.s, c.e, c.z1, wallH, true]); // plan reads every opening as a cut
       if (c.kind === 'W') {
-        addAll(glazing(w, t, c.s, c.e, c.z0, c.z1).meshes);
+        addAll(glazing(w, t, c.s, c.e, c.z0, c.z1, false, c.style).meshes);
         addWindowSill(w, t, c);
       } else if (c.kind === 'G') {
-        const gz = glazing(w, t, c.s, c.e, 0, c.z1, true);
+        const gz = glazing(w, t, c.s, c.e, 0, c.z1, true, c.style);
         addAll(gz.meshes);
         gz.glass.forEach((g) => colliders.push(rectOf(g)));
       } else {
-        const fd = t + 0.03, f = 0.05; // door casing
-        addAll([boxAlongWall(w, fd, c.s, c.s + f, 0, c.z1, DOORFRAME_MAT), boxAlongWall(w, fd, c.e - f, c.e, 0, c.z1, DOORFRAME_MAT),
-          planHide(boxAlongWall(w, fd, c.s, c.e, c.z1 - f, c.z1, DOORFRAME_MAT))]);
-        if (c.kind === 'E') { const d = boxAlongWall(w, 0.06, c.s + f, c.e - f, 0, c.z1 - f, DOOR_MAT); wallGroup.add(d); colliders.push(rectOf(d)); addEntrancePanels(w, c, f); }
-        if (c.kind === 'D') addDoorLeaf(w, t, c, f);
+        const fd = t + 0.03, f = 0.05, casing = appearanceMat(COLOUR_HEX[c.style.frame], DOORFRAME_MAT); // door casing
+        addAll([boxAlongWall(w, fd, c.s, c.s + f, 0, c.z1, casing), boxAlongWall(w, fd, c.e - f, c.e, 0, c.z1, casing),
+          planHide(boxAlongWall(w, fd, c.s, c.e, c.z1 - f, c.z1, casing))]);
+        if ((c.kind === 'E' && !c.style.door) || (c.kind === 'E' && c.style.door === 'default')) { const d = boxAlongWall(w, 0.06, c.s + f, c.e - f, 0, c.z1 - f, appearanceMat(COLOUR_HEX[c.style.colour], DOOR_MAT)); wallGroup.add(d); colliders.push(rectOf(d)); addEntrancePanels(w, c, f); }
+        else if (c.kind === 'D' || c.kind === 'E') addDoorLeaf(w, t, c, f);
+      }
+      if (c.kind === 'W' || c.kind === 'G') {
+        // Draw the glazing above all 3D geometry so it remains legible in the overhead view.
+        for (const offset of [-0.025, 0.025]) {
+          const top = Math.max(WALL_H, wallH);
+          const line = boxAlongWall(w, 0.012, c.s, c.e, top + 0.03, top + 0.04, FRAME_MAT);
+          line.position.x -= uy * offset; line.position.z -= ux * offset;
+          line.userData.plan = 'only'; line.visible = mode === 1; wallGroup.add(line);
+        }
       }
       cur = Math.max(cur, c.e);
     }
@@ -362,6 +440,10 @@ function buildWalls() {
       if (y0 >= cut) continue;
       y1p = Math.min(y1p, cut); // section cut: a real top face instead of squashing the wall (doors and windows keep their size)
       const m = boxAlongWall(w, t, s, e, y0, y1p, mats);
+      if (mats[4].map || mats[5].map) {
+        const uv = m.geometry.attributes.uv, pos = m.geometry.attributes.position;
+        for (let i = 16; i < 24; i++) uv.setXY(i, s + pos.getX(i) + (e - s) / 2, y0 + pos.getY(i) + (y1p - y0) / 2);
+      }
       m.userData.wall = wi;
       if (overDoor) planHide(m);
       wallGroup.add(m);
@@ -393,7 +475,7 @@ function addWindowSill(w, t, c) {
   const a = Math.min(t, 0.08) / 2, b = t / 2 + 0.03, off = (a + b) / 2;
   const m = boxAlongWall(w, b - a, c.s - 0.02, c.e + 0.02, c.z0 - 0.01, c.z0 + 0.02, floorTexture('Gri mermer'));
   m.position.x += -uy * sgn * off; m.position.z -= ux * sgn * off;
-  wallGroup.add(m);
+  wallGroup.add(planHide(m));
 }
 const HANDLE_MAT = new THREE.MeshStandardMaterial({ color: '#1a1a1a', roughness: 0.4, metalness: 0.4 });
 const PANEL_MAT = new THREE.MeshStandardMaterial({ color: '#fbfbf9', roughness: 0.45 });
@@ -411,8 +493,43 @@ function addDoorLeaf(w, t, c, f) {
     const score = (room[0].includes('Hol') ? 1000 : 0) + polyArea(room[2]);
     if (!best || score < best.score) best = { score, nx, ny };
   }
-  if (!best) return;
   const W = c.e - c.s - 2 * f, H = c.z1 - f - 0.01, T = 0.04;
+  const style = c.style || {}, doorMat = appearanceMat(COLOUR_HEX[style.colour], DOOR_MAT), handleMat = appearanceMat(HANDLE_HEX[style.handle], HANDLE_MAT);
+  if (style.door === 'pocket') {
+    // Open pocket door: only the leading edge remains visible inside the jamb.
+    wallGroup.add(boxAlongWall(w, T, c.s + f, c.s + f + 0.025, 0, H, doorMat));
+    return;
+  }
+  if (style.door === 'sliding' || style.door === 'barn') {
+    const leaf = boxAlongWall(w, T, c.s + f, c.e - f, 0, H, doorMat);
+    wallGroup.add(leaf); colliders.push(rectOf(leaf));
+    for (const side of [-1, 1]) {
+      const h = boxAlongWall(w, 0.02, c.e - f - 0.15, c.e - f - 0.05, Math.min(1, H * 0.5), Math.min(1, H * 0.5) + 0.025, handleMat);
+      offsetNormal(h, w, side * (T / 2 + 0.015)); wallGroup.add(h);
+    }
+    if (style.door === 'barn') wallGroup.add(boxAlongWall(w, 0.05, c.s, c.e, H + 0.04, H + 0.09, handleMat));
+    return;
+  }
+  if (!best) best = { nx: -uy, ny: ux };
+  if (style.door === 'double') {
+    const leafWidth = W / 2;
+    for (const [hs, dir] of [[c.s + f, 1], [c.e - f, -1]]) {
+      const hx = x1 + ux * hs + best.nx * t / 2, hy = y1 + uy * hs + best.ny * t / 2;
+      const g = new THREE.Group();
+      const leaf = new THREE.Mesh(new THREE.BoxGeometry(leafWidth, H, T), doorMat);
+      leaf.position.set(leafWidth / 2, H / 2, 0); leaf.castShadow = leaf.receiveShadow = true; g.add(leaf);
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.02, 0.025), handleMat);
+      handle.position.set(leafWidth - 0.09, Math.min(1, H * 0.5), T / 2 + 0.02); g.add(handle);
+      g.position.set(hx + dir * ux * T / 2, 0, -(hy + dir * uy * T / 2));
+      g.rotation.y = Math.atan2(best.ny, best.nx); wallGroup.add(g); g.updateMatrixWorld(true); colliders.push(rectOf(g));
+      doorSwings.push({ hx, hy, ox: best.nx, oy: best.ny, cx: dir * ux, cy: dir * uy, r: leafWidth });
+      const a0 = Math.atan2(dir * uy, dir * ux), da = Math.atan2(best.ny, best.nx) - a0, step = Math.atan2(Math.sin(da), Math.cos(da)) / 24;
+      const arc = new THREE.Line(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 25 }, (_, i) =>
+        new THREE.Vector3(hx + leafWidth * Math.cos(a0 + i * step), 0.02, -(hy + leafWidth * Math.sin(a0 + i * step))))), SWING_MAT);
+      arc.userData.plan = 'only'; arc.visible = mode === 1; wallGroup.add(arc);
+    }
+    return;
+  }
   // hinge on the end whose open leaf clears the furniture (e.g. Ebv. banyo leaf landed on the vanity)
   const hits = (hs) => state.items.filter((it) => {
     if (!CATALOG[it.type] || CATALOG[it.type].noCollide) return false; // old saves may hold removed types
@@ -426,11 +543,18 @@ function addDoorLeaf(w, t, c, f) {
   const hx = x1 + ux * hs + best.nx * (t / 2), hy = y1 + uy * hs + best.ny * (t / 2);
   const g = new THREE.Group();
   const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; g.add(m); return m; };
-  add(new THREE.BoxGeometry(W, H, T), DOOR_MAT, W / 2, H / 2, 0);
+  if (style.door === 'glazed') {
+    const edge = W * 0.175, low = H * 0.35, high = H * 0.85;
+    add(new THREE.BoxGeometry(edge, H, T), doorMat, edge / 2, H / 2, 0);
+    add(new THREE.BoxGeometry(edge, H, T), doorMat, W - edge / 2, H / 2, 0);
+    add(new THREE.BoxGeometry(W - 2 * edge, low, T), doorMat, W / 2, low / 2, 0);
+    add(new THREE.BoxGeometry(W - 2 * edge, H - high, T), doorMat, W / 2, (H + high) / 2, 0);
+    add(new THREE.BoxGeometry(W - 2 * edge, high - low, 0.012), appearanceMat(style.glass === 'clear' ? null : style.glass, GLASS_MAT, true), W / 2, (low + high) / 2, 0);
+  } else add(new THREE.BoxGeometry(W, H, T), doorMat, W / 2, H / 2, 0);
   for (const sz of [1, -1]) {
-    for (const [p0, p1] of [[0.18, 0.85], [1.0, H - 0.18]]) add(new THREE.BoxGeometry(W - 0.26, p1 - p0, 0.008), PANEL_MAT, W / 2, (p0 + p1) / 2, sz * (T / 2 + 0.004));
-    add(new THREE.BoxGeometry(0.13, 0.02, 0.02), HANDLE_MAT, W - 0.12, 1.0, sz * (T / 2 + 0.05));
-    add(new THREE.BoxGeometry(0.02, 0.02, 0.05), HANDLE_MAT, W - 0.06, 1.0, sz * (T / 2 + 0.025));
+    if (!style.door || style.door === 'default' || style.door === 'panel') for (const [p0, p1] of [[0.18, 0.85], [1.0, H - 0.18]]) if (p1 > p0 && W > 0.26) add(new THREE.BoxGeometry(W - 0.26, p1 - p0, 0.008), PANEL_MAT, W / 2, (p0 + p1) / 2, sz * (T / 2 + 0.004));
+    add(new THREE.BoxGeometry(0.13, 0.02, 0.02), handleMat, W - 0.12, 1.0, sz * (T / 2 + 0.05));
+    add(new THREE.BoxGeometry(0.02, 0.02, 0.05), handleMat, W - 0.06, 1.0, sz * (T / 2 + 0.025));
   }
   // leaf lies along the room normal, hugging the wall on the hinge side
   g.position.set(hx + dir * ux * (T / 2), 0, -(hy + dir * uy * (T / 2)));
@@ -453,7 +577,7 @@ function addEntrancePanels(w, c, f) { // three raised panels + horizontal bar ha
       const m = boxAlongWall(w, 0.006, c.s + f + 0.12, c.e - f - 0.12, p0, p1, PANEL_MAT);
       offsetNormal(m, w, off); wallGroup.add(m);
     }
-    const hnd = boxAlongWall(w, 0.02, c.s + f + W * 0.25, c.s + f + W * 0.6, 1.02, 1.04, Object.assign(new THREE.MeshStandardMaterial({ color: '#c9c9c9', metalness: 0.8, roughness: 0.3 }), { userData: { own: true } }));
+    const hnd = boxAlongWall(w, 0.02, c.s + f + W * 0.25, c.s + f + W * 0.6, 1.02, 1.04, appearanceMat(HANDLE_HEX[c.style.handle], LEVER_MAT));
     offsetNormal(hnd, w, off * 1.8); wallGroup.add(hnd);
   }
 }
@@ -912,7 +1036,7 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
   if (tool === 'paint') {
     const f = paintTarget();
     if (f) {
-      state.paint[`${f.wall}:${f.face}`] = $('#paintColor').value;
+      state.paint[`${f.wall}:${f.face}`] = $('#paintMaterial').value ? stoneSpec($('#paintMaterial').value, 'wallStone') : $('#paintColor').value;
       buildWalls(); save(); paintMarks(f); // buildWalls drew them without the hover strip
     } else if (mode === 1) flash('Boyamak için duvarın boyanacak yüzüne yakın tıkla');
     return;
@@ -921,8 +1045,8 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
     const h = ray.intersectObject(roomGroup, true).find((x) => x.object.userData.room != null);
     if (h) {
       const ri = h.object.userData.room;
-      state.floors[ri] = currentFloor;
-      roomMeshes[ri].material = floorTexture(currentFloor); save();
+      state.floors[ri] = FLOORS[currentFloor]?.k === 'stone' ? stoneSpec(currentFloor, 'floorStone') : currentFloor;
+      roomMeshes[ri].material = floorTexture(state.floors[ri]); save();
     }
     return;
   }
@@ -936,6 +1060,7 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
     return;
   }
   const hh = handles.visible && ray.intersectObject(handles, true).find((x) => x.object.visible);
+  if (hh && CATALOG[selected?.type]?.electrical) { flash('Elektrik elemanının boyutu sabittir'); return; }
   if (hh) { // resize from a handle; start values are kept so the fixed corner never drifts
     const p = props(selected);
     drag = { resize: hh.object.userData.handle, x: selected.x, z: selected.z, w: p.w, d: p.d, h: p.h, y: p.y, moved: false };
@@ -961,8 +1086,11 @@ renderer.domElement.addEventListener('pointermove', (e) => {
   setRay(e);
   if (drag.resize) return resizeDrag(drag, e.shiftKey);
   if (!ray.ray.intersectPlane(floorPlane, hitP)) return;
+  const oldX = selected.x, oldZ = selected.z;
   selected.x = snap(hitP.x + drag.ox); selected.z = snap(hitP.z + drag.oz);
-  if (!e.altKey) wallSnap(selected);
+  if (!e.altKey || CATALOG[selected.type]?.electrical) {
+    if (!wallSnap(selected) && CATALOG[selected.type]?.electrical) { selected.x = oldX; selected.z = oldZ; }
+  }
   placeObj(selected);
   syncSel();
   drag.moved = true;
@@ -1017,7 +1145,7 @@ function paintMarks(hov = null) {
     const m = boxAlongWall([x1 + nx, y1 + ny, x2 + nx, y2 + ny], d, 0, L, WALL_H + 0.02 + lift, WALL_H + 0.03 + lift, STRIP_MATS.get(color));
     m.castShadow = m.receiveShadow = false; m.renderOrder = 5 + lift * 100; paintGroup.add(m);
   };
-  for (const [k, c] of Object.entries(state.paint)) { const [wi, f] = k.split(':').map(Number); strip(wi, f, c, 0.06); }
+  for (const [k, c] of Object.entries(state.paint)) { const [wi, f] = k.split(':').map(Number); strip(wi, f, FLOORS[typeof c === 'object' ? c?.name : c]?.c || (typeof c === 'string' ? c : '#aaaaaa'), 0.06); }
   if (hov) { strip(hov.wall, hov.face, '#2f6fde', 0.14, 0.01); strip(hov.wall, hov.face, $('#paintColor').value, 0.08, 0.02); } // blue frame, picked colour inside
 }
 renderer.domElement.addEventListener('pointerleave', () => { if (tool === 'paint') paintMarks(); });
@@ -1044,6 +1172,11 @@ const isLocked = (it) => !!it && (it.lock ?? !!it.fitted);
 function wallSnap(it) {
   const def = CATALOG[it.type];
   if (!def?.wall) return false;
+  if (def.electrical) {
+    const p = props(it), target = snapElectrical(PLAN, it, p.w, p.d, p.y, p.h);
+    if (!target) return false;
+    it.x = mm(target.x); it.z = mm(target.z); it.rot = target.rot; return true;
+  }
   const d = props(it).d;
   let best = null;
   for (const [x1, y1, x2, y2, t] of WALLS) {
@@ -1106,9 +1239,9 @@ function toggleLock() { // lock: true only for normal items; a fitted built-in i
   else if (selected.fitted) delete selected.lock; else selected.lock = true;
   refreshSelected(); save(); renderSelPanel();
 }
-function rotateSel(deg) { if (!selected || lockedMsg('döndürmek')) return; selected.rot = (((selected.rot || 0) + deg) % 360 + 360) % 360; refreshSelected(); save(); renderSelPanel(); }
-function nudge(dx, dz) { if (lockedMsg('taşımak')) return; selected.x = snap(selected.x + dx); selected.z = snap(selected.z + dz); refreshSelected(); save(); }
-function dupSel() { const c = newItem({ ...selected, uid: uidSeq++, lock: undefined, fitted: undefined, x: mm(selected.x + 0.3), z: mm(selected.z + 0.3) }); state.items.push(c); buildItem(c); select(c.uid); save(); }
+function rotateSel(deg) { if (!selected || lockedMsg('döndürmek')) return; if (CATALOG[selected.type]?.electrical) return flash('Elektrik elemanı duvara bakar'); selected.rot = (((selected.rot || 0) + deg) % 360 + 360) % 360; refreshSelected(); save(); renderSelPanel(); }
+function nudge(dx, dz) { if (lockedMsg('taşımak')) return; const x = selected.x, z = selected.z; selected.x = snap(x + dx); selected.z = snap(z + dz); if (CATALOG[selected.type]?.electrical && !wallSnap(selected)) { selected.x = x; selected.z = z; } refreshSelected(); save(); }
+function dupSel() { const c = newItem({ ...selected, uid: uidSeq++, lock: undefined, fitted: undefined, x: mm(selected.x + 0.3), z: mm(selected.z + 0.3) }); if (CATALOG[c.type]?.electrical && !wallSnap(c)) return flash('Bu yükseklikte uygun duvar yok'); state.items.push(c); buildItem(c); select(c.uid); save(); }
 function delSel() { if (!selected || lockedMsg('silmek')) return; state.items = state.items.filter((i) => i !== selected); dropItemObj(selected.uid); select(null); save(); }
 function restore(from, to) {
   flushShift();
@@ -1243,11 +1376,14 @@ function buildUI() {
   const sw = $('#swatches');
   WALL_SWATCHES.forEach((c) => {
     const b = document.createElement('button'); b.style.background = c; b.title = c;
-    b.onclick = () => { $('#paintColor').value = c; };
+    b.onclick = () => { $('#paintColor').value = c; $('#paintMaterial').value = ''; };
     sw.appendChild(b);
   });
+  $('#paintColor').oninput = () => { $('#paintMaterial').value = ''; };
   $('#allWalls').onclick = () => { state.wallColor = $('#paintColor').value; state.paint = {}; buildWalls(); save(); };
+  initStoneControls($('#wallStone'), 'wallStone');
   const fo = $('#floorOpts');
+  initStoneControls($('#floorStone'), 'floorStone');
   Object.keys(FLOORS).forEach((n) => {
     const b = document.createElement('button');
     b.append(Object.assign(document.createElement('span'), { textContent: n })); b.title = n; b.className = n === currentFloor ? 'on' : '';
@@ -1359,7 +1495,11 @@ function buildUI() {
     const v = parseFloat(e.target.value);
     if (!selected || !Number.isFinite(v)) return;
     if (lockedMsg(k === 'y' ? 'yüksekliği değiştirmek' : 'boyutu değiştirmek')) { renderSelPanel(); return; }
-    selected[k] = mm(Math.max(k === 'y' ? 0 : 1, Math.min(800, v)) / 100);
+    const max = CATALOG[selected.type]?.electrical && k === 'y' ? Math.max(0, (WALL_H - props(selected).h) * 100) : 800;
+    const old = selected[k];
+    selected[k] = mm(Math.max(k === 'y' ? 0 : 1, Math.min(max, v)) / 100);
+    if (CATALOG[selected.type]?.electrical && !wallSnap(selected)) { if (old == null) delete selected[k]; else selected[k] = old; flash('Bu yükseklikte uygun duvar yok'); }
+    e.target.value = Math.round(props(selected)[k] * 100);
     refreshSelected(); save();
   };
   $('#sel-color').oninput = (e) => { if (selected) { selected.color = e.target.value; refreshSelected(); } };
@@ -1410,6 +1550,30 @@ function initFileMenu() {
   $('#importBtn').onclick = () => $('#import').click();
 }
 
+function initStoneControls(host, prefix) {
+  const fields = [
+    ['width', 'Plaka eni (cm)', 'number', '120'], ['height', 'Plaka boyu (cm)', 'number', '60'],
+    ['grout', 'Derz (mm)', 'number', '2'], ['groutColor', 'Derz rengi', 'color', '#c9c5bf'],
+    ['direction', 'Damar yönü (°)', 'number', '0'], ['scale', 'Damar ölçeği', 'number', '1'],
+    ['finish', 'Yüzey', 'select', 'polished'], ['bookmatch', 'Kitap eşleme', 'checkbox', ''],
+  ];
+  for (const [name, text, type, value] of fields) {
+    const label = document.createElement('label'); label.textContent = text + ' ';
+    const input = document.createElement(type === 'select' ? 'select' : 'input'); input.id = `${prefix}-${name}`;
+    if (type === 'select') { input.add(new Option('Parlak', 'polished')); input.add(new Option('Mat', 'honed')); }
+    else { input.type = type; if (type !== 'checkbox') input.value = value; if (name === 'scale') input.step = '0.25'; }
+    label.append(input); host.append(label);
+  }
+}
+function stoneSpec(name, prefix) {
+  const val = (key) => document.getElementById(`${prefix}-${key}`).value;
+  return { name, width: Math.max(0.2, Math.min(3, (+val('width') || 120) / 100)),
+    height: Math.max(0.2, Math.min(3, (+val('height') || 60) / 100)),
+    grout: Math.max(0, Math.min(0.03, (+val('grout') || 0) / 1000)), groutColor: val('groutColor'),
+    direction: Math.max(-360, Math.min(360, +val('direction') || 0)), scale: Math.max(0.25, Math.min(4, +val('scale') || 1)),
+    finish: val('finish'), bookmatch: document.getElementById(`${prefix}-bookmatch`).checked };
+}
+
 let flashTimer;
 function flash(msg) { const h = $('#hint'); h.textContent = msg; h.classList.add('flash'); clearTimeout(flashTimer); flashTimer = setTimeout(showHint, 3000); }
 
@@ -1425,7 +1589,7 @@ function addItem(type) {
   others.push(...passageZones(WALLS, OPENINGS, ROOMS).map((z) => z.poly)); // and not in front of a door
   const spot = freeSpot({ x: it.x, z: it.z, ...props(it), rot: 0 }, { rooms: ROOMS, walls: WALLS, items: others });
   if (spot) { it.x = snap(spot.x); it.z = snap(spot.z); }
-  wallSnap(it);
+  if (!wallSnap(it) && CATALOG[it.type]?.electrical) return flash('Bu yükseklikte uygun duvar yok');
   state.items.push(it); buildItem(it); select(it.uid); save();
   if (tool !== 'move') $('#tools [data-tool=move]').click();
 }
@@ -1443,7 +1607,7 @@ function renderSelPanel() {
   const d = CATALOG[selected.type], pr = props(selected);
   $('#selName').textContent = d.name;
   $('#sel-color').value = '#' + new THREE.Color(pr.color).getHexString();
-  for (const k of ['w', 'd', 'h', 'y']) $(`#sel-${k}`).value = Math.round(pr[k] * 100);
+  for (const k of ['w', 'd', 'h', 'y']) { $(`#sel-${k}`).value = Math.round(pr[k] * 100); $(`#sel-${k}`).disabled = !!d.electrical && k !== 'y'; }
   $('#sel-rot').textContent = `${Math.round(selected.rot || 0)}°`;
   const r = roomOf(selected);
   $('#selRoom').textContent = `${r} · ${Math.round(pr.w * 100)} × ${Math.round(pr.d * 100)} cm`; // also selSub()
@@ -1615,12 +1779,16 @@ function onDragOver(e) { // live ghost under the cursor while dragging a catalog
   if (!ray.ray.intersectPlane(floorPlane, hitP)) return;
   if (!ghost) { ghost = newItem({ type: dragType, x: hitP.x, z: hitP.z }); buildItem(ghost); }
   ghost.x = snap(hitP.x); ghost.z = snap(hitP.z); ghost.rot = 0;
-  if (!e.altKey) wallSnap(ghost);
+  let valid = true;
+  if (!e.altKey || CATALOG[ghost.type]?.electrical) valid = wallSnap(ghost) || !CATALOG[ghost.type]?.electrical;
+  itemObjs.get(ghost.uid).visible = valid;
   placeObj(ghost);
 }
 function onDrop(e) {
   e.preventDefault(); view.classList.remove('dropping');
   if (!ghost) return;
+  if (CATALOG[ghost.type]?.electrical && !wallSnap(ghost)) { dropGhost(); dragType = null; return flash('Bu yükseklikte uygun duvar yok'); }
+  itemObjs.get(ghost.uid).visible = true;
   const it = ghost; ghost = null; dragType = null;
   if (tool !== 'move') $('#tools [data-tool=move]').click();
   state.items.push(it); select(it.uid); save();
@@ -1970,8 +2138,18 @@ measure.init({ scene, renderer, view, WALLS, OPENINGS, ROOMS, doorSwings, catalo
   mode: () => mode, tool: () => tool, ptOn: () => R.on, version: () => lastSaved, floorPoint: (e) => { setRay(e); return ray.ray.intersectPlane(floorPlane, hitP); } });
 structure.init({ scene, renderer, PLAN, PROJECT, WALLS, OPENINGS, WALL_H, applyPlan, rebuild: rebuildStructure, active: () => tool === 'struct' && mode === 1,
   floorPoint: (e) => { setRay(e); return ray.ray.intersectPlane(floorPlane, hitP); }, step: () => SNAP.step, flash, syncUndo,
-  itemPolys: () => state.items.filter((it) => CATALOG[it.type]).map((it) => ({ uid: it.uid, poly: footprint({ ...props(it), x: it.x, z: it.z, rot: it.rot }) })),
+  itemPolys: () => state.items.filter((it) => CATALOG[it.type]).map((it) => ({ uid: it.uid, electrical: !!CATALOG[it.type]?.electrical, rot: it.rot || 0, poly: footprint({ ...props(it), x: it.x, z: it.z, rot: it.rot }) })),
   defaultPolys: () => (PLAN.defaultItems || []).map((d, uid) => ({ uid, d })).filter(({ d }) => CATALOG[d.type]).map(({ uid, d }) => ({ uid, poly: footprint({ ...props(d), x: d.x, z: d.z, rot: d.rot || 0 }) })),
+  activeVariant: () => variants.active(),
+  carryMetadata: (ids) => state.items.filter((it) => ids.includes(it.uid)).map(({ uid, type, x, z }) => ({ uid, type, x, z, electrical: !!CATALOG[type]?.electrical })),
+  electricalPolys: () => {
+    const poly = (items) => (items || []).filter((it) => CATALOG[it.type]?.electrical).map((it) => ({ uid: it.uid, rot: it.rot || 0, poly: footprint({ ...props(it), x: it.x, z: it.z, rot: it.rot || 0 }) }));
+    const active = poly(state.items), inactive = poly(PLAN.defaultItems);
+    try {
+      for (const { id } of variants.index().list) if (id !== variants.active()) inactive.push(...poly(variants.read(id)?.items));
+    } catch { return null; } // unknown variant data must never be silently disregarded
+    return { active, inactive };
+  },
   paintDelete: (wi) => remapPaint((p) => renumberPaint(p, wi)), paintRestore: (snap) => remapPaint((_, id) => snap[id], snap),
   // keys of index >= n leave state[field] of every variant ({ variantId: removed keys }); designAdd puts them back
   designCut: (field, n) => { const gone = {}; remapPaint((m, id) => { const c = cutIndexed(m, n); gone[id] = c.gone; return c.keep; }, null, field); return gone; },

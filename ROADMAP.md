@@ -14,9 +14,18 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - **Draw your own walls**: new project "Duvarları kendin çiz" opens in Yapı → Duvar çiz; outer 25 cm / inner 10 cm walls,
   close a chain by clicking its start, typed segment lengths, rooms from the closed regions ("Odaları duvarlardan oluştur"
   adds missing ones in any project).
+- **Wall drawing controls**: compact wall-type buttons, live or typed segment length and an optional numeric angle,
+  beside the editing tools on desktop and in the Yapı sheet on phones.
+- **Rooms by hand**: trace and name multiple room polygons in Yapı without requiring closed walls.
+- **Plan glazing**: windows and balcony doors show as wall gaps with glazing lines when unselected.
+- **Drawing angles**: enter a numeric angle for a wall segment and see its live length.
 - **Furniture**: catalog with search and room filters, drag, resize, rotate, duplicate, lock built-ins; GLB pipeline
   (`models/`), user-added `.glb` models, model export/import.
 - **Surfaces**: per-face wall paint (plan and 3D), floor per room, CC0 photo textures.
+- **Stone surfaces**: five CC0 stone presets for walls and floors, with slab size, grout, vein orientation and
+  scale, finish and bookmatching.
+- **Opening appearance**: per-opening door and window styles, colour and frame options, plus handle and glass choices.
+- **Electrical fittings**: wall-face snapping, height, and per-room counts in Liste for sockets, switches and thermostats.
 - **Notes and requests**: pins with photos on plan/3D, catalog requests with sizes and photos, mirrored to `notlar/`
   for agents.
 - **Render studio**: path tracing in its own window, gallery, saved viewpoints, real sun from north/date/time, window
@@ -39,6 +48,8 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   room extraction (`dxf-plan.js`), preview with layer roles, AI fallback with the raster's exact scale. Extrusion
   (OCS) handled, extra lines near walls (glass, sills, niches) do not break walls, plans pass `checkPlan` in the
   browser before they are written (`plan-geo.js` keeps the validator free of the user's project).
+- **Single-line DXF walls**: opt in to interpreting a wall layer as centre lines with a chosen uniform thickness.
+- **Straight DXF hatch boundaries**: closed straight polyline and line-edge HATCH boundaries on wall layers feed paired-wall extraction.
 
 ## In progress
 
@@ -58,37 +69,23 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - English interface (i18n), switched by Ayarlar → Arayüz dili; then README screenshots (furnished sample flat, 2x:
   plan, 3D, walk, Yapı drawing, a render, AI settings) and a short demo video.
 - GitHub Pages landing page (`docs/`) and a v0.1 release zip.
-- DXF import gaps: curved walls (arcs on the wall layer) are not paired; walls drawn as single lines or hatches only
-  are not found; no multi-storey / layout (paper space) handling; DWG only through an external converter. A line
+- DXF import gaps: double-line curved walls (arcs on the wall layer) are not paired; opt-in single-line arcs are approximated by straight chords (chords under 10 cm are dropped; door-swing arcs must use a separate door layer). HATCH paths with bulges, arcs, ellipses or splines, open/malformed boundaries, hatch fill strokes and SOLID entities are not extracted; no multi-storey /
+  layout (paper space) handling; DWG only through an external converter. Single centre-line walls require the explicit
+  single-line option and one thickness for all selected wall layers; mixed single- and double-line walls are not supported together. A line
   running the whole length of a wall within 40 cm of it (shelf, slab edge on the wall layer) is read as part of a
   thicker wall (the same rule keeps insulated sandwich walls whole); a window gap whose only extra line runs past it
   along a face is joined silently (no W). Mirrored (OCS) texts preview rotated, not mirrored.
-- Duvar çiz gaps: rooms with an island wall inside (a shaft) get no hole; an angle can only be typed with Alt + cursor,
-  not as a number; no "Oda" for an open-plan region a wall only half closes.
+- Duvar çiz gaps: rooms with an island wall inside (a shaft) get no hole; no automatic "Oda" for an open-plan region a wall only half closes (trace a room by hand instead).
 - Split `src/app.js` (about 2000 lines: scene, walls, items, catalog UI, notes, settings) into modules by topic, e.g.
   `walls.js`, `items.js`, `catalog-ui.js`, `notes.js`, with `app.js` keeping only setup and wiring; parallel changes
   then stop colliding in one file. Shared state goes through a small context object, as `render.js` and `measure.js`
   already do; needs a browser pass of every mode after each step.
-- Windows in the plan view: a window or balcony door is invisible in plan mode once it is not selected (parapet and
-  lintel cover the gap seen from above), so after placing one it looks as if it was never added. Draw them like doors:
-  a gap in the wall with the usual glazing lines.
-- Duvar çiz panel UX: the popover under the toolbar (hint line + Dış duvar 25 cm / İç duvar 10 cm / Bitir) is weak:
-  off-centre, wide, text-heavy, and covers the top of the plan. Redesign it as a compact bar centred under `#tools`
-  (wall type as a segmented control, typed length and the live segment length visible, Bitir / Esc), hints in the
-  hint bar only.
 - Anti-slop pass: remove generic, templated "AI-made" look and copy across the UI: filler text, redundant labels,
   inconsistent spacing / radii / shadows, decorative noise; one consistent visual language.
-- Marble: ready-made marble surfaces for walls and floors (e.g. Carrara, Calacatta, Emperador, Nero Marquina,
-  travertine; CC0 photo textures instead of today's sparse drawn veins) and marble details: slab / tile size, grout
-  width and colour, vein direction and scale, polished vs honed finish, bookmatched slabs.
-- Door and window styles: ready-made door types (flat, panelled, glazed, pocket / sliding, double, barn) with
-  colour, frame and handle choices, and glass / window types (single or multi-pane, fixed, tilt-and-turn, sliding,
-  frosted / tinted glass, frame colour), picked per opening in the Yapı panel and drawn in 3D and the render.
-- Sockets and switches: place electrical items on a wall face at a height (single / double / triple socket, USB,
-  TV / data, light switch, two-way switch, thermostat), snapped to the wall like openings, shown in plan, 3D and the
-  render, counted per room in the Liste.
-- Rooms by hand: select a room in the plan and name it, and add the next room yourself; today a room only comes from
-  closed walls (Duvar çiz / "Odaları duvarlardan oluştur"), so after one manual room there is no way to add another.
+- Finish opening geometry: model the recessed cavity for pocket doors and refine the moving sashes on sliding
+  and tilt-and-turn windows.
+- Electrical attachments: support cross-variant wall moves and protect fittings when changing nearby openings.
+  Wall deletion currently requires moving its fittings first.
 - UI polish: keyboard access to file pickers, phone layout of Liste.
 
 ## Later (v0.3+)

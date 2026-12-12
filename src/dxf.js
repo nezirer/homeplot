@@ -1,6 +1,6 @@
 // ASCII DXF reader for floor plans (pure, tested in Node: tests/dxf.test.mjs). Reads what architectural plans use:
 // HEADER $INSUNITS / $MEASUREMENT / $DWGCODEPAGE, the LAYER table, LINE, LWPOLYLINE, POLYLINE (+VERTEX), ARC, CIRCLE,
-// ELLIPSE, SPLINE (control polygon), INSERT of BLOCKs (translation, rotation, scale, nested, MINSERT grids), TEXT,
+// ELLIPSE, SPLINE (control polygon), straight HATCH boundary paths, INSERT of BLOCKs (translation, rotation, scale, nested, MINSERT grids), TEXT,
 // MTEXT and DIMENSION (measured value). Everything comes out as straight segments in metres (arcs as short chords),
 // with the layer it is drawn on. Binary DXF and DWG are detected and refused with a code (the UI explains them).
 //
@@ -8,14 +8,14 @@
 //   input: string | ArrayBuffer | Uint8Array.  units: INSUNITS code to use instead of the file's (or its guess).
 //   units    = { code, name, toM, source: 'header' | 'guess' | 'user' }
 //   layers   = [{ name, color: '#rrggbb', off, frozen, n }]   n = segments + texts on it (model space)
-//   segments = [{ x1, y1, x2, y2, layer, kind: 'line'|'poly'|'arc'|'circle'|'curve', ins }]   ins = index into inserts or -1
+//   segments = [{ x1, y1, x2, y2, layer, kind: 'line'|'poly'|'arc'|'circle'|'curve'|'hatch', ins }]   ins = index into inserts or -1
 //   texts    = [{ x, y, h, rot, text, layer, ins }]
 //   dims     = [{ x1, y1, x2, y2, value, text, layer }]   value in metres (group 42 × unit), x/y = the measured points
 //   inserts  = [{ name, layer, x, y, rot, sx, sy }]  top-level (model space) INSERTs, in metres / degrees
 // OCS: LWPOLYLINE, 2D POLYLINE, ARC, CIRCLE, INSERT and TEXT are in the entity's object coordinate system (extrusion
 // 210/220/230, arbitrary axis algorithm); (0, 0, -1), common for mirrored blocks, flips x. ELLIPSE's minor axis follows
-// its extrusion too. Non-finite coordinates are dropped. Blocks exploding into more than MAX_SEGS segments (MINSERT
-// arrays nested in each other) stop with DxfError 'toobig' instead of hanging the tab.
+// its extrusion too. Non-finite coordinates are dropped. More than MAX_SEGS attempted segments and texts (including
+// collapsed segments in MINSERT arrays) stop with DxfError 'toobig' instead of hanging the tab.
 // Errors: thrown DxfError with .code 'dwg' | 'binary' | 'notdxf' | 'empty' | 'toobig'.
 
 export class DxfError extends Error {
@@ -93,6 +93,56 @@ function pairs(text) {
 // Entity = { type, g: [[code, value], …] } with helpers.
 const num = (e, c, d = 0) => { const p = e.g.find((x) => x[0] === c); return p ? +p[1] : d; };
 const str = (e, c, d = '') => { const p = e.g.find((x) => x[0] === c); return p ? p[1] : d; };
+
+// Only closed straight paths are usable as wall faces. Skip an entire unsupported or malformed path, never a
+// partial boundary; HATCH edge paths use 72=1 for lines, while polyline paths use 92 bit 2 and vertices 10/20.
+function hatchPaths(e) {
+  const g = e.g, start = g.findIndex(([c]) => c === 91), paths = [], count = start < 0 ? 0 : +g[start][1];
+  const number = (v) => String(v).trim() === '' ? NaN : +v;
+  let skipped = 0, pos = start + 1;
+  if (start < 0 || !Number.isInteger(count) || count < 0 || count > MAX_SEGS) return { paths, skipped: 1 };
+  for (let p = 0; p < count; p++) {
+    while (pos < g.length && g[pos][0] !== 92 && g[pos][0] !== 75) pos++;
+    if (pos >= g.length || g[pos][0] !== 92) { skipped += count - p; break; }
+    const flags = number(g[pos++][1]), begin = pos;
+    while (pos < g.length && g[pos][0] !== 92 && g[pos][0] !== 75) pos++;
+    const part = g.slice(begin, pos), value = (code) => { const v = part.find(([c]) => c === code); return v ? number(v[1]) : NaN; };
+    const n = value(93); let pts = null;
+    if (Number.isInteger(n) && n >= 3 && n <= MAX_SEGS && Number.isInteger(flags)) {
+      if (flags & 2) {
+        const verts = [];
+        for (const [c, v] of part) {
+          if (c === 10) verts.push([number(v), NaN, 0]);
+          else if (c === 20 && verts.length) verts.at(-1)[1] = number(v);
+          else if (c === 42 && verts.length) verts.at(-1)[2] = number(v);
+        }
+        if (value(73) === 1 && verts.length === n && verts.every((v) => v.every(Number.isFinite) && Math.abs(v[2]) < 1e-12)) pts = verts.map(([x, y]) => [x, y]);
+      } else {
+        const edges = []; let edge = null;
+        for (const [c, v] of part) {
+          if (c === 72) { edge = { type: number(v), p: [NaN, NaN], q: [NaN, NaN] }; edges.push(edge); }
+          else if (edge && c === 10) edge.p[0] = number(v);
+          else if (edge && c === 20) edge.p[1] = number(v);
+          else if (edge && c === 11) edge.q[0] = number(v);
+          else if (edge && c === 21) edge.q[1] = number(v);
+        }
+        const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6;
+        if (edges.length === n && edges.every((v, i) => v.type === 1 && [...v.p, ...v.q].every(Number.isFinite) && near(v.q, edges[(i + 1) % n].p))) pts = edges.map((v) => v.p);
+      }
+    }
+    if (pts) {
+      const [x0, y0] = pts[0]; let area = 0, extent = 0;
+      for (let i = 0; i < pts.length; i++) {
+        const [x, y] = pts[i], [u, v] = pts[(i + 1) % pts.length];
+        area += (x - x0) * (v - y0) - (u - x0) * (y - y0);
+        extent = Math.max(extent, Math.abs(x - x0), Math.abs(y - y0));
+      }
+      if (!Number.isFinite(area) || Math.abs(area) <= 1e-12 * extent * extent) pts = null;
+    }
+    if (pts) paths.push(pts); else skipped++;
+  }
+  return { paths, skipped };
+}
 
 // Splits the pairs into sections and entities. POLYLINE swallows its VERTEX…SEQEND; INSERT its ATTRIBs.
 function structure(P) {
@@ -224,11 +274,13 @@ export function parseDXF(input, opts = {}) {
   const segs = [], texts = [], dims = [], inserts = [], skipped = new Map();
   const lay = (e, parent) => { const l = str(e, 8, '0'); return l === '0' && parent ? parent : l; };
   const fin = Number.isFinite;
-  let visits = 0;
+  let visits = 0, attemptedSegments = 0;
+  const hatchCache = new WeakMap();
   const budget = () => {
-    if (segs.length + texts.length > MAX_SEGS || visits > MAX_VISITS) throw new DxfError('toobig', `the drawing explodes into more than ${MAX_SEGS} segments (blocks / MINSERT arrays nested in each other)`);
+    if (attemptedSegments + texts.length > MAX_SEGS || visits > MAX_VISITS) throw new DxfError('toobig', `the drawing explodes into more than ${MAX_SEGS} segments (blocks / MINSERT arrays nested in each other)`);
   };
   const seg = (m, p, q, layer, kind, ins) => {
+    if (++attemptedSegments + texts.length > MAX_SEGS) budget();
     const [x1, y1] = apply(m, p[0], p[1]), [x2, y2] = apply(m, q[0], q[1]);
     if (!(fin(x1) && fin(y1) && fin(x2) && fin(y2))) return; // a NaN / Infinity coordinate: drop the segment
     if (x1 !== x2 || y1 !== y2) { segs.push({ x1, y1, x2, y2, layer, kind, ins }); if (!(segs.length & 1023)) budget(); }
@@ -253,14 +305,24 @@ export function parseDXF(input, opts = {}) {
   };
 
   function emit(e, m0, parent, ins, depth) {
-    if (num(e, 67) === 1) return; // paper space
+    const t = e.type;
+    let hatch = t === 'HATCH' ? hatchCache.get(e) : null;
+    if (t === 'HATCH' && !hatch) {
+      hatch = { paper: num(e, 67) === 1, layer: str(e, 8, '0'), ocs: ocsOf(e), data: null };
+      hatchCache.set(e, hatch);
+    }
+    if (hatch ? hatch.paper : num(e, 67) === 1) return; // paper space
     if (++visits > MAX_VISITS) budget();
-    const layer = lay(e, parent), t = e.type;
+    const layer = hatch ? (hatch.layer === '0' && parent ? parent : hatch.layer) : lay(e, parent);
     // OCS entities: their points are mapped through the extrusion first (MTEXT, LINE, ELLIPSE, SPLINE, DIMENSION are WCS)
-    const m = ['LWPOLYLINE', 'ARC', 'CIRCLE', 'INSERT', 'TEXT'].includes(t) ? mul(m0, ocsOf(e, t === 'LWPOLYLINE' ? 38 : 30))
+    const m = hatch ? mul(m0, hatch.ocs) : ['LWPOLYLINE', 'ARC', 'CIRCLE', 'INSERT', 'TEXT'].includes(t) ? mul(m0, ocsOf(e, t === 'LWPOLYLINE' ? 38 : 30))
       : t === 'POLYLINE' && !(num(e, 70) & 8) ? mul(m0, ocsOf(e)) : m0;
     if (t === 'LINE') seg(m, [num(e, 10), num(e, 20)], [num(e, 11), num(e, 21)], layer, 'line', ins);
-    else if (t === 'LWPOLYLINE') {
+    else if (t === 'HATCH') {
+      const h = hatch.data || (hatch.data = hatchPaths(e));
+      for (const pts of h.paths) chain(m, pts, true, layer, 'hatch', ins);
+      if (h.skipped) skipped.set('HATCH boundary', (skipped.get('HATCH boundary') || 0) + h.skipped);
+    } else if (t === 'LWPOLYLINE') {
       const vs = [];
       for (const [c, v] of e.g) { if (c === 10) vs.push([+v, 0, 0]); else if (c === 20 && vs.length) vs[vs.length - 1][1] = +v; else if (c === 42 && vs.length) vs[vs.length - 1][2] = +v; }
       const closed = (num(e, 70) & 1) === 1;
