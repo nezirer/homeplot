@@ -39,6 +39,19 @@ test('sandbox: a plain model builds (three, three/addons, catalog.js imports)', 
   r.size.forEach((v, i) => assert.ok(Math.abs(v - [0.8, 0.4, 0.5][i]) < 0.01));
 });
 
+test('sandbox: recognisable geometry with different bounds is fitted to the catalog defaults', { skip: !sandboxed }, () => {
+  const source = path.join(TMP, 'approximate.mjs');
+  fs.writeFileSync(source, `
+    import { B } from '../../catalog.js';
+    export const meta = { name: 'Koltuk', cat: 'Salon', w: 1, d: 0.8, h: 0.7, color: '#dddddd' };
+    export function build(g) { B(g, 1, 0.752, 0.8, 0.05, 0.44, 0, '#dddddd'); }
+  `);
+  const r = py(['build', source, path.join(TMP, 'approximate')]);
+  assert.deepEqual(r.errors, [], r.output);
+  assert.deepEqual(r.size, [1, 0.8, 0.7]);
+  assert.ok(r.glb > 1000);
+});
+
 test('sandbox: each known regex bypass is stopped by the permission model and leaves no side effect',
   { skip: !sandboxed && 'node without --permission' }, () => {
     for (const name of BYPASSES) {

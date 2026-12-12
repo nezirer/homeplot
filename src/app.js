@@ -1,3 +1,6 @@
+import { downloadBlob, exportPresentation, exportProject } from './project-backup.js';
+import { planSheet } from './plan-sheet.js';
+import { listRows, toCsv } from './shoplist.js';
 import { snapElectrical } from './electrical.js';
 import { COLOUR_HEX, HANDLE_HEX } from './opening-style.js';
 import { thumb, disposeModel } from './catalog-thumbs.js';
@@ -12,7 +15,7 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { parseRequest } from './reqparse.js';
-import { WALL_H, WALLS, OPENINGS, ROOMS, DEFAULT_ITEMS, PLAN, PROJECT, applyPlan } from './plan.js';
+import { WALL_H, WALLS, OPENINGS, ROOMS, DEFAULT_ITEMS, PLAN, PLAN_ETAG, PROJECT, applyPlan } from './plan.js';
 import { keys as projectKeys, HOME } from './projects.js';
 import { CATALOG, DETAIL, mat, loadModels, loadGlb, parseGlb, registerUserModel, unregisterUserModel } from './catalog.js';
 import { validateMeta, checkSize, makeId, storeModel, deleteModel, allModels, readPack, PACK } from './usermodels.js';
@@ -21,7 +24,7 @@ await loadModels(); // GLB models join CATALOG before the save is loaded and bui
 loadCatalogProducts(CATALOG);
 import { migrate, freshState as fresh, OLD_WALL_COLOR, mm, shiftSnapshot, addShift, importDesign } from './state.js';
 import { initProducts, renderProductFields } from './products.js';
-import { renumberPaint, cutIndexed, copyIndexed, pickFace } from './structure-geo.js';
+import { renumberPaint, cutIndexed, copyIndexed, pickFace, roomWallFaces } from './structure-geo.js';
 import { variantStore } from './variants.js';
 import { initVariants } from './variants-ui.js';
 import * as measure from './measure.js';
@@ -29,8 +32,8 @@ import * as structure from './structure.js';
 import { initStructTab } from './struct-tab.js';
 import { footprint, labelPoint, freeSpot, passageZones } from './measure-geo.js';
 import { initRender } from './render.js';
-import { isActive, runnerStatus, STATES } from './ai-ui-logic.js';
-import { initAI, aiInfo, reqButton, drawRequest, modelRequestJobs } from './ai-ui.js';
+import { isActive, STATES } from './ai-ui-logic.js';
+import { initAI, aiInfo, reqButton, drawRequest, modelRequestJobs, requestRunner } from './ai-ui.js';
 import { modals, MOD, ask } from './dialogs.js';
 
 const $ = (s) => document.querySelector(s);
@@ -73,6 +76,14 @@ let loadError = null; // shown via flash() once the UI exists
 let state = load() || blankState();
 if (state.notes) state.notes = state.notes.filter((n) => n.text?.trim() || n.photos?.length); // an empty pin left open at reload = misclick (saved with the next save)
 const history = [], future = [];
+let editOrder = 0;
+function recordDesignEdit() {
+  flushShift();
+  history.push({ snapshot: lastSaved, order: ++editOrder });
+  if (history.length > 60) history.shift();
+  future.length = 0;
+  structure.clearRedo();
+}
 
 function load(id) { // id: a design variant (default: the active one)
   try {
@@ -89,7 +100,7 @@ function load(id) { // id: a design variant (default: the active one)
   }
 }
 function save(pushHistory = true) {
-  if (pushHistory) { flushShift(); history.push(lastSaved); if (history.length > 60) history.shift(); future.length = 0; }
+  if (pushHistory) recordDesignEdit();
   lastSaved = JSON.stringify(state);
   try { variants.write(lastSaved); } catch { /* private mode: keep in memory only */ }
   onSaved();
@@ -103,7 +114,7 @@ let shiftTimer = 0;
 function flushShift() {
   clearTimeout(shiftTimer);
   if (!shiftPend.size) return;
-  for (const arr of [history, future]) for (let i = 0; i < arr.length; i++) arr[i] = shiftSnapshot(arr[i], shiftPend);
+  for (const entry of [...history, ...future]) entry.snapshot = shiftSnapshot(entry.snapshot, shiftPend);
   shiftPend.clear();
 }
 
@@ -415,7 +426,7 @@ function buildWalls() {
         const fd = t + 0.03, f = 0.05, casing = appearanceMat(COLOUR_HEX[c.style.frame], DOORFRAME_MAT); // door casing
         addAll([boxAlongWall(w, fd, c.s, c.s + f, 0, c.z1, casing), boxAlongWall(w, fd, c.e - f, c.e, 0, c.z1, casing),
           planHide(boxAlongWall(w, fd, c.s, c.e, c.z1 - f, c.z1, casing))]);
-        if ((c.kind === 'E' && !c.style.door) || (c.kind === 'E' && c.style.door === 'default')) { const d = boxAlongWall(w, 0.06, c.s + f, c.e - f, 0, c.z1 - f, appearanceMat(COLOUR_HEX[c.style.colour], DOOR_MAT)); wallGroup.add(d); colliders.push(rectOf(d)); addEntrancePanels(w, c, f); }
+        if (c.kind === 'E' && (!c.style.door || c.style.door === 'default') && [c.style.hinge, c.style.swing].every((v) => !v || v === 'default')) { const d = boxAlongWall(w, 0.06, c.s + f, c.e - f, 0, c.z1 - f, appearanceMat(COLOUR_HEX[c.style.colour], DOOR_MAT)); wallGroup.add(d); colliders.push(rectOf(d)); addEntrancePanels(w, c, f); }
         else if (c.kind === 'D' || c.kind === 'E') addDoorLeaf(w, t, c, f);
       }
       if (c.kind === 'W' || c.kind === 'G') {
@@ -513,6 +524,8 @@ function addDoorLeaf(w, t, c, f) {
     if (style.door === 'barn') wallGroup.add(boxAlongWall(w, 0.05, c.s, c.e, H + 0.04, H + 0.09, handleMat));
     return;
   }
+  if (style.swing === 'left') best = { nx: -uy, ny: ux };
+  if (style.swing === 'right') best = { nx: uy, ny: -ux };
   if (!best) best = { nx: -uy, ny: ux };
   if (style.door === 'double') {
     const leafWidth = W / 2;
@@ -541,7 +554,7 @@ function addDoorLeaf(w, t, c, f) {
     const px = it.x - bx, py = -it.z - by, along = px * best.nx + py * best.ny, side = px * ux + py * uy;
     return along > -r && along < W + r && Math.abs(side) < r + 0.03;
   }).length;
-  const flip = hits(c.e - f) < hits(c.s + f);
+  const flip = style.hinge === 'end' || (style.hinge !== 'start' && hits(c.e - f) < hits(c.s + f));
   const hs = flip ? c.e - f : c.s + f, dir = flip ? -1 : 1;
   const hx = x1 + ux * hs + best.nx * (t / 2), hy = y1 + uy * hs + best.ny * (t / 2);
   const g = new THREE.Group();
@@ -904,7 +917,9 @@ const TOOL_HINTS = {
 const WALK_TOUCH = 'Gez: parmakla sürükle = bak · sağ alttaki oklarla yürü · 1 / 2 sekmeleriyle çık';
 const hintText = () => (mode !== 3 && TOOL_HINTS[tool]) || (mode === 3 && COARSE.matches ? WALK_TOUCH : HINTS[mode]);
 function showHint() { clearTimeout(flashTimer); const h = $('#hint'); h.textContent = hintText(); h.classList.remove('flash'); }
+let enteredWalk = false;
 function setMode(m) {
+  const was = mode;
   mode = m;
   if (m !== 1 && tool === 'struct') $('#tools [data-tool=move]').click();
   stopPT();
@@ -921,7 +936,26 @@ function setMode(m) {
   if (m === 3 && COARSE.matches) flash(WALK_TOUCH); else showHint();
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', +b.dataset.mode === m));
   document.body.dataset.mode = m;
-  if (m === 3) { buildItemColliders(); select(null); }
+  if (m === 3) {
+    buildItemColliders(); select(null);
+    if (was !== 3 && (!enteredWalk || blocked(walkCam.position.x, walkCam.position.z))) {
+      if (!PLAN.walk || blocked(walkCam.position.x, walkCam.position.z)) {
+        const room = [...ROOMS].sort((a, b) => polyArea(b[2]) - polyArea(a[2]))[0];
+        if (room) {
+          const [x, y] = labelPoint(room[2]);
+          const point = freeSpot({ x, z: -y, w: 0.55, d: 0.55 }, {
+            rooms: [room], walls: WALLS, items: itemColliders.map(([x0, z0, x1, z1]) =>
+              [[x0, -z0], [x1, -z0], [x1, -z1], [x0, -z1]])
+          });
+          if (point && !blocked(point.x, point.z)) {
+            walkCam.position.set(point.x, 1.6, point.z);
+            walkCam.lookAt(point.x, 1.6, point.z - 1);
+          }
+        }
+      }
+      enteredWalk = true;
+    }
+  }
   sun.castShadow = OPT.shadows && DETAIL.hq && m !== 1; // plan view reads better without wall shadows
   applyWallHeight();
   paintMarks();
@@ -970,7 +1004,9 @@ addEventListener('resize', resize);
 // Free area of #view for the plan: below the toolbar, above the hint, left of the map controls.
 function freeRect() {
   const w = view.clientWidth, h = view.clientHeight;
-  const L = 16, R = Math.max(L + 80, w - 60), T = Math.min(60, h / 4), B = Math.max(T + 80, h - 50);
+  const desktopPlan = mode === 1 && matchMedia('(min-width: 761px)').matches;
+  const L = 16, R = Math.max(L + 80, w - (desktopPlan ? 180 : 60));
+  const T = Math.min(desktopPlan && tool === 'struct' ? 105 : 60, h / 4), B = Math.max(T + 80, h - 50);
   return { w, h, L, R, T, B };
 }
 const fitted = { plan: null, d3: null }; // camera pose right after the last fit; a resize refits only while the camera is still there
@@ -1020,7 +1056,11 @@ const stopPT = () => R.stopPT();
 
 // ---------- pointer: select / drag / paint ----------
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hitP = new THREE.Vector3();
-let tool = 'move', drag = null;
+let tool = 'move', drag = null, layoutSidebar = () => {};
+export function beginLayout() {
+  if (matchMedia('(min-width: 761px)').matches) layoutSidebar();
+  $('#tools [data-tool=struct]').click();
+}
 const SNAP = { step: 0.02 }; // grid step in metres, set in ⚙ Ayarlar
 const snap = (v) => mm(Math.round(v / SNAP.step) * SNAP.step);
 
@@ -1250,21 +1290,24 @@ function restore(from, to) {
   flushShift();
   if (!from.length) return;
   const missing = () => state.items.filter((i) => !CATALOG[i.type]).length, before = missing();
-  to.push(lastSaved);
-  state = JSON.parse(from.pop());
+  const entry = from.pop();
+  to.push({ snapshot: lastSaved, order: entry.order });
+  state = JSON.parse(entry.snapshot);
   lastSaved = JSON.stringify(state);
   try { variants.write(lastSaved); } catch {}
   applyAll(); onSaved(); // same hooks as save(): lamps, undo buttons, notlar.md / istekler.md mirror
   const gone = missing() - before; // items of a user GLB deleted since came back: kept in the save, not shown
   if (gone > 0) flash(`${gone} eşyanın modeli bu tarayıcıda yok (silinmiş); görünmüyor. Modeli yeniden eklersen geri gelir.`);
 }
-// with the Yapı tool on, Geri al / İleri al (and Cmd+Z) work on structure edits only (own stack, structure.js)
-const undo = () => (tool === 'struct' ? structure.undo() : restore(history, future)), redo = () => (tool === 'struct' ? structure.redo() : restore(future, history));
+const undoStructure = () => structure.undoOrder() > (history.at(-1)?.order ?? 0);
+const redoStructure = () => structure.redoOrder() < (future.at(-1)?.order ?? Infinity);
+const undo = () => undoStructure() ? structure.undo() : restore(history, future);
+const redo = () => redoStructure() ? structure.redo() : restore(future, history);
 function syncUndo() {
-  const y = tool === 'struct';
-  $('#undo').disabled = !(y ? structure.canUndo() : history.length); $('#redo').disabled = !(y ? structure.canRedo() : future.length);
-  // say which stack the buttons act on: Yapı keeps its own, out of reach once the tool is off
-  $('#undo').title = y ? `Geri al (Yapı) · ${MOD}+Z` : `${MOD}+Z`; $('#redo').title = y ? `İleri al (Yapı) · ${MOD}+Shift+Z` : `${MOD}+Shift+Z`;
+  $('#undo').disabled = !structure.undoOrder() && !history.length;
+  $('#redo').disabled = structure.redoOrder() === Infinity && !future.length;
+  $('#undo').title = `Geri al (${undoStructure() ? 'Yapı' : 'Tasarım'}) · ${MOD}+Z`;
+  $('#redo').title = `İleri al (${redoStructure() ? 'Yapı' : 'Tasarım'}) · ${MOD}+Shift+Z`;
 }
 // Apply fn(paint, variantId) to the wall paint of every design variant (paint is keyed by wall index); returns the old maps.
 // only: restrict to these variant ids. Live state is used for the active variant, stored saves for the others.
@@ -1359,6 +1402,7 @@ function buildUI() {
     if (tool !== 'move') select(null);
     if (tool === 'struct' && mode !== 1) setMode(1); // Yapı works on the plan only
     structure.sync(); syncUndo(); paintMarks();
+    if (mode === 1 && matchMedia('(min-width: 761px)').matches) refit();
     if (tool === 'move') showHint(); else flash(hintText()); // flash: shown even with the hint bar off or on a phone; then it stays as the tool's hint
   }));
   // map overlay: reset / zoom / labels
@@ -1407,10 +1451,14 @@ function buildUI() {
   };
   for (const [k, b] of Object.entries(EDGE)) $(b).onclick = () => setSide(!document.body.classList.contains('noside') && sidePanel === k, k);
   try { setSide(!!localStorage.getItem('ev-noside'), localStorage.getItem('ev-sidetab') === 'struct' ? 'struct' : 'cat'); } catch { setSide(false, 'cat'); }
+  layoutSidebar = () => setSide(true);
   const setFov = (f) => { walkCam.fov = +f; walkCam.updateProjectionMatrix(); $('#fov').value = f; $('#fovVal').textContent = f; try { localStorage.setItem('ev-fov', f); } catch {} };
   $('#fov').oninput = (e) => setFov(e.target.value);
   setFov((() => { try { return localStorage.getItem('ev-fov'); } catch { return null; } })() || walkCam.fov);
 
+  const requests = $('#catalogRequests');
+  if (matchMedia('(min-width: 761px)').matches) $('#tabCat').append(requests);
+  else requests.open = true;
   const chips = $('#catChips');
   ['Tümü', ...new Set(Object.values(CATALOG).map((d) => d.cat))].forEach((c) => {
     const b = document.createElement('button'); b.textContent = c; b.className = c === catFilter ? 'on' : '';
@@ -1512,6 +1560,25 @@ function buildUI() {
   $('#del').onclick = delSel;
 
   $('#undo').onclick = undo;
+  const shopping = () => listRows(state.items, CATALOG, ROOMS);
+  const sheet = () => planSheet(PLAN, state.items.filter((it) => CATALOG[it.type]).map((it) =>
+    ({ ...props(it), x: it.x, z: it.z, rot: it.rot || 0, name: CATALOG[it.type].name })), state.dimensions, doorSwings);
+  $('#planExport').onclick = () => downloadBlob(`${PROJECT}-plan.svg`, new Blob([sheet()], { type: 'image/svg+xml' }));
+  $('#presentationExport').onclick = async () => {
+    try { await exportPresentation(PROJECT, PLAN.name, sheet(), shopping()); }
+    catch (err) { flash('Sunum indirilemedi: ' + err.message); }
+  };
+  $('#projectExport').onclick = async () => {
+    const button = $('#projectExport');
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      variants.write(JSON.stringify(state));
+      await exportProject(PROJECT, PLAN, CATALOG, sheet(), toCsv(shopping()));
+      flash('Proje yedeği hazır.');
+    } catch (err) { flash('Proje yedeği alınamadı: ' + err.message); }
+    finally { button.disabled = false; }
+  };
   $('#export').onclick = () => {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }));
@@ -1528,7 +1595,7 @@ function buildUI() {
     } catch (err) { flash('Dosya okunamadı: ' + err.message); }
     e.target.value = '';
   };
-  $('#reset').onclick = async () => { if (await ask('Tüm değişiklikler silinip başlangıç planına dönülsün mü? Notlar ve katalog istekleri korunur. (Geri al ile dönebilirsin)')) { flushShift(); history.push(lastSaved); state = { ...freshState(), notes: state.notes || [], requests: state.requests || [] }; save(false); applyAll(); } };
+  $('#reset').onclick = async () => { if (await ask('Tüm değişiklikler silinip başlangıç planına dönülsün mü? Notlar ve katalog istekleri korunur. (Geri al ile dönebilirsin)')) { recordDesignEdit(); state = { ...freshState(), notes: state.notes || [], requests: state.requests || [] }; save(false); applyAll(); } };
   $('#noteCopy').onclick = copyNotes;
   $('#noteShowDone').onchange = () => { renderNotes(); buildNotes(); };
 }
@@ -1638,7 +1705,7 @@ function showModel(id) { // double-clicked catalog card: the model from every si
     thumb(id, v).then((u) => { img.src = u; }, () => {}); img.alt = `${d.name} ${n}`; img.onclick = () => openViewer(id, v); c.textContent = n;
     f.append(img, c); grid.append(f);
   }
-  const r = d.req && reqs().find((q) => matchesRequest(d, q));
+  const r = reqs().find((q) => matchesRequest(d, q));
   for (const ph of r?.photos || []) photoURL(ph).then((url) => {
     const f = document.createElement('figure'), img = new Image(), c = document.createElement('figcaption');
     img.src = url; img.alt = d.name; img.onclick = () => showPhoto(url); c.textContent = 'İstek fotoğrafı'; f.append(img, c); grid.append(f);
@@ -1699,7 +1766,9 @@ function renderCatalog() {
     (groups[d.cat] ||= []).push([id, d]);
   }
   if (!Object.keys(groups).length) { cat.innerHTML = '<div class="empty">Sonuç yok.</div>'; return; }
-  for (const [g, list] of Object.entries(groups)) {
+  const order = Object.entries(groups);
+  if (matchMedia('(min-width: 761px)').matches) order.sort(([a], [b]) => (a === 'Elektrik') - (b === 'Elektrik'));
+  for (const [g, list] of order) {
     const h = document.createElement('h3'); h.textContent = g; cat.appendChild(h);
     const wrap = document.createElement('div'); wrap.className = 'cat-grid';
     for (const [id, d] of list) {
@@ -1979,8 +2048,8 @@ async function renderNotePhotos() {
 }
 // ---------- catalog requests: models the user wants drawn; mirrored to notlar/istekler.md for Claude ----------
 const reqs = () => (state.requests ||= []);
-const matchesRequest = (d, r) => d.req === r.id && (!d.requestProject || d.requestProject === PROJECT);
-const drawn = (r) => Object.values(CATALOG).some((d) => matchesRequest(d, r)); // a CATALOG entry with req: <id> fulfils the request
+const matchesRequest = (model, request) => !!request.requestKey && model.requestProject === PROJECT && model.requestKey === request.requestKey;
+const drawn = (r) => Object.values(CATALOG).some((d) => matchesRequest(d, r));
 const reqText = () => ['# Katalog istekleri', ...reqs().map((r) => `${r.id}. [${drawn(r) ? 'çizildi' : 'bekliyor'}] ${r.name} · ${r.cat} · ${[r.w, r.d, r.h].map((v) => v || '?').join(' × ')} cm (en × derinlik × yükseklik)` +
   `${r.text.trim() ? '\n   ' + r.text.trim().replace(/\n/g, '\n   ') : ''}${r.photos.length ? `\n   fotoğraf: ${r.photos.map((p) => `${NOTES_DIR}${p}.jpg`).join(', ')}` : ''}`)].join('\n');
 const syncReqFile = () => mirror('istekler.md', reqText(), reqs().length > 0);
@@ -1990,7 +2059,7 @@ function syncRequestBatch() {
   const jobs = modelRequestJobs();
   const batch = $('#reqBatch');
   for (const row of $('#reqList').children) {
-    const id = Number(row.dataset.request), job = jobs.get(id), active = isActive(job);
+    const id = Number(row.dataset.request), job = jobs.get(row.dataset.requestKey), active = isActive(job);
     const check = row.querySelector('input');
     if (active) selectedRequests.delete(id);
     check.checked = selectedRequests.has(id);
@@ -2008,19 +2077,20 @@ function syncRequestBatch() {
 }
 async function submitRequestBatch() {
   if (submittingRequests) return;
-  const list = reqs().filter((r) => selectedRequests.has(r.id) && !isActive(modelRequestJobs().get(r.id)));
+  const list = reqs().filter((r) => selectedRequests.has(r.id) && !isActive(modelRequestJobs().get(r.requestKey)));
   if (!list.length) return;
   const status = $('#reqBatchStatus');
   submittingRequests = window.evCatalogSubmitting = true;
   syncRequestBatch();
   try {
-    const st = runnerStatus(await aiInfo(), 'model-from-request');
-    if (!st.usable) throw new Error(st.reason);
+    const runner = await requestRunner();
     let accepted = 0;
     const failed = [];
     for (const r of list) {
       try {
-        await drawRequest(r, () => Promise.all(r.photos.map(photoData)), st.runner);
+        ensureRequestKey(r);
+        $('#reqList').querySelector(`[data-request="${r.id}"]`)?.setAttribute('data-request-key', r.requestKey);
+        await drawRequest(r, () => Promise.all(r.photos.map(photoData)), runner, false);
         selectedRequests.delete(r.id);
         accepted++;
       } catch (err) {
@@ -2036,15 +2106,20 @@ async function submitRequestBatch() {
     syncRequestBatch();
   }
 }
+function ensureRequestKey(r) {
+  if (!r.requestKey) { r.requestKey = crypto.randomUUID(); save(false); }
+}
 function renderReqs() {
   const list = $('#reqList'); list.innerHTML = '';
   $('#reqCount').textContent = reqs().length ? `${reqs().filter((r) => !drawn(r)).length} bekliyor` : '';
   for (const r of reqs()) {
     const row = document.createElement('div'); row.className = 'req' + (drawn(r) ? ' done' : '');
     row.dataset.request = r.id;
+    row.dataset.requestKey = r.requestKey || '';
     const t = document.createElement('div');
     const b = document.createElement('b'); b.textContent = `${r.id}. ${r.name}`;
-    const m = document.createElement('small'); m.textContent = `${r.cat} · ${[r.w, r.d, r.h].map((v) => v || '?').join('×')} cm · ${drawn(r) ? 'çizildi' : 'bekliyor'}${r.photos.length ? ` · ${r.photos.length} foto` : ''}`;
+    const size = [r.w, r.d, r.h].every(Boolean) ? ` · ${r.w} × ${r.d} × ${r.h} cm` : '';
+    const m = document.createElement('small'); m.textContent = `${r.cat}${size} · ${drawn(r) ? 'çizildi' : 'bekliyor'}${r.photos.length ? ` · ${r.photos.length} foto` : ''}`;
     const x = document.createElement('button'); x.textContent = '✕'; x.title = 'İsteği sil (Geri al ile döner)';
     x.onclick = () => { selectedRequests.delete(r.id); state.requests = reqs().filter((q) => q !== r); save(); renderReqs(); syncReqFile(); };
     const status = document.createElement('small'); status.className = 'req-state';
@@ -2061,7 +2136,10 @@ function renderReqs() {
     const ph = document.createElement('div'); ph.className = 'req-ph';
     r.photos.forEach(async (id) => { const url = await photoURL(id), img = new Image(); img.src = url; img.alt = r.name; img.onclick = () => showPhoto(url); ph.append(img); });
     row.append(ph);
-    row.append(reqButton(r, () => Promise.all(r.photos.map(photoData)), drawn(r))); // AI job: model-from-request
+    row.append(reqButton(r, () => Promise.all(r.photos.map(photoData)), () => {
+      ensureRequestKey(r);
+      row.dataset.requestKey = r.requestKey;
+    }, drawn(r))); // AI job: model-from-request
     list.append(row);
   }
   syncRequestBatch();
@@ -2084,28 +2162,35 @@ function openReq() {
   reqErr(''); $('#reqModal').hidden = false; $('#reqText').focus();
 }
 async function addReq(drawNow = false) {
+  if ($('#reqAdd').disabled) return;
   const p = parseRequest($('#reqText').value);
   if (!p.name) { reqErr('Ne çizileceğini yaz (örn. TV ünitesi).'); $('#reqText').focus(); return; }
   reqErr('');
-  const knownRequests = Object.values(CATALOG).filter((d) => d.requestProject === PROJECT).map((d) => d.req || 0);
-  const id = Math.max(0, ...reqs().map((r) => r.id), ...modelRequestJobs().keys(), ...knownRequests) + 1;
-  const r = { id, name: p.name, cat: $('#reqModal').dataset.room || 'Belirtilmedi', w: p.w, d: p.d, h: p.h, text: p.text, photos: [] };
+  const id = Math.max(0, ...reqs().map((r) => r.id)) + 1;
+  const r = { id, requestKey: crypto.randomUUID(), name: p.name, cat: $('#reqModal').dataset.room || 'Belirtilmedi', w: p.w, d: p.d, h: p.h, text: p.text, photos: [] };
   const busy = (on) => {
     $('#reqAdd').disabled = on; $('#reqDraw').disabled = on;
     const btn = drawNow ? $('#reqDraw') : $('#reqAdd');
     btn.classList.toggle('busy', on); btn.setAttribute('aria-busy', String(on));
   };
-  busy(true); // photos are shrunk and stored first: a moment for big ones
-  try { for (const f of reqPics) r.photos.push(await storePhoto(f, 'k' + id)); }
-  catch (err) { console.error(err); reqErr('Fotoğraf eklenemedi, istek kaydedilmedi: ' + (err.message || err)); busy(false); return; }
-  reqs().push(r); save(); renderReqs(); syncReqFile();
-  if (drawNow) {
-    try { await drawRequest(r, () => Promise.all(r.photos.map(photoData))); }
-    catch (err) { flash(err.message || String(err)); }
-  } else flash('İstek kaydedildi: ' + p.name);
-  busy(false);
-  $('#reqText').value = ''; reqPics = []; renderReqPics();
-  $('#reqModal').hidden = true;
+  busy(true);
+  const runner = drawNow ? requestRunner().catch((error) => error) : null;
+  try {
+    try { for (const f of reqPics) r.photos.push(await storePhoto(f, 'k' + id)); }
+    catch (err) { console.error(err); reqErr('Fotoğraf eklenemedi, istek kaydedilmedi: ' + (err.message || err)); return; }
+    reqs().push(r); save(); renderReqs(); syncReqFile();
+    if (drawNow) {
+      try {
+        const selectedRunner = await runner;
+        if (selectedRunner instanceof Error) throw selectedRunner;
+        await drawRequest(r, () => Promise.all(r.photos.map(photoData)), selectedRunner);
+      } catch (err) { flash(err.message || String(err)); }
+    } else flash('İstek kaydedildi: ' + p.name);
+    $('#reqText').value = ''; reqPics = []; renderReqPics();
+    $('#reqModal').hidden = true;
+  } finally {
+    busy(false);
+  }
 }
 function showPhoto(url) { const lb = $('#lightbox'); lb.querySelector('img').src = url; lb.hidden = false; }
 // For Claude-in-Chrome: ev.photo(id) -> data URL of a note photo.
@@ -2136,7 +2221,7 @@ function bindNoteBox() {
   $('#reqBatchGo').onclick = submitRequestBatch;
   $('#reqSelectAll').onclick = () => {
     const jobs = modelRequestJobs();
-    for (const r of reqs()) if (!drawn(r) && !isActive(jobs.get(r.id))) selectedRequests.add(r.id);
+    for (const r of reqs()) if (!drawn(r) && !isActive(jobs.get(r.requestKey))) selectedRequests.add(r.id);
     syncRequestBatch();
   };
   addEventListener('ai-jobs', syncRequestBatch);
@@ -2148,7 +2233,11 @@ function bindNoteBox() {
   $('#reqBox').addEventListener('paste', (e) => { const fs = [...e.clipboardData.files]; if (fs.length) { e.preventDefault(); addReqPics(fs); } });
   $('#reqBox').addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); });
   $('#reqBox').addEventListener('drop', (e) => { if (e.dataTransfer.files.length) { e.preventDefault(); addReqPics([...e.dataTransfer.files]); } });
-  $('#reqText').onkeydown = (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) addReq(!$('#reqDraw').hidden); };
+  $('#reqText').onkeydown = (e) => {
+    if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey)) return;
+    e.preventDefault();
+    addReq(!$('#reqDraw').hidden);
+  };
   $('#reqModal').onclick = (e) => { if (e.target.id === 'reqModal' || e.target.classList.contains('x')) $('#reqModal').hidden = true; };
   $('#noteText').oninput = (e) => { if (editNote) { editNote.text = e.target.value; renderNotes(); } };
   $('#noteText').onchange = () => { save(); buildNotes(); };
@@ -2161,7 +2250,7 @@ function bindNoteBox() {
 
 function loadState(s) {
   if (!s || !Array.isArray(s.items)) throw new Error('items listesi yok');
-  flushShift(); history.push(lastSaved);
+  recordDesignEdit();
   state = importDesign(s, state, { paint: {}, floors: {}, wallColor: WALL_COLOR }); // a file without notes/requests keeps the house's
   state.items = state.items.filter((i) => CATALOG[i.type] || i.type?.startsWith('u-')).map((i) => ({ ...i, uid: i.uid ?? uidSeq++ }));
   uidSeq = Math.max(uidSeq, ...state.items.map((i) => i.uid)) + 1;
@@ -2226,9 +2315,27 @@ buildRooms();
 rebuildItems();
 buildNotes(); renderNotes(); renderReqs();
 measure.init({ scene, renderer, view, WALLS, OPENINGS, ROOMS, doorSwings, catalog: CATALOG, props, items: () => state.items, selected: () => selected,
+  plan: () => PLAN, flash, invalidate,
+  dimensions: () => state.dimensions || [], saveDimensions: (dimensions) => { state.dimensions = dimensions; save(); },
   mode: () => mode, tool: () => tool, ptOn: () => R.on, version: () => lastSaved, floorPoint: (e) => { setRay(e); return ray.ray.intersectPlane(floorPlane, hitP); } });
-structure.init({ scene, renderer, PLAN, PROJECT, WALLS, OPENINGS, WALL_H, applyPlan, rebuild: rebuildStructure, active: () => tool === 'struct' && mode === 1,
+structure.init({ scene, renderer, PLAN, PLAN_ETAG, PROJECT, WALLS, OPENINGS, WALL_H, applyPlan, rebuild: rebuildStructure, active: () => tool === 'struct' && mode === 1,
   floorPoint: (e) => { setRay(e); return ray.ray.intersectPlane(floorPlane, hitP); }, step: () => SNAP.step, flash, syncUndo,
+  roomColour: (ri) => {
+    const field = roomWallFaces(WALLS, ROOMS, ri)[0], colour = state.paint[field] || state.wallColor;
+    return typeof colour === 'string' && /^#[0-9a-f]{6}$/i.test(colour) ? colour : '#b5c4b1';
+  },
+  paintRoom: (ri, colour) => {
+    const faces = roomWallFaces(WALLS, ROOMS, ri);
+    if (!faces.length) return flash('Bu oda için Duvar boya aracından tek tek yüzey seç.');
+    for (const face of faces) state.paint[face] = colour;
+    buildWalls(); save(); paintMarks(); invalidate();
+  },
+  floors: (ri) => ({ names: Object.keys(FLOORS), current: state.floors[ri] ?? ROOMS[ri][1] }),
+  setRoomFloor: (ri, name) => {
+    state.floors[ri] = FLOORS[name]?.k === 'stone' ? stoneSpec(name, 'floorStone') : name;
+    roomMeshes[ri].material = floorTexture(state.floors[ri]); save(); invalidate();
+  },
+  recordEdit: () => { future.length = 0; return ++editOrder; },
   itemPolys: () => state.items.filter((it) => CATALOG[it.type]).map((it) => ({ uid: it.uid, electrical: !!CATALOG[it.type]?.electrical, rot: it.rot || 0, poly: footprint({ ...props(it), x: it.x, z: it.z, rot: it.rot }) })),
   defaultPolys: () => (PLAN.defaultItems || []).map((d, uid) => ({ uid, d })).filter(({ d }) => CATALOG[d.type]).map(({ uid, d }) => ({ uid, poly: footprint({ ...props(d), x: d.x, z: d.z, rot: d.rot || 0 }) })),
   activeVariant: () => variants.active(),

@@ -7,8 +7,11 @@ export { toCentreLines, trimOrphanEnds, buildWalls, roundPlan };
 
 const ID = /^[a-z0-9-]{2,40}$/;
 export const PROJECT = (() => { const p = globalThis.location && new URLSearchParams(location.search).get('p'); return p && ID.test(p) ? p : 'ev'; })();
-export const PLAN = globalThis.location
-  ? await fetch(`projects/${PROJECT}/plan.json`).then((r) => { if (!r.ok) throw new Error(`plan ${PROJECT}: HTTP ${r.status}`); return r.json(); })
+const response = globalThis.location ? await fetch(`projects/${PROJECT}/plan.json`) : null;
+if (response && !response.ok) throw new Error(`plan ${PROJECT}: HTTP ${response.status}`);
+export const PLAN_ETAG = response?.headers.get('ETag');
+export const PLAN = response
+  ? await response.json()
   : JSON.parse((await import('node:fs')).readFileSync(process.env.EV_PLAN || new URL(`../projects/${PROJECT}/plan.json`, import.meta.url), 'utf8').replace(/^\uFEFF/, '')); // a BOM (some editors write one) is not JSON
 
 export const WALL_H = PLAN.wallH;

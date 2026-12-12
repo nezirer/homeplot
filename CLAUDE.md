@@ -165,7 +165,7 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
   sill 90, 120 × 140 cm; rot = wall direction folded into [0, 180)). The selected opening's panel edits kind, width (shifts to fit or is
   refused, `setOpening`), height and sill (sill + height ≤ wall height).
 - Edits mutate `PLAN` / `WALLS` / `OPENINGS` / `ROOMS` in place (`plan.js` `applyPlan`), `rebuildStructure()` in app.js rebuilds walls, rooms, ceilings,
-  `measure.refresh()`. Saved by `PUT /projects/<id>/plan.json` 400 ms after a change (`window.evHold` + `evSyncVersion()` keep live reload from firing).
+  `measure.refresh()`. Saved by `PUT /projects/<id>/plan.json` 400 ms after a change with `If-Match` from the last plan revision. The server compares it under the project lock. Conflicting edits can be downloaded from Yapı. `window.evHold` + `evSyncVersion()` keep live reload from firing.
   Close-time save: hidden/closed with an unconfirmed edit, the tab writes the plan to localStorage `ev-plan-pending:<id>` (`{ tabs: { <tab>: { base,
   hash, t, plan } }, rejected }`, `projects.js`) plus a keepalive PUT if ≤ 60 KB. The next load replays a record only if the server still holds its
   `base` plan (`resolvePending`); otherwise it goes to `rejected` (last 3, never applied). Geri al reverts a replay. The Yapı panel shows a quiet
@@ -175,7 +175,7 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
 - Wall paint (`state.paint` "<wall>:<face>") and floors (`state.floors` "<room>") are keyed by index in every variant: Sil renumbers paint
   (`renumberPaint`); an undo that removes walls/rooms (drawn wall, split) cuts their keys from all variants (`cutIndexed`, deps `designCut`) and redo
   puts them back (`designAdd`).
-- Undo: own stack of `{ p: plan JSON, items: [[uid, dx, dz]] }`; Geri al / Cmd+Z act on it while the tool is on. Items carried by a wall move are
+- Undo: structure snapshots retain their item deltas. Geri al / Cmd+Z follows the chronological order of structure and design changes across tools. Items carried by a wall move are
   saved into the design without a design-undo step (`shiftItems`) and undone by their delta, so later Taşı moves of them survive.
   The same delta goes into every design undo/redo snapshot (`shiftSnapshot`, state.js), so a later design undo keeps them at the wall.
   `applyPlan` rounds every plan number to mm (`roundPlan`); item positions/sizes are rounded to mm too (`mm`, state.js).
@@ -229,7 +229,7 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
 - Note pins: `notlar/notlar.md` (+ `notlar/n<id>-*.jpg`). Read from disk, not from the browser. Only the user marks
   a note "yapıldı", so check `git log` before treating a note as open.
 - Catalog requests ("Katalog istekleri"): `notlar/istekler.md` (+ `notlar/k<id>-*.jpg`): name (first line of the one-box dialog), room (selected item's room, else "Belirtilmedi"), en × derinlik ×
-  yükseklik cm (parsed from the text by `reqparse.js`, else `?`), details, photos. A request shows "çizildi" when a catalog entry has `req: <id>`.
+  yükseklik cm (parsed from the text by `reqparse.js`, else `?`), details, photos. A request shows "çizildi" when a catalog entry has the same project and request UUID. A model with only a numbered `req` stays in the catalog without an inferred request match.
 
 ## DXF import (`dxf.js`, `dxf-plan.js`, `dxf-ui.js`)
 
@@ -286,7 +286,7 @@ Design: `ARCHITECTURE.md` → AI runners; HTTP: `docs/API.md` → AI jobs.
   sources, the meta whitelist (= `models/meta.mjs`), `slug()` (= `projects.js` slug, `tests/models-sandbox.test.mjs` runs both).
   `ai/jobs.py`: one worker thread, jobs in memory (last 50) and in `jobs/<id>/` (gitignored, 0700, ids from `secrets`);
   kinds `plan-from-image` (new project only, never `ev`/existing), `model-from-request` (regex first filter, then the
-  sandboxed build, meta whitelist, size within 2 cm; then up to `REVIEW_ROUNDS` (2) review rounds: `ai/render.py` renders the
+  sandboxed build, metadata whitelist, and geometry fitted to its catalog dimensions; then up to `REVIEW_ROUNDS` (2) review rounds: `ai/render.py` renders the
   GLB in headless Chrome (`ai/render.html`, four views, file:// page, three.js from the CDN; `HOMEPLOT_CHROME` = path or `off`,
   tests use `tests/fixtures/ai/fake-chrome.mjs`), prompt `model-review.md` shows it beside the photos, a changed source is
   rebuilt and checked the same way, anything failing keeps the last good build; id = slug of the built `meta.name`; a GLB
@@ -345,7 +345,7 @@ New furniture is drawn as a GLB, not as a new builder in `catalog.js`.
 2. `node models/export.mjs <id>` builds the source in the node permission sandbox (Node 22.15+), checks `meta` against the
    whitelist in `models/meta.mjs` (keys `name` ≤ 60 chars without `<>`, `cat` one of Salon/Hol/Yatak odası/Mutfak/Banyo,
    `w/d/h` 0.01-6 m, `color` `#rrggbb`, `wall`, `req`, `light`, `link`, `price`, `brand`) and writes `models/<id>.glb` and its entry in `models/models.json`
-   (warns if the built size is more than 2 cm off `meta`).
+   (the regular repository exporter warns if the built size is more than 2 cm off `meta`).
 3. The app fetches `models/models.json` at start (`loadModels`) and adds each entry to `CATALOG`: catalog card with
    a rendered thumbnail, placeable like any item. Resizing stretches the GLB; the item colour picker does not recolour
    it (bake variants as separate models). A GLB entry with the same id as a built-in replaces it.

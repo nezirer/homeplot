@@ -3,7 +3,7 @@ Placeholders: {{REQUEST}} {{SIZE}} {{OUTPUT_PATH}} (the installed id comes from 
 The review rounds (model-review.md) append this prompt's text from "## File contract" on.
 Job kind: model-from-request. May come with reference photos. The server builds the answer in Node's permission sandbox
 (models/export.mjs --sandbox: no processes, no file access but three.js and catalog.js), checks `meta` against the
-whitelist in models/meta.mjs and fails the job when the built size is more than 2 cm off meta.
+whitelist in models/meta.mjs and fits the model to its catalog dimensions.
 The primitive kit is described inline below (no {{KIT}} needed); keep it in sync with the exports of catalog.js.
 -->
 # Task: model a piece of furniture for the Homeplot catalog
@@ -18,7 +18,7 @@ shows it to you next to the photos for up to two correction rounds: get it as cl
 
 {{REQUEST}}
 
-- Size (width × depth × height, metres): {{SIZE}}
+- Optional size reference (width × depth × height, metres): {{SIZE}}
   If "unknown" or partly missing, choose a standard size for this kind of product (from the photos' proportions if
   there are photos) and say so in a comment at the top of the file.
 - If reference photos are attached, study every one: form first, then parts, then colours.
@@ -60,8 +60,8 @@ Rules:
   to 6 m, `color` as `#rrggbb`, optional `wall` (true/false), `req` (the request id) and `light`.
 - Origin = centre of the footprint on the floor. x = width (−w/2 … w/2), y = up (0 … h), z = depth (−d/2 … d/2),
   the FRONT faces +z (the back, against the wall, is at z = −d/2). Metres.
-- The model must fill **exactly** w × d × h: its bounding box from (−w/2, 0, −d/2) to (w/2, h, d/2), within 1 cm.
-  Nothing may stick out (handles and knobs included: keep them inside the box, i.e. make the body a little shallower).
+- Use plausible default dimensions and reproduce the reference proportions. The catalog model is fitted to its default
+  dimensions during export. The user can change width, depth and height after placement.
 - Build everything from the parameters `w, d, h, color`, not from the meta numbers, so a resized item still looks
   right (counts of doors/drawers can depend on w, e.g. `Math.max(1, Math.round(w / 0.5))`).
 - Use `color` for the main body; fixed colours (hex strings) for metal, glass, dark parts.

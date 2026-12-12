@@ -5,6 +5,7 @@ import { initAI, initNewPhoto, openSettings, onRetry } from './ai-ui.js';
 import * as aiUi from './ai-ui.js'; // planJobs / openDock: guarded until they exist
 import { initNewDxf } from './dxf-ui.js';
 import { modals, ask } from './dialogs.js';
+import { restoreProject } from './project-backup.js';
 
 const $ = (s) => document.querySelector(s);
 // Access token (serve.py): a tab opened without the launcher's ?t= link has no token cookie. Viewing still works; every
@@ -41,9 +42,13 @@ if (pid && ID.test(pid)) {
     await import('./app.js');
     try { markOpened(ls, pid); } catch {}
     document.title = `${(await import('./plan.js')).PLAN.name} · Homeplot`;
+    if (q.has('yapi')) {
+      history.replaceState(null, '', '?p=' + encodeURIComponent(pid));
+      if (matchMedia('(min-width: 761px)').matches) (await import('./app.js')).beginLayout();
+    }
     if (q.has('ciz')) { // new "Duvarları kendin çiz" project: straight into Yapı → Duvar çiz (outer walls)
       history.replaceState(null, '', '?p=' + encodeURIComponent(pid));
-      document.querySelector('#tools [data-tool=struct]')?.click();
+      (await import('./app.js')).beginLayout();
       (await import('./structure.js')).drawOutline();
       for (const t of ['pointerdown', 'pointerup', 'click']) removeEventListener(t, keep, true);
       const cv = document.querySelector('#view canvas');
@@ -62,15 +67,21 @@ if (pid && ID.test(pid)) {
   if (last) location.replace('?p=' + encodeURIComponent(last)); else showStart(pid ? `Geçersiz proje adı: "${pid}"` : '');
 }
 
-function planOf(id) { return fetch(`projects/${id}/plan.json`).then((r) => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)))); }
+async function planOf(id) {
+  const r = await fetch(`projects/${id}/plan.json`);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return { plan: await r.json(), etag: r.headers.get('ETag') };
+}
 async function serverList() {
   const r = await fetch('/__projects').catch(() => null);
   if (!r?.ok) throw new Error('Proje listesi alınamadı: sunucu (python3 serve.py) çalışıyor mu?');
   return r.json();
 }
 // create: If-None-Match * = the server refuses (412) instead of replacing a project that appeared meanwhile
-async function putPlan(id, plan, { create = false } = {}) {
-  const r = await fetch(`projects/${id}/plan.json`, { method: 'PUT', body: JSON.stringify(plan), headers: create ? { 'If-None-Match': '*' } : {} }).catch(() => null);
+async function putPlan(id, plan, { create = false, etag } = {}) {
+  if (!create && !etag) throw new Error('Plan sürümü alınamadı. Homeplot sunucusunu yeniden başlat.');
+  const r = await fetch(`projects/${id}/plan.json`, { method: 'PUT', body: JSON.stringify(plan), headers: create ? { 'If-None-Match': '*' } : { 'If-Match': etag } }).catch(() => null);
+  if (r?.status === 412 && !create) throw new Error('Plan başka bir yerde değişti. Yeniden adlandırmayı tekrar dene.');
   if (r?.status === 412) throw new Error(`"${id}" adında bir proje zaten var (başka bir sekmede yeni oluşturulmuş olabilir): yeniden dene.`);
   if (r?.status === 401) throw new Error('Plan kaydedilemedi: bu sekme Homeplot\'a bağlı değil.');
   if (!r?.ok) throw new Error('Plan kaydedilemedi' + (r ? ` (HTTP ${r.status})` : ': sunucuya ulaşılamadı'));
@@ -114,6 +125,21 @@ async function showStart(msg = '') {
   document.title = 'Projeler · Homeplot';
   $('#startMsg').textContent = msg;
   $('#newProj').onclick = openNew;
+  $('#restoreProject').onclick = () => $('#restoreFile').click();
+  $('#restoreFile').onchange = async (e) => {
+    const file = e.target.files[0]; e.target.value = '';
+    if (!file) return;
+    $('#restoreProject').disabled = true;
+    try {
+      const pack = JSON.parse(await file.text());
+      const name = cleanName(await ask('Geri yüklenecek projenin adı', { value: cleanName(pack?.plan?.name) }));
+      if (!name) return;
+      const id = slug(name, (await serverList()).map((p) => p.id));
+      await restoreProject(pack, id, name, putPlan);
+      go(id);
+    } catch (err) { await showStart(err.message); }
+    finally { $('#restoreProject').disabled = false; }
+  };
   let list = [];
   try { list = await serverList(); } catch (e) { $('#startMsg').textContent = e.message; }
   const opened = (() => { try { return readList(ls).opened; } catch { return {}; } })();
@@ -127,18 +153,19 @@ async function showStart(msg = '') {
     card.querySelector('b').textContent = p.name;
     const del = card.querySelector('[data-a=del]');
     if (p.id === HOME) { del.setAttribute('aria-disabled', 'true'); del.title = 'Örnek proje silinemez'; } // not `disabled`: its tooltip must show
-    planOf(p.id).then((plan) => { const s = thumb(plan); s.onclick = () => go(p.id); card.prepend(s); }, () => {});
+    planOf(p.id).then(({ plan }) => { const s = thumb(plan); s.onclick = () => go(p.id); card.prepend(s); }, () => {});
     card.querySelector('[data-a=open]').onclick = () => go(p.id);
     card.querySelector('[data-a=rename]').onclick = () => act(async () => {
       const name = cleanName(await ask('Projenin yeni adı', { value: p.name }));
       if (!name || name === p.name) return null;
-      await putPlan(p.id, { ...(await planOf(p.id)), name });
+      const { plan, etag } = await planOf(p.id);
+      await putPlan(p.id, { ...plan, name }, { etag });
     });
     card.querySelector('[data-a=copy]').onclick = () => act(async () => {
       const name = cleanName(await ask('Kopyanın adı (proje kimliği bu addan oluşur)', { value: cleanName(`${p.name} (kopya)`) }));
       if (!name) return null; // cancelled
       const id = slug(name, list.map((x) => x.id));
-      await putPlan(id, { ...(await planOf(p.id)), name }, { create: true });
+      await putPlan(id, { ...(await planOf(p.id)).plan, name }, { create: true });
       try { copyData(ls, p.id, id); } catch { return `Plan kopyalandı ama tasarım kopyalanamadı (tarayıcı depolaması dolu).`; }
       try { await copyPhotos(keys(p.id).photos, keys(id).photos); } catch (e) { console.error(e); return 'Tasarım kopyalandı ama not fotoğrafları kopyalanamadı.'; }
       const r = await fetch(`projects/${id}/copy-from/${p.id}`, { method: 'POST' }).catch(() => null); // renders are copied on the server
@@ -258,7 +285,7 @@ function openNew() {
       const id = slug(name, (await serverList()).map((x) => x.id));
       if (f.elements.kind.value === 'draw') { await putPlan(id, drawPlan(name), { create: true }); location.href = `?p=${encodeURIComponent(id)}&ciz`; return; }
       await putPlan(id, blankPlan(name, +f.elements.w.value / 100, +f.elements.d.value / 100), { create: true }); // kind 'rect'
-      go(id);
+      location.href = `?p=${encodeURIComponent(id)}&yapi`;
     } catch (er) { err.textContent = er.message; go_.disabled = false; }
   };
 }

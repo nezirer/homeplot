@@ -1,16 +1,17 @@
 // Yapı tool (plan view): drag walls (items standing against them follow) and doors/windows, change wall thickness,
 // draw a new wall, delete a wall or an opening. Edits go live into the
 // scene (deps.rebuild) and are written back to projects/<id>/plan.json a moment after each change.
-// Geometry is pure and tested: structure-geo.js. Undo is its own stack of plan snapshots (Cmd+Z / Geri al while the tool is on).
+// Geometry is pure and tested: structure-geo.js. Plan snapshots participate in the editor’s chronological undo and redo.
 import * as THREE from 'three';
+import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { ask } from './dialogs.js';
-import { shiftDefaults, moveWall, setThickness, moveOpening, pick, frame, clone, hostWall, itemsOnWall, deleteWall, addWall, snapToWall,
+import { shiftDefaults, createsOpeningConflict, local, moveWall, setThickness, moveOpening, pick, frame, clone, hostWall, itemsOnWall, deleteWall, addWall, snapToWall,
   moveWalls, collinearChain, splitRooms, roomAt, addOpening, setOpening, wallUnder } from './structure-geo.js';
 import { pendingKey, planHash, readPending, resolvePending, cleanName } from './projects.js';
 import { roomsAfterDraw, addMissingRooms, addManualRoom } from './rooms-geo.js';
 import * as D from './structure-draw.js';
 import { electricalThicknessMoves, affectedElectrical, eligibleElectrical, hostedElectrical } from './electrical.js';
-import { DOOR_STYLES, WINDOW_STYLES, COLOURS, GLASS, HANDLES } from './opening-style.js';
+import { DOOR_STYLES, WINDOW_STYLES, COLOURS, GLASS, HANDLES, HINGES, SWINGS } from './opening-style.js';
 
 let A; // deps from app.js
 const G = new THREE.Group(), panel = document.querySelector('#structPanel');
@@ -22,7 +23,13 @@ let drawing = null; // Duvar çiz: structure-draw.js newDrawing() = { a, b, star
 let placing = null; // Kapı / Pencere ekle: { kind, dims, at: { o, wall } preview under the cursor or null }
 let roomDraw = null; // manually traced room: { points, cursor }
 const undoS = [], redoS = []; // entries { p: plan JSON, items: [[uid, dx, dz]] moved along with that edit }
-export const canUndo = () => undoS.length > 0, canRedo = () => redoS.length > 0;
+export const undoOrder = () => undoS.at(-1)?.order ?? 0;
+export const redoOrder = () => redoS.at(-1)?.order ?? Infinity;
+export const clearRedo = () => { redoS.length = 0; };
+function record(entry) {
+  undoS.push({ ...entry, order: A.recordEdit() });
+  clearRedo();
+}
 
 // defaultItems ride along so a moved wall also moves the starting furniture (Sıfırla, new variants) and undo restores it
 const plan = () => ({ faceWalls: A.PLAN.faceWalls, openings: A.PLAN.openings, rooms: A.PLAN.rooms, defaultItems: A.PLAN.defaultItems });
@@ -45,7 +52,7 @@ function mark(group, s, m) {
 }
 function markOpening(group, o, wi, m) { const f = frame(A.PLAN.faceWalls[wi]); box(group, o[1], o[2], o[4], f.t + 0.1, Math.atan2(f.uy, f.ux), m); }
 function draw() {
-  G.traverse((o) => o.geometry?.dispose()); G.clear();
+  G.traverse((o) => { o.geometry?.dispose(); o.element?.remove(); }); G.clear();
   if (!A.active()) return;
   if (roomDraw) {
     const pts = roomDraw.points, all = roomDraw.cursor ? [...pts, roomDraw.cursor] : pts;
@@ -67,6 +74,18 @@ function draw() {
   if (hov && JSON.stringify(hov) !== JSON.stringify(sel)) mark(G, hov, HOV);
   for (const wi of chainOf(sel).slice(1)) mark(G, { wall: wi }, CHAIN); // collinear walls that move along
   mark(G, sel, SEL);
+  if (sel?.opening != null && matchMedia('(min-width: 761px)').matches) {
+    const opening = A.OPENINGS[sel.opening], wi = opening && hostWall(plan(), opening);
+    if (wi >= 0) {
+      const f = frame(A.PLAN.faceWalls[wi]);
+      for (const [a, text] of [[0, 'A'], [f.L, 'B']]) {
+        const element = Object.assign(document.createElement('span'), { textContent: text, className: 'dim-label sel' });
+        const label = new CSS2DObject(element);
+        label.position.set(f.x1 + f.ux * a + f.nx * f.t / 2, A.WALL_H + 0.1, -(f.y1 + f.uy * a + f.ny * f.t / 2));
+        G.add(label);
+      }
+    }
+  }
 }
 
 function markRoom(group, ri, m) { // outline of a room polygon
@@ -83,6 +102,20 @@ function roomPanel() { // selected room: rename it
   panel.insertAdjacentHTML('beforeend', '<label>Oda <input type="text" maxlength="40" data-a="rname"></label>');
   const inp = panel.querySelector('[data-a=rname]');
   inp.value = r[0]; inp.style.width = '140px';
+  const floor = A.floors(sel.room);
+  const floorLabel = Object.assign(document.createElement('label'), { textContent: 'Zemin ' });
+  const floorSelect = document.createElement('select');
+  for (const name of floor.names) floorSelect.add(new Option(name, name));
+  floorSelect.value = floor.current?.name ?? floor.current;
+  floorSelect.onchange = () => A.setRoomFloor(sel.room, floorSelect.value);
+  floorLabel.append(floorSelect);
+  panel.append(floorLabel);
+  if (matchMedia('(min-width: 761px)').matches) {
+    const colour = Object.assign(document.createElement('input'), { type: 'color', value: A.roomColour(sel.room), ariaLabel: 'Oda duvar rengi' });
+    const apply = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Oda duvarlarını boya',
+      onclick: () => A.paintRoom(sel.room, colour.value) });
+    panel.append(colour, apply);
+  }
   inp.onchange = () => { const v = cleanName(inp.value); if (v && v !== r[0]) { const p = clone(plan()); p.rooms[sel.room][0] = v; commit(p); } else inp.value = r[0]; };
 }
 
@@ -101,9 +134,11 @@ function carryMetadata(ids, source, all) {
 function changeThickness(wi, t) {
   const before = plan(), found = electricalOn(wi, before);
   if (!found || found.inactive.length) { electricalBlocked(); showPanel(); return; }
+  const next = setThickness(before, wi, t);
+  if (createsOpeningConflict(before, next)) { A.flash('Bu kalınlık bir kapı veya pencere açıklığını kesiyor.'); showPanel(); return; }
   const moving = electricalThicknessMoves(before, wi, found.polys, t);
   const meta = carryMetadata(moving.map(([uid]) => uid), before, { active: found.polys });
-  commit(setThickness(before, wi, t), moving, { carryMeta: meta, carryVariant: A.activeVariant() });
+  commit(next, moving, { carryMeta: meta, carryVariant: A.activeVariant() });
   if (moving.length) A.shiftItems(moving);
 }
 
@@ -119,6 +154,19 @@ function showPanel() {
     panel.innerHTML = D.panelHTML(drawing);
     panel.querySelector('[data-a=stop]').onclick = stopDrawing;
     panel.querySelectorAll('[data-t]').forEach((b) => { b.onclick = () => { drawing.t = D.pref.t = +b.dataset.t; refresh(); }; });
+    const length = panel.querySelector('[data-a=lengthInput]');
+    length.value = drawing.typed;
+    length.oninput = () => {
+      if (/^\d{0,6}([.,]\d{0,2})?$/.test(length.value)) drawing.typed = length.value;
+      draw();
+    };
+    length.onkeydown = (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      const pt = D.typedPoint(drawing);
+      if (pt) drawTo(pt);
+      else A.flash('Bir yön belirle ve uzunluğu cm olarak yaz.');
+    };
     panel.querySelector('[data-a=angle]').onchange = (e) => { drawing.angle = e.target.value === '' ? null : +e.target.value; draw(); };
     return;
   }
@@ -189,6 +237,7 @@ function drawTo(pt) {
   if (Math.hypot(pt[0] - drawing.a[0], pt[1] - drawing.a[1]) < 0.1) { A.flash('Duvar 10 cm’den kısa olurdu: çizilmedi. Sonunu biraz daha uzağa tıkla.'); return false; }
   const before = clone(plan()), next = addWall(before, drawing.a, pt, drawing.t);
   if (!next) return false;
+  if (createsOpeningConflict(before, next)) { A.flash('Duvar kapı veya pencere açıklığını kesiyor. Duvarın ucunu açıklığın dışına taşı.'); return false; }
   // a wall across a room splits it; deleting the wall later does not merge them back
   const { plan: p1, split, rooms } = splitRooms(next, drawing.a, pt);
   const r = roomsAfterDraw(before, p1), closed = D.closes(drawing, pt), copies = [...rooms, ...r.rooms];
@@ -239,7 +288,23 @@ function openingPanel(o) {
     if (!window) select('colour', 'Kapı rengi', COLOURS);
     select('frame', 'Kasa rengi', COLOURS);
     if (window || style.door === 'glazed') select('glass', 'Cam', GLASS, 'clear');
-    if (!window) select('handle', 'Kol', HANDLES);
+    if (!window) {
+      select('handle', 'Kol', HANDLES);
+      if (!['sliding', 'pocket', 'barn'].includes(style.door)) {
+        select('swing', 'Açılış yönü', SWINGS);
+        if (style.door !== 'double') select('hinge', 'Menteşe', HINGES);
+      }
+    }
+  }
+  const wi = hostWall(plan(), o);
+  if (wi >= 0) {
+    const f = frame(plan().faceWalls[wi]), start = local(f, o[1], o[2]).along - o[4] / 2;
+    panel.insertAdjacentHTML('beforeend', `<label title="Duvarın A işaretli ucundan açıklığın yakın kenarına">A ucundan <input type="number" data-start min="0" step="0.1" value="${Math.max(0, Math.round(start * 1000) / 10)}"> cm</label>`);
+    panel.querySelector('[data-start]').onchange = (e) => {
+      const next = e.target.value && setOpening(plan(), sel.opening, { start: +e.target.value / 100 });
+      if (next) commit(next);
+      else { A.flash('Açıklık bu mesafede sığmıyor.'); showPanel(); }
+    };
   }
   panel.querySelector('[data-f=kind]').onchange = (e) => commit(setOpening(plan(), sel.opening, { kind: e.target.value }));
   panel.querySelectorAll('input[data-f]').forEach((inp) => { inp.onchange = () => {
@@ -257,7 +322,7 @@ let rebuildRaf = 0;
 function rebuildSoon() { if (!rebuildRaf) rebuildRaf = requestAnimationFrame(flushRebuild); }
 function flushRebuild() { if (!rebuildRaf) return; cancelAnimationFrame(rebuildRaf); rebuildRaf = 0; A.rebuild(); }
 function apply(p) { A.applyPlan(p); if (p.defaultItems) A.PLAN.defaultItems.splice(0, Infinity, ...p.defaultItems); rebuildRaf && (cancelAnimationFrame(rebuildRaf), rebuildRaf = 0); A.rebuild(); if (sel && (sel.wall ?? sel.opening) >= (sel.wall != null ? A.PLAN.faceWalls : A.OPENINGS).length) sel = null; if (sel?.room >= A.PLAN.rooms.length) sel = null; refresh(); }
-function commit(p, items = [], extra = {}) { saveNote = ''; undoS.push({ p: snap(), items, ...extra }); redoS.length = 0; apply(p); scheduleSave(); A.syncUndo(); }
+function commit(p, items = [], extra = {}) { saveNote = ''; record({ p: snap(), items, ...extra }); apply(p); scheduleSave(); A.syncUndo(); }
 const UNDO_KEY = (globalThis.navigator && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)) ? '⌘Z' : 'Ctrl+Z';
 let saveNote = ''; // what the last edit did, repeated by the save's flash so "Yapı kaydedildi" does not hide it
 function deleted(what) { saveNote = `${what} silindi · Geri al (${UNDO_KEY})`; A.flash(saveNote); }
@@ -291,7 +356,7 @@ function step(from, to, sign) { // items keep deltas, not positions, so later Ta
   // later wall or room with the same index starts clean; they come back when the step is redone
   const cut = e.del == null ? dropRemoved(next) : null;
   // a wall delete renumbers paint: undo gives every design its old paint back, redo renumbers again
-  to.push({ p: snap(), items: e.items, carryMeta: e.carryMeta, carryVariant: e.carryVariant, del: e.del, paint: sign < 0 || e.del == null ? null : A.paintDelete(e.del), cut });
+  to.push({ p: snap(), order: e.order, items: e.items, carryMeta: e.carryMeta, carryVariant: e.carryVariant, del: e.del, paint: sign < 0 || e.del == null ? null : A.paintDelete(e.del), cut });
   if (sign < 0 && e.paint) A.paintRestore(e.paint);
   if (e.cut) for (const [field, kept] of Object.entries(e.cut)) A.designAdd(field, kept);
   apply(next);
@@ -307,31 +372,51 @@ function dropRemoved(next) {
 }
 
 function scheduleSave() { dirty = true; clearTimeout(saveTimer); saveTimer = setTimeout(save, 400); }
-async function save() {
+async function save(keepalive = false) {
   flushRebuild();
   clearTimeout(saveTimer); saveTimer = null;
+  if (saving) return; // the in-flight save will pick up a newer edit
+  const body = JSON.stringify(A.PLAN);
+  saving = true;
   window.evHold = true; // no live reload from our own write
   try {
-    await put(JSON.stringify(A.PLAN));
-    await window.evSyncVersion?.();
-    A.flash(saveNote ? saveNote + ' · kaydedildi' : 'Yapı kaydedildi'); saveNote = '';
-  } catch (err) { A.flash('Yapı kaydedilemedi: ' + err.message); }
-  finally { window.evHold = false; }
+    revision = await put(body, revision, keepalive);
+    base = planHash(body);
+    dirty = body !== JSON.stringify(A.PLAN);
+    if (dirty) {
+      rememberPending();
+    } else {
+      editPending((s) => { delete s.tabs[TAB]; });
+      await window.evSyncVersion?.();
+      A.flash(saveNote ? saveNote + ' · kaydedildi' : 'Yapı kaydedildi'); saveNote = '';
+    }
+  } catch (err) {
+    rememberPending();
+    if (conflicted && A.active()) showPanel();
+    A.flash('Yapı kaydedilemedi: ' + err.message);
+  } finally {
+    saving = false;
+    window.evHold = false;
+    if (!keepalive && body !== JSON.stringify(A.PLAN) && saveTimer == null) scheduleSave();
+  }
 }
 
-// ---------- Close-time saves ----------
-// base = hash of the plan the server is known to hold (as loaded, or last PUT by this tab); dirty = edits not confirmed yet.
-// Hidden or closed with unconfirmed edits: the plan goes into localStorage (pendingKey, one record per tab) and, on
-// pagehide, into a keepalive PUT (bodies up to 64 KB only, the browser limit). The next load of the project replays a
-// record only while the server still holds that record's base plan (resolvePending): newer server data always wins.
+// The plan hash identifies a replay candidate. The ETag protects the write itself under the server's project lock.
 const TAB = Math.random().toString(36).slice(2, 10);
 const KEEPALIVE_MAX = 60000; // bytes
-let base = null, dirty = false;
-async function put(body, keepalive = false) {
-  const r = await fetch(`projects/${A.PROJECT}/plan.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body, keepalive });
+let base = null, revision = null, dirty = false, saving = false, conflicted = false;
+async function put(body, etag, keepalive = false) {
+  if (conflicted) throw new Error('Plan başka bir yerde değişti. Yeniden yüklemeden kaydedilemez.');
+  if (!etag) throw new Error('Plan sürümü alınamadı. Homeplot sunucusunu yeniden başlat.');
+  const r = await fetch(`projects/${A.PROJECT}/plan.json`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': etag }, body, keepalive,
+  });
+  if (r.status === 412) {
+    conflicted = true;
+    throw new Error('Plan başka bir yerde değişti. Değişikliklerini Yapı → Kaydedilemeyen değişiklik bölümünde bulabilirsin.');
+  }
   if (!r.ok) throw new Error('HTTP ' + r.status);
-  base = planHash(body);
-  if (body === JSON.stringify(A.PLAN)) { dirty = false; editPending((s) => { delete s.tabs[TAB]; }); }
+  return r.headers.get('ETag');
 }
 function editPending(fn) {
   try {
@@ -341,36 +426,54 @@ function editPending(fn) {
     return out;
   } catch (err) { console.warn('Yapı: pending plan', err); return null; } // full or blocked storage: only the keepalive PUT is left
 }
+function rememberPending(body = JSON.stringify(A.PLAN)) {
+  const rec = { base, hash: planHash(body), t: Date.now(), plan: body };
+  editPending((s) => {
+    if (!conflicted) { s.tabs[TAB] = rec; return; }
+    delete s.tabs[TAB];
+    if (!s.rejected.some((r) => r.hash === rec.hash)) s.rejected = [...s.rejected, rec].slice(-3);
+  });
+}
 function flush(e) {
   flushRebuild();
   if (!dirty) return;
   const body = JSON.stringify(A.PLAN);
-  editPending((s) => { s.tabs[TAB] = { base, hash: planHash(body), t: Date.now(), plan: body }; });
-  if (e.type === 'pagehide') { // unloading: an ordinary fetch would be cancelled
+  rememberPending(body);
+  if (e.type === 'pagehide') {
     clearTimeout(saveTimer); saveTimer = null;
-    if (new Blob([body]).size <= KEEPALIVE_MAX) put(body, true).catch(() => {});
-  } else if (saveTimer != null) save(); // only hidden: the page lives on, save now
+    if (!saving && new Blob([body]).size <= KEEPALIVE_MAX) save(true);
+  } else if (saveTimer != null) save();
 }
-// On load: replay the plan of a tab that closed before its save went through. Geri al reverts the replay.
+// On load: replay a candidate only against the exact server revision read for that decision.
 async function recoverPending() {
-  base = planHash(JSON.stringify(A.PLAN));
   if (!Object.keys(readPending(localStorage, A.PROJECT).tabs).length) return;
-  let server;
-  try { const r = await fetch(`projects/${A.PROJECT}/plan.json`, { cache: 'no-store' }); if (!r.ok) return; server = JSON.stringify(await r.json()); } catch { return; }
+  let server, etag;
+  try {
+    const r = await fetch(`projects/${A.PROJECT}/plan.json`, { cache: 'no-store' });
+    if (!r.ok) return;
+    server = JSON.stringify(await r.json()); etag = r.headers.get('ETag');
+  } catch { return; }
   const res = editPending((s) => { const x = resolvePending(s, server); Object.assign(s, x.store); return x; });
   if (!res) return;
   if (res.conflicts) A.flash('Kapanan bir sekmedeki kaydedilmemiş Yapı değişikliği, sunucudaki daha yeni plan yüzünden uygulanmadı (Yapı → Kaydedilemeyen değişiklik)');
-  if (!res.put || dirty || server !== JSON.stringify(A.PLAN)) return; // edits here, or a plan newer than ours: next load decides
+  if (!res.put || dirty || etag !== revision || server !== JSON.stringify(A.PLAN)) return; // edits here, or a plan newer than ours: next load decides
+  saving = true;
   window.evHold = true;
   try {
     const before = snap();
-    await put(res.put.plan);
+    const saved = await put(res.put.plan, etag);
     editPending((s) => { delete s.tabs[res.tab]; });
-    undoS.push({ p: before, items: [] }); redoS.length = 0;
+    if (dirty) return; // edits began from the old plan: keep their old revision so they cannot replace the replay
+    revision = saved;
+    record({ p: before, items: [] });
     apply(JSON.parse(res.put.plan)); base = planHash(res.put.plan); A.syncUndo();
     await window.evSyncVersion?.();
     A.flash('Kapanan sekmede kaydedilmemiş kalan Yapı değişikliği geri yüklendi');
-  } catch (err) { console.warn('Yapı: replay', err); } finally { window.evHold = false; }
+  } catch (err) { console.warn('Yapı: replay', err); } finally {
+    saving = false;
+    window.evHold = false;
+    if (dirty && saveTimer == null) scheduleSave();
+  }
 }
 
 const at = (e) => { const h = A.floorPoint(e); return h && [h.x, -h.z]; };
@@ -449,6 +552,7 @@ function move(e) {
   }
   if (d === drag.last) return;
   const moved = next();
+  if (createsOpeningConflict(base, moved)) { A.flash('Bu konumda duvar ile kapı veya pencere çakışıyor.'); return; }
   if (sel.wall != null) {
     // A joined perpendicular wall can shorten while the selected wall moves. Do not strand its fittings.
     const fixed = [...drag.electrical.active.filter((p) => !drag.carry.includes(p.uid)), ...drag.electrical.inactive];
@@ -469,13 +573,15 @@ function up() {
   if (!drag) return;
   if (drag.moved) {
     const [dx, dz] = drag.applied, items = dx || dz ? drag.carry.map((u) => [u, dx, dz]) : [];
-    undoS.push({ p: JSON.stringify(drag.base), items, carryMeta: drag.carryMeta, carryVariant: drag.carryVariant }); redoS.length = 0; scheduleSave(); A.syncUndo();
+    record({ p: JSON.stringify(drag.base), items, carryMeta: drag.carryMeta, carryVariant: drag.carryVariant }); scheduleSave(); A.syncUndo();
   }
   drag = null; refresh();
 }
 
 export function init(deps) {
   A = deps;
+  revision = A.PLAN_ETAG;
+  base = planHash(JSON.stringify(A.PLAN));
   A.scene.add(G);
   const cv = A.renderer.domElement;
   cv.addEventListener('pointermove', move);

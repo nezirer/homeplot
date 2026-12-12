@@ -54,5 +54,5 @@ export function lengthText(d) {
 }
 export function panelHTML(d) {
   const tb = (t, name) => `<button type="button" data-t="${t}" class="${Math.abs(d.t - t) < 1e-9 ? 'on' : ''}" aria-pressed="${Math.abs(d.t - t) < 1e-9}">${name} ${Math.round(t * 100)} cm</button>`;
-  return `<span class="draw-types" role="group" aria-label="Duvar türü">${tb(OUTER_T, 'Dış')}${tb(INNER_T, 'İç')}</span><span data-a="length" aria-label="Duvar uzunluğu">${lengthText(d)}</span><label title="Açı: sağa 0°, yukarı 90°">Açı <input type="number" data-a="angle" value="${d.angle ?? ''}" placeholder="serbest" step="1">°</label><button type="button" data-a="stop">Bitir <kbd>Esc</kbd></button>`;
+  return `<span class="draw-types" role="group" aria-label="Duvar türü">${tb(OUTER_T, 'Dış')}${tb(INNER_T, 'İç')}</span><span data-a="length" aria-label="Anlık duvar uzunluğu">${lengthText(d)}</span><label class="desktop-length">Uzunluk <input inputmode="decimal" data-a="lengthInput" placeholder="cm" aria-label="Duvar uzunluğu (cm)" ${d.a ? '' : 'disabled'}> cm</label><label title="Açı: sağa 0°, yukarı 90°">Açı <input type="number" data-a="angle" value="${d.angle ?? ''}" placeholder="serbest" step="1">°</label><button type="button" data-a="stop">Bitir <kbd>Esc</kbd></button>`;
 }

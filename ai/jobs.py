@@ -429,16 +429,15 @@ class Manager:
         jid = time.strftime('%Y%m%d-%H%M%S-') + ''.join(secrets.choice(string.ascii_lowercase + string.digits) for _ in range(6))
         j = {'id': jid, 'kind': kind, 'project': project, 'runner': runner, 'state': 'queued', 'created': now_ms(), 'log': []}
         if kind == 'model-from-request':
-            if 'request' in clean:
-                j['request'] = clean['request']
-            if 'referenceModel' in clean:
-                j['referenceModel'] = clean['referenceModel']
+            for key in ('request', 'requestKey', 'referenceModel'):
+                if key in clean:
+                    j[key] = clean[key]
         title = self.title(kind, project, clean)
         if title:
             j['title'] = title  # what the user calls it (the new project's name, the request's first line, the project's name)
         d = os.path.join(self.dir, jid)
         with self.lock:
-            for key in ('request', 'referenceModel'):
+            for key in ('requestKey' if 'requestKey' in j else 'request', 'referenceModel'):
                 if key in j and any(old['kind'] == kind and old['project'] == project
                                     and old.get(key) == j[key] and old['state'] in ('queued', 'running')
                                     for old in self.jobs.values()):
@@ -597,6 +596,14 @@ class Manager:
                 size[k] = v
         clean = {'text': text.strip(), **size}
         files = self.images(inp.get('photos', []), 0, 4, 'photo')
+        key = inp.get('requestKey')
+        if key is not None:
+            if not (project and req is not None and text.strip() and isinstance(key, str) and
+                    re.fullmatch(r'[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}', key)):
+                raise BadInput('requestKey requires a UUID, project, request and text')
+            # A browser submission already has the current text and photos. A numbered mirror may refer to an older request.
+            clean.update(request=req, requestKey=key)
+            return files, clean
         block = self.request_block(project, req) if req is not None else None
         if req is not None and block is None:
             # the notes mirror (notlar/…/istekler.md) is only written by a localhost tab: when the browser sent the
@@ -977,12 +984,10 @@ class Manager:
         return errs
 
     def meta_errors(self, meta, size, inp):
-        """The whitelist (sandbox.meta_rule_errors), the asked size (2 cm) and the request id."""
+        """Validate catalog metadata and the request association."""
         errs = sandbox.meta_rule_errors(meta)
         if errs:
             return errs
-        errs = [f'meta.{k} is {meta.get(k)} m but the request asks for {inp[k]:g} m' for k in ('w', 'd', 'h')
-                if k in inp and not abs(meta[k] - inp[k]) <= 0.02]
         if inp.get('request') is not None and meta.get('req') != inp['request']:
             errs.append(f'meta.req must be {inp["request"]}')
         return errs
@@ -1012,8 +1017,8 @@ class Manager:
         try:
             self.archive_reference(jid, mid, inp, photos)
             extra = {'referencePhotos': len(photos)}
-            if 'request' in inp and job['project']:
-                extra['requestProject'] = job['project']
+            if 'requestKey' in inp:
+                extra.update(requestProject=job['project'], requestKey=inp['requestKey'])
             if 'referenceModel' in inp:
                 meta = {**meta, 'req': None}
                 extra['referenceModel'] = inp['referenceModel']

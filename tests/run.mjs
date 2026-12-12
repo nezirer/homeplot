@@ -7,9 +7,15 @@ import path from 'node:path';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const files = readdirSync(dir).filter((f) => f.endsWith('.test.mjs')).sort().map((f) => path.join(dir, f));
-const r = spawnSync(process.execPath, ['--test', ...process.argv.slice(2), ...files], {
+// AI integration tests install models in the checkout. Run the server tests separately so their
+// live-reload assertions observe only the writes they perform.
+const server = path.join(dir, 'serve.test.mjs');
+const options = {
   stdio: 'inherit',
   cwd: path.join(dir, '..'),
   env: { ...process.env, EV_PLAN: path.join(dir, 'fixtures', 'ev-plan.json') },
-});
-process.exit(r.status ?? 1);
+};
+for (const group of [files.filter((file) => file !== server), [server]]) {
+  const result = spawnSync(process.execPath, ['--test', ...process.argv.slice(2), ...group], options);
+  if (result.status !== 0) process.exit(result.status ?? 1);
+}
