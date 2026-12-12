@@ -226,3 +226,33 @@ test('names with markup or control characters are refused; parallel PUTs never b
   assert.ok((await (await fetch(base + '/__projects')).json()).some((p) => p.id === TID && p.name === 'Bomlu'));
   assert.equal(await del(`/projects/${TID}`), 204);
 });
+
+test('conditional plan writes reject stale tabs and do not recreate deleted projects', async () => {
+  const route = `/projects/${TID}/plan.json`;
+  const plan = blankPlan('Original', 3, 3);
+  const update = (body, etag) => fetch(base + route, {
+    method: 'PUT', headers: { 'If-Match': etag }, body: JSON.stringify(body),
+  });
+  try {
+    assert.equal(await put(route, plan), 204);
+    const first = await fetch(base + route);
+    const revision = first.headers.get('ETag');
+    assert.match(revision, /^"[a-f0-9]{64}"$/);
+    const [a, b] = await Promise.all([
+      update({ ...plan, wallH: 3.1 }, revision),
+      update({ ...plan, name: 'Rename' }, revision),
+    ]);
+    assert.deepEqual([a.status, b.status].sort(), [204, 412]);
+    const saved = await fetch(base + route);
+    const latest = (a.ok ? a : b).headers.get('ETag');
+    assert.equal(saved.headers.get('ETag'), latest);
+    assert.notEqual(latest, revision);
+    assert.deepEqual(await saved.json(), a.ok ? { ...plan, wallH: 3.1 } : { ...plan, name: 'Rename' });
+    assert.equal((await update(plan, latest)).status, 204);
+    assert.equal(await del(`/projects/${TID}`), 204);
+    assert.equal((await update(plan, revision)).status, 412);
+    assert.equal((await fetch(base + route)).status, 404);
+  } finally {
+    if (fs.existsSync(new URL(`projects/${TID}`, ROOT))) await del(`/projects/${TID}`);
+  }
+});

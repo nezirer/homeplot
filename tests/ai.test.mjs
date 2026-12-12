@@ -554,7 +554,12 @@ test('model-from-request (claude-code): render + review rounds, then installed u
     const s = await start(FAKE_CLAUDE, path.join(TMP, 'jobs-review'), { HOMEPLOT_CHROME: chrome });
     let mid;
     try {
-      const r = await fetch(s.base + '/api/jobs', { method: 'POST', body: JSON.stringify({ kind: 'model-from-request', runner: 'claude-code', input: { text: 'Yüksek doğrulukta istiyorum fake:review', w: 0.8, d: 0.4, h: 0.5 } }) });
+      const requestKey = 'c6a639a8-a39e-4330-832f-270da1f12a88';
+      const r = await fetch(s.base + '/api/jobs', { method: 'POST', body: JSON.stringify({
+        kind: 'model-from-request', runner: 'claude-code', project: 'ev',
+        input: { request: 1, requestKey, text: 'Yüksek doğrulukta istiyorum fake:review', w: 0.8, d: 0.4, h: 0.5 },
+      }) });
+      assert.equal(r.status, 202);
       const j = await until((await r.json()).id, undefined, s.base);
       assert.equal(j.state, 'done', JSON.stringify(j));
       mid = j.result.model;
@@ -563,7 +568,11 @@ test('model-from-request (claude-code): render + review rounds, then installed u
       assert.match(log, /review 1: model updated/);
       assert.match(log, /review 2: no change/);
       assert.match(fs.readFileSync(path.join(ROOT, 'models', 'src', mid + '.mjs'), 'utf8'), /\/\/ reviewed/);
-      assert.equal(JSON.parse(fs.readFileSync(manifest, 'utf8'))[mid].ai, true); // the catalog card shows it as AI-drawn
+      const entry = JSON.parse(fs.readFileSync(manifest, 'utf8'))[mid];
+      assert.equal(entry.ai, true);
+      assert.equal(entry.requestProject, 'ev');
+      assert.equal(entry.requestKey, requestKey);
+      assert.equal(entry.req, 1);
       assert.equal(j.progress, undefined); // the dock's progress is only kept while the job runs
       // the usage limit: probed on demand, then part of GET /api/ai (numbers and known words only)
       const p = await fetch(s.base + '/api/ai/claude-limit', { method: 'POST' });

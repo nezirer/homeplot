@@ -113,7 +113,9 @@ if (reviewOut) {
 } else if (modelOut) {
   const name = prompt.match(/fake:model=([a-z0-9-]+)/)?.[1] || 'good';
   const marker = prompt.match(/marker=(\S+)/)?.[1] || '/nonexistent';
-  write(modelOut, fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'models', `${name}.mjs`), 'utf8').replaceAll('__MARKER__', marker));
+  const req = prompt.match(/set meta\.req: (\d+)/)?.[1];
+  const src = fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'models', `${name}.mjs`), 'utf8').replaceAll('__MARKER__', marker);
+  write(modelOut, req ? src.replace('req: null', `req: ${req}`) : src);
   done(true, `wrote ${modelOut}`);
 } else if (prompt.includes('work through the open notes')) {
   const plan = JSON.parse(fs.readFileSync(path.join(cwd, 'plan.json'), 'utf8'));

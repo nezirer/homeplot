@@ -165,7 +165,7 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
   sill 90, 120 × 140 cm; rot = wall direction folded into [0, 180)). The selected opening's panel edits kind, width (shifts to fit or is
   refused, `setOpening`), height and sill (sill + height ≤ wall height).
 - Edits mutate `PLAN` / `WALLS` / `OPENINGS` / `ROOMS` in place (`plan.js` `applyPlan`), `rebuildStructure()` in app.js rebuilds walls, rooms, ceilings,
-  `measure.refresh()`. Saved by `PUT /projects/<id>/plan.json` 400 ms after a change (`window.evHold` + `evSyncVersion()` keep live reload from firing).
+  `measure.refresh()`. Saved by `PUT /projects/<id>/plan.json` 400 ms after a change with `If-Match` from the last plan revision. The server compares it under the project lock. Conflicting edits can be downloaded from Yapı. `window.evHold` + `evSyncVersion()` keep live reload from firing.
   Close-time save: hidden/closed with an unconfirmed edit, the tab writes the plan to localStorage `ev-plan-pending:<id>` (`{ tabs: { <tab>: { base,
   hash, t, plan } }, rejected }`, `projects.js`) plus a keepalive PUT if ≤ 60 KB. The next load replays a record only if the server still holds its
   `base` plan (`resolvePending`); otherwise it goes to `rejected` (last 3, never applied). Geri al reverts a replay. The Yapı panel shows a quiet
@@ -229,7 +229,7 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
 - Note pins: `notlar/notlar.md` (+ `notlar/n<id>-*.jpg`). Read from disk, not from the browser. Only the user marks
   a note "yapıldı", so check `git log` before treating a note as open.
 - Catalog requests ("Katalog istekleri"): `notlar/istekler.md` (+ `notlar/k<id>-*.jpg`): name (first line of the one-box dialog), room (selected item's room, else "Belirtilmedi"), en × derinlik ×
-  yükseklik cm (parsed from the text by `reqparse.js`, else `?`), details, photos. A request shows "çizildi" when a catalog entry has `req: <id>`.
+  yükseklik cm (parsed from the text by `reqparse.js`, else `?`), details, photos. A request shows "çizildi" when a catalog entry has the same project and request UUID. A model with only a numbered `req` stays in the catalog without an inferred request match.
 
 ## DXF import (`dxf.js`, `dxf-plan.js`, `dxf-ui.js`)
 

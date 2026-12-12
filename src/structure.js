@@ -307,31 +307,51 @@ function dropRemoved(next) {
 }
 
 function scheduleSave() { dirty = true; clearTimeout(saveTimer); saveTimer = setTimeout(save, 400); }
-async function save() {
+async function save(keepalive = false) {
   flushRebuild();
   clearTimeout(saveTimer); saveTimer = null;
+  if (saving) return; // the in-flight save will pick up a newer edit
+  const body = JSON.stringify(A.PLAN);
+  saving = true;
   window.evHold = true; // no live reload from our own write
   try {
-    await put(JSON.stringify(A.PLAN));
-    await window.evSyncVersion?.();
-    A.flash(saveNote ? saveNote + ' · kaydedildi' : 'Yapı kaydedildi'); saveNote = '';
-  } catch (err) { A.flash('Yapı kaydedilemedi: ' + err.message); }
-  finally { window.evHold = false; }
+    revision = await put(body, revision, keepalive);
+    base = planHash(body);
+    dirty = body !== JSON.stringify(A.PLAN);
+    if (dirty) {
+      rememberPending();
+    } else {
+      editPending((s) => { delete s.tabs[TAB]; });
+      await window.evSyncVersion?.();
+      A.flash(saveNote ? saveNote + ' · kaydedildi' : 'Yapı kaydedildi'); saveNote = '';
+    }
+  } catch (err) {
+    rememberPending();
+    if (conflicted && A.active()) showPanel();
+    A.flash('Yapı kaydedilemedi: ' + err.message);
+  } finally {
+    saving = false;
+    window.evHold = false;
+    if (!keepalive && body !== JSON.stringify(A.PLAN) && saveTimer == null) scheduleSave();
+  }
 }
 
-// ---------- Close-time saves ----------
-// base = hash of the plan the server is known to hold (as loaded, or last PUT by this tab); dirty = edits not confirmed yet.
-// Hidden or closed with unconfirmed edits: the plan goes into localStorage (pendingKey, one record per tab) and, on
-// pagehide, into a keepalive PUT (bodies up to 64 KB only, the browser limit). The next load of the project replays a
-// record only while the server still holds that record's base plan (resolvePending): newer server data always wins.
+// The plan hash identifies a replay candidate. The ETag protects the write itself under the server's project lock.
 const TAB = Math.random().toString(36).slice(2, 10);
 const KEEPALIVE_MAX = 60000; // bytes
-let base = null, dirty = false;
-async function put(body, keepalive = false) {
-  const r = await fetch(`projects/${A.PROJECT}/plan.json`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body, keepalive });
+let base = null, revision = null, dirty = false, saving = false, conflicted = false;
+async function put(body, etag, keepalive = false) {
+  if (conflicted) throw new Error('Plan başka bir yerde değişti. Yeniden yüklemeden kaydedilemez.');
+  if (!etag) throw new Error('Plan sürümü alınamadı. Homeplot sunucusunu yeniden başlat.');
+  const r = await fetch(`projects/${A.PROJECT}/plan.json`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': etag }, body, keepalive,
+  });
+  if (r.status === 412) {
+    conflicted = true;
+    throw new Error('Plan başka bir yerde değişti. Değişikliklerini Yapı → Kaydedilemeyen değişiklik bölümünde bulabilirsin.');
+  }
   if (!r.ok) throw new Error('HTTP ' + r.status);
-  base = planHash(body);
-  if (body === JSON.stringify(A.PLAN)) { dirty = false; editPending((s) => { delete s.tabs[TAB]; }); }
+  return r.headers.get('ETag');
 }
 function editPending(fn) {
   try {
@@ -341,36 +361,54 @@ function editPending(fn) {
     return out;
   } catch (err) { console.warn('Yapı: pending plan', err); return null; } // full or blocked storage: only the keepalive PUT is left
 }
+function rememberPending(body = JSON.stringify(A.PLAN)) {
+  const rec = { base, hash: planHash(body), t: Date.now(), plan: body };
+  editPending((s) => {
+    if (!conflicted) { s.tabs[TAB] = rec; return; }
+    delete s.tabs[TAB];
+    if (!s.rejected.some((r) => r.hash === rec.hash)) s.rejected = [...s.rejected, rec].slice(-3);
+  });
+}
 function flush(e) {
   flushRebuild();
   if (!dirty) return;
   const body = JSON.stringify(A.PLAN);
-  editPending((s) => { s.tabs[TAB] = { base, hash: planHash(body), t: Date.now(), plan: body }; });
-  if (e.type === 'pagehide') { // unloading: an ordinary fetch would be cancelled
+  rememberPending(body);
+  if (e.type === 'pagehide') {
     clearTimeout(saveTimer); saveTimer = null;
-    if (new Blob([body]).size <= KEEPALIVE_MAX) put(body, true).catch(() => {});
-  } else if (saveTimer != null) save(); // only hidden: the page lives on, save now
+    if (!saving && new Blob([body]).size <= KEEPALIVE_MAX) save(true);
+  } else if (saveTimer != null) save();
 }
-// On load: replay the plan of a tab that closed before its save went through. Geri al reverts the replay.
+// On load: replay a candidate only against the exact server revision read for that decision.
 async function recoverPending() {
-  base = planHash(JSON.stringify(A.PLAN));
   if (!Object.keys(readPending(localStorage, A.PROJECT).tabs).length) return;
-  let server;
-  try { const r = await fetch(`projects/${A.PROJECT}/plan.json`, { cache: 'no-store' }); if (!r.ok) return; server = JSON.stringify(await r.json()); } catch { return; }
+  let server, etag;
+  try {
+    const r = await fetch(`projects/${A.PROJECT}/plan.json`, { cache: 'no-store' });
+    if (!r.ok) return;
+    server = JSON.stringify(await r.json()); etag = r.headers.get('ETag');
+  } catch { return; }
   const res = editPending((s) => { const x = resolvePending(s, server); Object.assign(s, x.store); return x; });
   if (!res) return;
   if (res.conflicts) A.flash('Kapanan bir sekmedeki kaydedilmemiş Yapı değişikliği, sunucudaki daha yeni plan yüzünden uygulanmadı (Yapı → Kaydedilemeyen değişiklik)');
-  if (!res.put || dirty || server !== JSON.stringify(A.PLAN)) return; // edits here, or a plan newer than ours: next load decides
+  if (!res.put || dirty || etag !== revision || server !== JSON.stringify(A.PLAN)) return; // edits here, or a plan newer than ours: next load decides
+  saving = true;
   window.evHold = true;
   try {
     const before = snap();
-    await put(res.put.plan);
+    const saved = await put(res.put.plan, etag);
     editPending((s) => { delete s.tabs[res.tab]; });
+    if (dirty) return; // edits began from the old plan: keep their old revision so they cannot replace the replay
+    revision = saved;
     undoS.push({ p: before, items: [] }); redoS.length = 0;
     apply(JSON.parse(res.put.plan)); base = planHash(res.put.plan); A.syncUndo();
     await window.evSyncVersion?.();
     A.flash('Kapanan sekmede kaydedilmemiş kalan Yapı değişikliği geri yüklendi');
-  } catch (err) { console.warn('Yapı: replay', err); } finally { window.evHold = false; }
+  } catch (err) { console.warn('Yapı: replay', err); } finally {
+    saving = false;
+    window.evHold = false;
+    if (dirty && saveTimer == null) scheduleSave();
+  }
 }
 
 const at = (e) => { const h = A.floorPoint(e); return h && [h.x, -h.z]; };
@@ -476,6 +514,8 @@ function up() {
 
 export function init(deps) {
   A = deps;
+  revision = A.PLAN_ETAG;
+  base = planHash(JSON.stringify(A.PLAN));
   A.scene.add(G);
   const cv = A.renderer.domElement;
   cv.addEventListener('pointermove', move);

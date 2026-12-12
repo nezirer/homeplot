@@ -229,3 +229,11 @@ test('limitText: usage of the 5-hour and weekly windows, reset time, warning, ag
   const full = limitText({ at: now, windows: { five_hour: { used: 1, status: 'rejected', resetsAt: 1 } } }, now);
   assert.equal(full.text, 'Claude limiti: 5 saat %100 · doldu'); assert.equal(full.warn, true); assert.equal(full.age, 'az önce');
 });
+
+test('explicit model runner and request key survive submission preparation', () => {
+  const info = { config: { runner: 'gemini' }, runners: { codex: { available: true }, gemini: { available: false } } };
+  assert.equal(runnerStatus(info, 'model-from-request').usable, false);
+  assert.deepEqual(runnerStatus(info, 'model-from-request', 'codex'), { runner: 'codex', usable: true });
+  const requestKey = 'c6a639a8-a39e-4330-832f-270da1f12a88';
+  assert.equal(requestInput({ id: 1, name: 'Masa', requestKey }).requestKey, requestKey);
+});
