@@ -12,7 +12,7 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { parseRequest } from './reqparse.js';
-import { WALL_H, WALLS, OPENINGS, ROOMS, DEFAULT_ITEMS, PLAN, PROJECT, applyPlan } from './plan.js';
+import { WALL_H, WALLS, OPENINGS, ROOMS, DEFAULT_ITEMS, PLAN, PLAN_ETAG, PROJECT, applyPlan } from './plan.js';
 import { keys as projectKeys, HOME } from './projects.js';
 import { CATALOG, DETAIL, mat, loadModels, loadGlb, parseGlb, registerUserModel, unregisterUserModel } from './catalog.js';
 import { validateMeta, checkSize, makeId, storeModel, deleteModel, allModels, readPack, PACK } from './usermodels.js';
@@ -27,7 +27,7 @@ import * as structure from './structure.js';
 import { initStructTab } from './struct-tab.js';
 import { footprint, labelPoint, freeSpot, passageZones } from './measure-geo.js';
 import { initRender } from './render.js';
-import { initAI, reqButton, drawRequest } from './ai-ui.js';
+import { initAI, reqButton, drawRequest, requestRunner } from './ai-ui.js';
 import { modals, MOD, ask } from './dialogs.js';
 
 const $ = (s) => document.querySelector(s);
@@ -1635,7 +1635,7 @@ function showModel(id) { // double-clicked catalog card: the model from every si
     thumb(id, v).then((u) => { img.src = u; }, () => {}); img.alt = `${d.name} ${n}`; img.onclick = () => openViewer(id, v); c.textContent = n;
     f.append(img, c); grid.append(f);
   }
-  const r = d.req && reqs().find((q) => q.id === d.req);
+  const r = reqs().find((q) => matchesRequest(d, q));
   for (const ph of r?.photos || []) photoURL(ph).then((url) => {
     const f = document.createElement('figure'), img = new Image(), c = document.createElement('figcaption');
     img.src = url; img.alt = d.name; img.onclick = () => showPhoto(url); c.textContent = 'İstek fotoğrafı'; f.append(img, c); grid.append(f);
@@ -1971,7 +1971,8 @@ async function renderNotePhotos() {
 }
 // ---------- catalog requests: models the user wants drawn; mirrored to notlar/istekler.md for Claude ----------
 const reqs = () => (state.requests ||= []);
-const drawn = (r) => Object.values(CATALOG).some((d) => d.req === r.id); // a CATALOG entry with req: <id> fulfils the request
+const matchesRequest = (model, request) => !!request.requestKey && model.requestProject === PROJECT && model.requestKey === request.requestKey;
+const drawn = (r) => Object.values(CATALOG).some((d) => matchesRequest(d, r));
 const reqText = () => ['# Katalog istekleri', ...reqs().map((r) => `${r.id}. [${drawn(r) ? 'çizildi' : 'bekliyor'}] ${r.name} · ${r.cat} · ${[r.w, r.d, r.h].map((v) => v || '?').join(' × ')} cm (en × derinlik × yükseklik)` +
   `${r.text.trim() ? '\n   ' + r.text.trim().replace(/\n/g, '\n   ') : ''}${r.photos.length ? `\n   fotoğraf: ${r.photos.map((p) => `${NOTES_DIR}${p}.jpg`).join(', ')}` : ''}`)].join('\n');
 const syncReqFile = () => mirror('istekler.md', reqText(), reqs().length > 0);
@@ -1989,7 +1990,9 @@ function renderReqs() {
     const ph = document.createElement('div'); ph.className = 'req-ph';
     r.photos.forEach(async (id) => { const url = await photoURL(id), img = new Image(); img.src = url; img.alt = r.name; img.onclick = () => showPhoto(url); ph.append(img); });
     row.append(ph);
-    row.append(reqButton(r, () => Promise.all(r.photos.map(photoData)), drawn(r))); // AI job: model-from-request
+    row.append(reqButton(r, () => Promise.all(r.photos.map(photoData)), () => {
+      if (!r.requestKey) { r.requestKey = crypto.randomUUID(); save(false); }
+    }, drawn(r))); // AI job: model-from-request
     list.append(row);
   }
 }
@@ -2011,27 +2014,35 @@ function openReq() {
   reqErr(''); $('#reqModal').hidden = false; $('#reqText').focus();
 }
 async function addReq(drawNow = false) {
+  if ($('#reqAdd').disabled) return;
   const p = parseRequest($('#reqText').value);
   if (!p.name) { reqErr('Ne çizileceğini yaz (örn. TV ünitesi).'); $('#reqText').focus(); return; }
   reqErr('');
   const id = Math.max(0, ...reqs().map((r) => r.id)) + 1;
-  const r = { id, name: p.name, cat: $('#reqModal').dataset.room || 'Belirtilmedi', w: p.w, d: p.d, h: p.h, text: p.text, photos: [] };
+  const r = { id, requestKey: crypto.randomUUID(), name: p.name, cat: $('#reqModal').dataset.room || 'Belirtilmedi', w: p.w, d: p.d, h: p.h, text: p.text, photos: [] };
   const busy = (on) => {
     $('#reqAdd').disabled = on; $('#reqDraw').disabled = on;
     const btn = drawNow ? $('#reqDraw') : $('#reqAdd');
     btn.classList.toggle('busy', on); btn.setAttribute('aria-busy', String(on));
   };
-  busy(true); // photos are shrunk and stored first: a moment for big ones
-  try { for (const f of reqPics) r.photos.push(await storePhoto(f, 'k' + id)); }
-  catch (err) { console.error(err); reqErr('Fotoğraf eklenemedi, istek kaydedilmedi: ' + (err.message || err)); busy(false); return; }
-  reqs().push(r); save(); renderReqs(); syncReqFile();
-  if (drawNow) {
-    try { await drawRequest(r, () => Promise.all(r.photos.map(photoData))); }
-    catch (err) { flash(err.message || String(err)); }
-  } else flash('İstek kaydedildi: ' + p.name);
-  busy(false);
-  $('#reqText').value = ''; reqPics = []; renderReqPics();
-  $('#reqModal').hidden = true;
+  busy(true);
+  const runner = drawNow ? requestRunner().catch((error) => error) : null;
+  try {
+    try { for (const f of reqPics) r.photos.push(await storePhoto(f, 'k' + id)); }
+    catch (err) { console.error(err); reqErr('Fotoğraf eklenemedi, istek kaydedilmedi: ' + (err.message || err)); return; }
+    reqs().push(r); save(); renderReqs(); syncReqFile();
+    if (drawNow) {
+      try {
+        const selectedRunner = await runner;
+        if (selectedRunner instanceof Error) throw selectedRunner;
+        await drawRequest(r, () => Promise.all(r.photos.map(photoData)), selectedRunner);
+      } catch (err) { flash(err.message || String(err)); }
+    } else flash('İstek kaydedildi: ' + p.name);
+    $('#reqText').value = ''; reqPics = []; renderReqPics();
+    $('#reqModal').hidden = true;
+  } finally {
+    busy(false);
+  }
 }
 function showPhoto(url) { const lb = $('#lightbox'); lb.querySelector('img').src = url; lb.hidden = false; }
 // For Claude-in-Chrome: ev.photo(id) -> data URL of a note photo.
@@ -2066,7 +2077,11 @@ function bindNoteBox() {
   $('#reqBox').addEventListener('paste', (e) => { const fs = [...e.clipboardData.files]; if (fs.length) { e.preventDefault(); addReqPics(fs); } });
   $('#reqBox').addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); });
   $('#reqBox').addEventListener('drop', (e) => { if (e.dataTransfer.files.length) { e.preventDefault(); addReqPics([...e.dataTransfer.files]); } });
-  $('#reqText').onkeydown = (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) addReq(!$('#reqDraw').hidden); };
+  $('#reqText').onkeydown = (e) => {
+    if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey)) return;
+    e.preventDefault();
+    addReq(!$('#reqDraw').hidden);
+  };
   $('#reqModal').onclick = (e) => { if (e.target.id === 'reqModal' || e.target.classList.contains('x')) $('#reqModal').hidden = true; };
   $('#noteText').oninput = (e) => { if (editNote) { editNote.text = e.target.value; renderNotes(); } };
   $('#noteText').onchange = () => { save(); buildNotes(); };
@@ -2145,7 +2160,7 @@ rebuildItems();
 buildNotes(); renderNotes(); renderReqs();
 measure.init({ scene, renderer, view, WALLS, OPENINGS, ROOMS, doorSwings, catalog: CATALOG, props, items: () => state.items, selected: () => selected,
   mode: () => mode, tool: () => tool, ptOn: () => R.on, version: () => lastSaved, floorPoint: (e) => { setRay(e); return ray.ray.intersectPlane(floorPlane, hitP); } });
-structure.init({ scene, renderer, PLAN, PROJECT, WALLS, OPENINGS, WALL_H, applyPlan, rebuild: rebuildStructure, active: () => tool === 'struct' && mode === 1,
+structure.init({ scene, renderer, PLAN, PLAN_ETAG, PROJECT, WALLS, OPENINGS, WALL_H, applyPlan, rebuild: rebuildStructure, active: () => tool === 'struct' && mode === 1,
   floorPoint: (e) => { setRay(e); return ray.ray.intersectPlane(floorPlane, hitP); }, step: () => SNAP.step, flash, syncUndo,
   itemPolys: () => state.items.filter((it) => CATALOG[it.type]).map((it) => ({ uid: it.uid, electrical: !!CATALOG[it.type]?.electrical, rot: it.rot || 0, poly: footprint({ ...props(it), x: it.x, z: it.z, rot: it.rot }) })),
   defaultPolys: () => (PLAN.defaultItems || []).map((d, uid) => ({ uid, d })).filter(({ d }) => CATALOG[d.type]).map(({ uid, d }) => ({ uid, poly: footprint({ ...props(d), x: d.x, z: d.z, rot: d.rot || 0 }) })),

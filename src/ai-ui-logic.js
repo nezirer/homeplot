@@ -10,11 +10,11 @@ export const MAX_IMAGES = 4, MAX_SIDE = 2400;
 export const isActive = (job) => job?.state === 'queued' || job?.state === 'running';
 
 // Keep the automatic runner order in sync with the jobs API.
-export function runnerStatus(info, kind) {
+export function runnerStatus(info, kind, runner) {
   if (!info?.runners) return { usable: false, runner: null, reason: 'Yapay zekâ için sunucuyu yeniden başlat.' };
   const cc = !!info.runners['claude-code']?.available, codex = !!info.runners.codex?.available, gemini = !!info.runners.gemini?.available, api = !!info.runners.api?.configured;
   const cli = cc ? 'claude-code' : codex ? 'codex' : gemini ? 'gemini' : 'claude-code';
-  const preferred = info.config?.runner;
+  const preferred = runner ?? info.config?.runner;
   const want = kind === 'fix-notes' ? (preferred && preferred !== 'api' ? preferred : cli)
     : preferred || (api ? 'api' : cli);
   if (want === 'codex') return codex ? { usable: true, runner: want }
@@ -155,6 +155,7 @@ export function fitSize(w, h, max = MAX_SIDE) {
 // The API takes the size in metres.
 export function requestInput(r, photos = []) {
   const input = { request: r.id, text: [r.name, r.text].filter((s) => s && s.trim()).join('\n').slice(0, 4000) };
+  if (r.requestKey) input.requestKey = r.requestKey;
   for (const k of ['w', 'd', 'h']) if (r[k] > 0) input[k] = Math.round(r[k]) / 100;
   photos = photos.filter(Boolean);
   if (photos.length) input.photos = photos.slice(0, MAX_IMAGES);

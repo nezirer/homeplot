@@ -30,6 +30,7 @@ let retryHook = null; // start.js: (inputs) => reopens the new-project dialog wi
 const DEFAULTS = { runner: null, provider: null, baseUrl: null, model: null }; // "Varsayılanlara dön" (null = server default); never the key
 
 let info = null, infoP = null, page = 'app', project = null, flash = () => {};
+let runnerChange = null;
 const subs = new Set(); // called with info after every load / PUT
 const jobs = new Map();
 let pollTimer = null, inited = false;
@@ -152,9 +153,9 @@ function renderSettings(i) {
 // ---------- jobs ----------
 // POST /api/jobs; resolves with the job id, rejects with a readable Turkish message.
 export async function startJob(kind, input, { project: p = project, runner } = {}) {
-  const i = await aiInfo(), st = runnerStatus(i, kind);
+  const i = await aiInfo(), st = runnerStatus(i, kind, runner);
   if (!st.usable) throw new Error(st.reason);
-  const body = { kind, input, runner: runner || st.runner };
+  const body = { kind, input, runner: st.runner };
   if (p) body.project = p;
   const r = await fetch('/api/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
   if (!r?.ok) throw new Error(postError(r?.status, r && await r.text().catch(() => '')));
@@ -342,15 +343,16 @@ function initAppHooks() {
     lim.classList.toggle('warn', t.warn);
   };
   setInterval(() => showLimit(info), 60e3); // "5 dk önce" keeps up
-  const setRunner = async (runner) => {
+  const saveRunner = async (runner) => {
     const r = await fetch('/api/ai/config', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ runner }) }).catch(() => null);
     if (!r?.ok) {
       flash(r?.status === 401 ? 'Değiştirilemedi: bu sekme Homeplot\'a bağlı değil.' : 'Çalıştırıcı değiştirilemedi.');
-      return;
+      return false;
     }
     const x = await json(r);
     if (x?.runners) { info = x; infoP = Promise.resolve(x); subs.forEach((f) => f(x)); } else await aiInfo(true);
     flash(`Çalıştırıcı: ${RUNNERS[runner] || runner}`);
+    return true;
   };
   const syncPicks = (i) => {
     const run = runnerStatus(i, 'model-from-request').runner;
@@ -364,14 +366,20 @@ function initAppHooks() {
         const ok = id === 'api' ? !!i?.runners?.api?.configured : !!i?.runners?.[id]?.available;
         b.setAttribute('aria-checked', String(id === run));
         b.tabIndex = id === (run || 'claude-code') ? 0 : -1;
-        b.disabled = !!i && !ok && id !== run;
+        b.disabled = !!runnerChange || (!!i && !ok && id !== run);
       });
     });
   };
   document.querySelectorAll('.ai-pick').forEach((g) => {
     const btns = [...g.querySelectorAll('[data-runner]')];
     btns.forEach((b) => {
-      b.onclick = () => { if (b.getAttribute('aria-checked') !== 'true') setRunner(b.dataset.runner); };
+      b.onclick = async () => {
+        if (runnerChange || b.getAttribute('aria-checked') === 'true') return;
+        runnerChange = saveRunner(b.dataset.runner);
+        syncPicks(info);
+        try { await runnerChange; }
+        finally { runnerChange = null; syncPicks(info); }
+      };
       b.onkeydown = (e) => {
         const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return;
         e.preventDefault();
@@ -388,21 +396,29 @@ function initAppHooks() {
     document.querySelectorAll('.req .ai').forEach((b) => { b.hidden = !i; });
   });
 }
-export async function drawRequest(r, photos) {
+export async function requestRunner() {
+  if (runnerChange && !await runnerChange) throw new Error('Çalıştırıcı değiştirilemedi. Çizimi yeniden başlat.');
   const st = runnerStatus(await aiInfo(), 'model-from-request');
   if (!st.usable) throw new Error(st.reason);
+  return st.runner;
+}
+export async function drawRequest(r, photos, runner) {
   const pics = await photos().catch(() => []);
-  await startJob('model-from-request', requestInput(r, await Promise.all(pics.map(shrinkData))));
-  flash(`Model çizimi başladı (${RUNNERS[st.runner] || st.runner}): ${r.name}`);
+  await startJob('model-from-request', requestInput(r, await Promise.all(pics.map(shrinkData))), { runner });
+  flash(`Model çizimi başladı (${RUNNERS[runner] || runner}): ${r.name}`);
 }
 // "Yapay zekâ ile çiz" / "Yeniden çiz" for one catalog request row; photos() resolves to the request's photos as data URLs.
-export function reqButton(r, photos, isDrawn = false) {
+export function reqButton(r, photos, ensureKey, isDrawn = false) {
   const b = document.createElement('button');
   b.type = 'button'; b.className = 'ai'; b.textContent = isDrawn ? 'Yeniden çiz' : 'Yapay zekâ ile çiz'; b.hidden = !info;
   b.title = isDrawn ? 'Bu isteği seçili yapay zekâyla yeniden çiz: yeni model kataloğa eklenir' : 'Bu isteği yapay zekâya çizdir: model kataloğa eklenir';
   b.onclick = async () => {
     b.disabled = true;
-    try { await drawRequest(r, photos); }
+    try {
+      const runner = await requestRunner();
+      ensureKey();
+      await drawRequest(r, photos, runner);
+    }
     catch (e) { flash(e.message); }
     b.disabled = false;
   };
