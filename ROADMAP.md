@@ -80,6 +80,33 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   `walls.js`, `items.js`, `catalog-ui.js`, `notes.js`, with `app.js` keeping only setup and wiring; parallel changes
   then stop colliding in one file. Shared state goes through a small context object, as `render.js` and `measure.js`
   already do; needs a browser pass of every mode after each step.
+- Windows in the plan view: a window or balcony door is invisible in plan mode once it is not selected (parapet and
+  lintel cover the gap seen from above), so after placing one it looks as if it was never added. Draw them like doors:
+  a gap in the wall with the usual glazing lines.
+- Yapı panel position: with the Yapı tool on, its panel (Duvar çiz, Kapı ekle, Pencere ekle, Odaları duvarlardan
+  oluştur) opens off to the right of the toolbar instead of centred under it; it should line up with `#tools`.
+- Render studio as a modal: today it covers the whole screen; open it as a large centred window over the app with
+  the page behind blurred (backdrop blur), close on ✕ / Esc / a click outside.
+- Camera button: the bottom-right Render button becomes a camera icon that opens a small menu with two choices:
+  Render (the render studio) and Anlık görüntü (the current view as an image, today's Görüntü al in the ⋯ menu).
+- Duvar çiz panel UX: the popover under the toolbar (hint line + Dış duvar 25 cm / İç duvar 10 cm / Bitir) is weak:
+  off-centre, wide, text-heavy, and covers the top of the plan. Redesign it as a compact bar centred under `#tools`
+  (wall type as a segmented control, typed length and the live segment length visible, Bitir / Esc), hints in the
+  hint bar only.
+- Full UI/UX scan: a detailed pass over every screen and mode (start screen, new project dialog, plan / 3D / Gez,
+  Yapı, catalog, render studio, Ayarlar, Liste, AI dock; desktop and phone widths) in a real browser through real UI
+  paths, findings ranked by severity, then fixed in small PRs.
+- Anti-slop pass: remove generic, templated "AI-made" look and copy across the UI: filler text, redundant labels,
+  inconsistent spacing / radii / shadows, decorative noise; one consistent visual language.
+- No browser prompt/confirm boxes: the variant menu (Yeni varyant, Yeniden adlandır, Sil) and the start screen
+  (Yeniden adlandır, Kopyala, Sil) still use the browser's own "localhost:8780 web sitesinin mesajı" boxes. Replace
+  every `prompt`/`confirm` with the app's own modal (`dialogs.js`), same look as the rest.
+- General catalog on the start screen: next to the project cards, a "Katalog" section that shows every model in the
+  catalog (built-ins, drawn GLB models, the user's own models) with its thumbnail, size and category, browsable and
+  searchable without opening a project; a request's model appears there once it is drawn.
+- Rooms by hand: select a room in the plan and name it, and add the next room yourself; today a room only comes from
+  closed walls (Duvar çiz / "Odaları duvarlardan oluştur"), so after one manual room there is no way to add another.
+- UI polish: dialogs instead of `prompt`/`confirm`, keyboard access to file pickers, phone layout of Liste.
 - Anti-slop pass: remove generic, templated "AI-made" look and copy across the UI: filler text, redundant labels,
   inconsistent spacing / radii / shadows, decorative noise; one consistent visual language.
 - Finish opening geometry: model the recessed cavity for pocket doors and refine the moving sashes on sliding
