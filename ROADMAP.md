@@ -114,6 +114,7 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - Electrical attachments: support cross-variant wall moves and protect fittings when changing nearby openings.
   Wall deletion currently requires moving its fittings first.
 - UI polish: keyboard access to file pickers, phone layout of Liste.
+- **How to use (Nasıl kullanılır)**: an in-app info/help section explaining how to get started, switch views, draw/edit walls, place furniture, take renders, and use shortcuts.
 
 ## Later (v0.3+)
 
@@ -129,6 +130,7 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - Windows and Linux builds: the branch `platform/windows-linux` (the state before the macOS MVP: `Homeplot.bat`,
   Windows process/port/file handling, CI on all three), to be ported back after the macOS MVP.
 - Packaged builds that need no Python (a macOS `.app`; later the other platforms).
+- **Duplex / multi-floor homes**: support multiple storeys in one project (floor switcher, stairs and stairwell openings between floors, 3D cutaway per floor, and walking between levels).
 
 ## Ideas (not planned yet)
 
@@ -141,5 +143,4 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - **WebXR**: walk the design in a VR headset or AR on a phone.
 - **Share**: a read-only viewer link or a static export of a design.
 - **Checks**: wheelchair turning circles, kitchen work triangle, daylight per room.
-- **Multi-floor homes** (duplex, house with stairs).
 - **Model library**: community GLB catalog with sizes and licences.
