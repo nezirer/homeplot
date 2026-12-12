@@ -551,10 +551,11 @@ test('model-from-request (claude-code): render + review rounds, then installed u
     const chrome = path.join(ROOT, 'tests', 'fixtures', 'ai', 'fake-chrome.mjs');
     fs.chmodSync(chrome, 0o755);
     const manifest = path.join(ROOT, 'models', 'models.json'), before = fs.existsSync(manifest) ? fs.readFileSync(manifest) : null;
-    const s = await start(FAKE_CLAUDE, path.join(TMP, 'jobs-review'), { HOMEPLOT_CHROME: chrome });
-    let mid;
+    const jobs = path.join(TMP, 'jobs-review');
+    const s = await start(FAKE_CLAUDE, jobs, { HOMEPLOT_CHROME: chrome });
+    let mid, redrawn;
     try {
-      const r = await fetch(s.base + '/api/jobs', { method: 'POST', body: JSON.stringify({ kind: 'model-from-request', runner: 'claude-code', input: { text: 'Yüksek doğrulukta istiyorum fake:review', w: 0.8, d: 0.4, h: 0.5 } }) });
+      const r = await fetch(s.base + '/api/jobs', { method: 'POST', body: JSON.stringify({ kind: 'model-from-request', runner: 'claude-code', input: { text: 'Yüksek doğrulukta istiyorum fake:review', photos: [PNG], w: 0.8, d: 0.4, h: 0.5 } }) });
       const j = await until((await r.json()).id, undefined, s.base);
       assert.equal(j.state, 'done', JSON.stringify(j));
       mid = j.result.model;
@@ -565,6 +566,26 @@ test('model-from-request (claude-code): render + review rounds, then installed u
       assert.match(fs.readFileSync(path.join(ROOT, 'models', 'src', mid + '.mjs'), 'utf8'), /\/\/ reviewed/);
       assert.equal(JSON.parse(fs.readFileSync(manifest, 'utf8'))[mid].ai, true); // the catalog card shows it as AI-drawn
       assert.equal(j.progress, undefined); // the dock's progress is only kept while the job runs
+      const refs = s.base + `/api/catalog/${mid}/references`;
+      fs.rmSync(path.join(jobs, j.id), { recursive: true }); // the reference must survive job-history pruning
+      assert.equal((await globalThis.fetch(refs + '/1')).status, 401);
+      assert.deepEqual(await (await fetch(refs)).json(), { photos: 1 });
+      const photo = await fetch(refs + '/1');
+      assert.equal(photo.headers.get('content-type'), 'image/png');
+      assert.equal(Buffer.from(await photo.arrayBuffer()).toString('base64'), PNG.split(',')[1]);
+      const replay = () => fetch(s.base + '/api/jobs', { method: 'POST', body: JSON.stringify({
+        kind: 'model-from-request', runner: 'claude-code', input: { referenceModel: mid },
+      }) });
+      const responses = await Promise.all([replay(), replay()]);
+      assert.deepEqual(responses.map((r) => r.status).sort(), [202, 409]);
+      const next = await until((await responses.find((r) => r.status === 202).json()).id, undefined, s.base);
+      assert.equal(next.state, 'done', JSON.stringify(next));
+      redrawn = next.result.model;
+      assert.notEqual(redrawn, mid);
+      const entry = JSON.parse(fs.readFileSync(manifest, 'utf8'))[redrawn];
+      assert.equal(entry.referenceModel, mid);
+      assert.equal(entry.referencePhotos, 1);
+      assert.equal(entry.w, 0.8);
       // the usage limit: probed on demand, then part of GET /api/ai (numbers and known words only)
       const p = await fetch(s.base + '/api/ai/claude-limit', { method: 'POST' });
       assert.equal(p.status, 200);
@@ -573,7 +594,9 @@ test('model-from-request (claude-code): render + review rounds, then installed u
       assert.equal(lim.windows.seven_day.extra, undefined);
       assert.deepEqual((await (await fetch(s.base + '/api/ai')).json()).runners['claude-code'].limit, lim);
     } finally {
-      for (const f of [`src/${mid}.mjs`, `${mid}.glb`]) if (mid) fs.rmSync(path.join(ROOT, 'models', f), { force: true });
+      for (const id of [mid, redrawn].filter(Boolean)) {
+        for (const f of [`src/${id}.mjs`, `${id}.glb`]) fs.rmSync(path.join(ROOT, 'models', f), { force: true });
+      }
       if (before) fs.writeFileSync(manifest, before); else fs.rmSync(manifest, { force: true });
     }
   });

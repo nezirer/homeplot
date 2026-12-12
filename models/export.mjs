@@ -100,7 +100,9 @@ async function exportId(id) {
     const manifestPath = path.join(here, 'models.json');
     const manifest = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, 'utf8')) : {};
     // --ai (the glb workflow) marks an AI-drawn model for the catalog card; a re-export keeps the mark
-    manifest[id] = { ...entry.meta, glb: `models/${id}.glb`, ...(process.argv.includes('--ai') || manifest[id]?.ai ? { ai: true } : {}) };
+    const provenance = Object.fromEntries(['referencePhotos', 'requestProject', 'referenceModel']
+      .filter((key) => Object.hasOwn(manifest[id] || {}, key)).map((key) => [key, manifest[id][key]]));
+    manifest[id] = { ...entry.meta, ...provenance, glb: `models/${id}.glb`, ...(process.argv.includes('--ai') || manifest[id]?.ai ? { ai: true } : {}) };
     writeFileSync(manifestPath + '.tmp', JSON.stringify(manifest, null, 2) + '\n');
     renameSync(manifestPath + '.tmp', manifestPath);
     process.stdout.write((r.stdout || '').replace(/^models\/model\.glb/m, `models/${id}.glb`));

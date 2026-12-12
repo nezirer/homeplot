@@ -214,7 +214,9 @@ def build_model(root, src_text, work, started=None, timeout=180, limit=BUILD_MAX
         return None, None, None, text, [f'the model build did not finish within {timeout} s']
     if rc:
         shutil.rmtree(out, ignore_errors=True)
-        return None, None, None, text, [('export failed: ' + text[-1500:]) if text else 'export failed']
+        # Keep the error headline as well as the stack tail, even when paths make the stack long.
+        detail = text if len(text) <= 1500 else text[:550] + '\n…\n' + text[-947:]
+        return None, None, None, text, [('export failed: ' + detail) if detail else 'export failed']
     try:
         with open(os.path.join(out, 'entry.json'), encoding='utf-8') as f:
             entry = json.load(f)

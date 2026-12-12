@@ -104,7 +104,7 @@ async function showStart(msg = '') {
     dxf = initNewDxf($('#newBox'), { list: serverList, put: putPlan, go });
     $('#startSet').onclick = () => openSettings();
     wireNew();
-    initStartCatalog();
+    import('./catalog-studio.js').then(({ initCatalogStudio }) => initCatalogStudio());
     addEventListener('ai-job', (e) => { if (e.detail.kind === 'plan-from-image' && e.detail.state === 'done') showStart(); });
     addEventListener('ai-jobs', ghosts);
     onRetry((inp) => { openNew(); photo.restore(inp); showStep(2); }); // a failed plan job: the same images, hint and scale
@@ -261,36 +261,4 @@ function openNew() {
       go(id);
     } catch (er) { err.textContent = er.message; go_.disabled = false; }
   };
-}
-
-// Browse models without opening a project. Render only cards near the viewport.
-async function initStartCatalog() {
-  const grid = $('#startCatGrid'), search = $('#startCatSearch');
-  try {
-    const { CATALOG, loadModels, loadGlb } = await import('./catalog.js');
-    const { thumb } = await import('./catalog-thumbs.js');
-    await loadModels();
-    let observer;
-    const render = () => {
-      observer?.disconnect(); grid.replaceChildren();
-      observer = new IntersectionObserver((entries) => entries.forEach(({ target, isIntersecting }) => {
-        if (!isIntersecting) return; observer.unobserve(target);
-        const { id, glb } = target.dataset;
-        (glb ? loadGlb(glb) : Promise.resolve()).then(() => thumb(id)).then((url) => { target.src = url; }).catch(console.error);
-      }), { rootMargin: '200px' });
-      const q = search.value.trim().toLocaleLowerCase('tr');
-      for (const [id, d] of Object.entries(CATALOG)) {
-        if (q && !(d.name + ' ' + d.cat).toLocaleLowerCase('tr').includes(q)) continue;
-        const card = document.createElement('div'); card.className = 'card';
-        const img = document.createElement('img'); img.alt = ''; img.dataset.id = id; if (d.glb) img.dataset.glb = d.glb;
-        const name = document.createElement('b'); name.textContent = d.name;
-        const category = document.createElement('span'); category.textContent = d.cat;
-        const size = document.createElement('span'); size.textContent = `${Math.round(d.w * 100)} × ${Math.round(d.d * 100)} × ${Math.round(d.h * 100)} cm`;
-        card.append(img, name, category, size); grid.append(card); observer.observe(img);
-        if (d.ai) card.append(Object.assign(document.createElement('i'), { className: 'aib', textContent: 'AI', title: 'Yapay zekâyla çizildi' }));
-      }
-      if (!grid.children.length) grid.textContent = 'Sonuç yok.';
-    };
-    search.addEventListener('input', render); render();
-  } catch (err) { console.error(err); grid.textContent = 'Katalog yüklenemedi.'; }
 }
