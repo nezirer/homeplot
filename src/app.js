@@ -1598,8 +1598,8 @@ function buildUI() {
     if (button.disabled) return;
     button.disabled = true;
     try {
-      lastSaved = JSON.stringify(state); persist(); // the backup reads browser storage; a failed write is shown, not fatal
-      await exportProject(PROJECT, PLAN, CATALOG, sheet(), toCsv(shopping()));
+      lastSaved = JSON.stringify(state); persist(); // a failed write is shown; the backup takes this tab's design from memory
+      await exportProject(PROJECT, PLAN, CATALOG, sheet(), toCsv(shopping()), { variant: variants.active(), state });
       flash('Proje yedeği hazır.');
     } catch (err) { flash('Proje yedeği alınamadı: ' + err.message); }
     finally { button.disabled = false; }
