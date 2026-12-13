@@ -19,7 +19,7 @@ import sys
 if sys.version_info < (3, 9):
     sys.exit('Homeplot needs Python 3.9 or newer (this is %d.%d): https://www.python.org/downloads/' % sys.version_info[:2])
 
-import base64, errno, hashlib, hmac, http.server, json, os, re, secrets, shutil, socketserver, tempfile, threading, time
+import base64, errno, hashlib, hmac, http.server, json, os, re, secrets, shutil, socketserver, tempfile, time
 import urllib.parse, urllib.request, webbrowser
 
 from ai import claude_code as ai_claude, config as ai_config, jobs as ai_jobs

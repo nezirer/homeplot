@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { ask } from './dialogs.js';
-import { shiftDefaults, createsOpeningConflict, local, moveWall, setThickness, moveOpening, pick, frame, clone, hostWall, itemsOnWall, deleteWall, addWall, snapToWall,
+import { shiftDefaults, createsOpeningConflict, local, setThickness, moveOpening, pick, frame, clone, hostWall, itemsOnWall, deleteWall, addWall, snapToWall,
   moveWalls, collinearChain, splitRooms, roomAt, addOpening, setOpening, wallUnder } from './structure-geo.js';
 import { pendingKey, planHash, readPending, resolvePending, cleanName } from './projects.js';
 import { roomsAfterDraw, addMissingRooms, addManualRoom } from './rooms-geo.js';

@@ -796,12 +796,6 @@ class Manager:
         with open(p, encoding='utf-8', errors='replace') as f:
             return f.read()
 
-    def rel(self, *parts):
-        """A path for prompts: relative to the repo root when inside it, forward slashes."""
-        p = os.path.join(*parts)
-        r = os.path.relpath(p, self.root)
-        return (p if r.startswith('..') else r).replace(os.sep, '/')
-
     # ---------- plan checks ----------
     def plan_errors(self, plan, path):
         if not isinstance(plan, dict):
