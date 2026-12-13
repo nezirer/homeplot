@@ -73,7 +73,7 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
 | `rooms-geo.js` / `structure-draw.js` | Rooms from walls (`roomsFromWalls`, `addMissingRooms`, `roomsAfterDraw`) / Duvar çiz state (closing, outer/inner thickness, typed length); both pure, tested in `tests/rooms-geo.test.mjs` |
 | `measure-geo.js` | Pure plan geometry for it (footprints, overlap, zones, snapping, `freeSpot` for a clicked/tapped catalog card: inside one room, clear of walls, items and door zones; tested in Node) |
 | `dialogs.js` | Modal windows (`modals()`: focus in on open, Tab trapped, focus back to the opener on close, driven by `hidden`), shortcut labels (`MOD`, `kbd()`, `data-kbd` / `data-kbd-title`: ⌘ on Apple, Ctrl elsewhere), Turkish form validation messages (`invalid` events, `data-msg-missing`) |
-| `render.js` | Render gallery panel (📸): path tracer in its own modal, saved viewpoints (`state.views`), daylight (`state.site`) |
+| `render.js` | Render gallery panel (📸): path tracer in its own modal, saved viewpoints (`state.views`), lighting (`state.renderLight`) |
 | `sun.js` | Solar azimuth/elevation (NOAA formulas, pure, tested in Node) and the plan-space sun vector |
 | `skies.js` / `lamps.js` | Render window views (`SKIES` HDRIs, user photo layout, `state.sky`) / evening lamp detection and bulb points (both pure, tested in Node) |
 | `tools/hdri.mjs` | Node-only: Radiance `.hdr` reader and brightest-texel sun angles for `SKIES` entries |
@@ -183,30 +183,30 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
 
 ## Render (📸, `render.js`)
 
-- The camera button (bottom right of the view, left of Notlar, `#viewBR`) offers Anlık görüntü and Render; Render switches plan to 3D and opens the **render studio**, a centred modal `#rpStudio` (z 40; `modals()` focus handling; ✕ / Esc / backdrop close; phone: one column): top bar with the "Yeni render" button, left a grid of previous renders (newest first, click = viewer with
-  İndir / Sil / Bu açıdan yeniden render), right the settings: viewpoint cards (thumbnail, click = go there and close the studio, Render), daylight (Saat readout), window view as radio cards with previews, evening lamps as a segmented control. While it is open app.js neither draws the main view nor handles shortcuts (`R.studio`); closing calls `invalidate()`. `initRender(ctx)` (ctx also gets `project`,
-  `variants`) returns `{ on, stopPT, sync }`.
-- "Yeni render" opens a full-screen modal with its **own WebGLRenderer + WebGLPathTracer** (width 1600 px x Çözünürlük,
-  main view's aspect) on a detached copy of the camera, so menus, panels, resizes and the main loop cannot reset it.
-  While it runs `R.on` is true: the main view does not render, keys are swallowed, `stopPT()` is a no-op and
-  `applyLight()` does not touch the tracer. It saves itself at max samples; "Bitir ve kaydet" saves the current state;
-  "Vazgeç" / Esc discards (after 10 s or 32 samples it asks first: Kaydet ve kapat / Kaydetmeden kapat / Devam et). Closing disposes the second renderer and context. Quality settings (`ev-pt`: samples, scale,
-  bounces) live in ⚙ Ayarlar.
+- The camera button (bottom right, `#viewBR`) offers Anlık görüntü and Render. Render switches Plan to 3D and opens
+  the centred studio (`#rpStudio`). It shows a raster camera preview, a gallery, light controls, window views and
+  saved camera angles. The studio footer selects output quality and displays the dimensions and sample count.
+  The studio suppresses the main view's frame loop and shortcuts until it closes.
+- "Render al" opens a progress modal with its own WebGLRenderer and WebGLPathTracer, using a detached camera.
+  The output preserves the main view's aspect ratio and uses the selected resolution. It saves automatically at
+  the target sample count. "Bitir ve kaydet" saves as soon as at least one full sample is available. Vazgeç / Esc
+  asks before discarding after 10 seconds or 32 samples. On close, the modal disposes the second renderer.
+  The studio's Taslak / Standart / Yüksek presets update the existing `ev-pt` preferences (samples, scale, bounces).
+  The same settings can be adjusted individually in Ayarlar.
 - Renders are stored by serve.py in `projects/<id>/renders/<ms>-<variant>-<w>x<h>.jpg` (gitignored, metadata in the
   file name; `GET .../renders/` lists, `PUT`/`DELETE` one file, 15 MB max, JPEG/PNG signature checked; not part of
   `/__version`). If the PUT fails the image is downloaded instead. The PUT's optional `X-Cam` header (JSON ≤ 2 KB, the
   camera pose `{ mode, pos, target, fov, zoom }` at render start) is stored as the sidecar `<same name>.json`, listed as
-  `cam` and deleted with the render; the viewer's "Bu açıdan yeniden render" restores it (`goView`) and starts a render.
+  `cam` and deleted with the render; the viewer's "Bu kadrajı kullan" loads it into the studio. The viewer also offers download, deletion and arrow
+  navigation between renders.
 - Saved viewpoints: `state.views` (optional, max 24) `{ id, name, mode, pos, target, fov, zoom, thumb }`, thumb = 160 px JPEG
   data URL. Walk views store a point ahead as `target`.
-- Daylight: `state.site = { north, date, time }` (optional; absent = the old fixed sun). İstanbul, UTC+3. `north` =
-  compass direction of north in plan coords, degrees clockwise from plan +y. Moves the directional `sun`; dims
-  fills/sky below the horizon; in the path tracer the sky HDRI is turned so its baked sun has the computed azimuth.
-- Window view + evening (`skies.js`, pure, tested): `state.sky = { bg?, turn?, evening? }` per variant (optional, absent =
-  the cloudy sky `sky` and `evening: 'auto'`; `setSky()` drops default fields so old saves stay byte-identical). Other
-  skies: `city` (homecoming_center_rooftop), `sea` (white_cliff_top), `garden` (symmetrical_garden_02), all CC0 Poly Haven 1k. Not in
-  `state.site` because `site`'s presence switches the computed sun on. `bg` = a `SKIES` id (HDRI file + `sunPhi`/`sunElev`
-  of its baked sun) or `'photo'`. Only the path tracer shows it; the raster view keeps its flat background.
+- Lighting (`render-light.js`): `state.renderLight` is optional per variant and stores direct sun direction
+  (degrees clockwise from plan up), elevation, daylight power, exposure, lamp mode, lamp power and colour.
+  Older `state.site` and `state.sky.evening` values drive the scene until the first lighting edit seeds the direct
+  controls. In the path tracer the HDRI is rotated to the selected sun direction.
+- Window view (`skies.js`, pure, tested): `state.sky` stores the optional `bg` and `turn` per variant. `bg` is a
+  built-in HDRI id or `photo`. The path tracer shows it, and the raster view uses a flat background.
   New HDRI: drop the 1k `.hdr` into `assets/polyhaven/`, `node tools/hdri.mjs <file>` prints the brightest texel's
   angles (sunPhi = atan2(z, x), three.js equirect), add a `SKIES` line, then `node tools/hdri-thumbs.mjs` (macOS: uses `sips`) writes the
   card previews `<hdr name>-thumb.jpg` (320 × 160, commit them; `skyThumb()`); `tests/skies.test.mjs` re-checks every entry.
@@ -214,10 +214,10 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
   `sky-photo`), so start-screen Kopyala/Sil carry it. A ≈2:1 photo is used as an equirect panorama; any other photo is
   laid out by `photoLayout()` on a 2048×1024 canvas: 90° of horizon per copy, 4 copies mirrored, edge colours above/below;
   `turn` rotates it (a photo has no sun to align).
-- Evening (`lamps.js`, pure, tested): `evening` 'auto' = lamps on when the computed sun is below the horizon, 'on' =
-  Akşam (sun off, sky dark, lamps on), 'off'. A catalog/GLB entry is a lamp if it has `light: true | { kind: 'hang'|'stand', y }`
+- Interior lights (`lamps.js`): Otomatik switches the lamps on below the horizon, Açık runs them independently
+  of daylight, and Kapalı turns them off. A catalog/GLB entry is a lamp if it has `light: true | { kind: 'hang'|'stand', y }`
   (`light: false` opts out) or its name/category matches `LAMP_RE` (lamba, avize, aplik, abajur, sarkıt, spot, …);
-  item `lightOff: true` switches one off (no UI yet). Each lamp gets a warm `PointLight` (3 cd, decay 2) + a small
+  item `lightOff: true` switches one off (no UI yet). Each lamp gets a `PointLight` (3 cd at 100%, decay 2) + a small
   emissive bulb; each room without a lamp gets a ceiling light (point light 25 cm under the ceiling at its label point +
   a 30 cm emissive disc in `ceilGroup`). Works in the raster view and the path tracer (`R.lamps()` after each save keeps
   them on the items); in the evening the ceilings' fake emissive glow drops to 25 % (raster) / 0 (render).

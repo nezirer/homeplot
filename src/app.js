@@ -1068,7 +1068,7 @@ new ResizeObserver(() => { resize(); refit(); }).observe(view);
 
 // ---------- render studio (render.js): full-screen overlay, path tracer, saved viewpoints, daylight ----------
 const R = initRender({ renderer, scene, sun, noteGroup, labelR, $, flash, getMode: () => mode, setMode, activeCam, activeCtl, walkCam,
-  getState: () => state, save, renderFrame, syncSel, CX, CZ, north: PLAN.north, project: PROJECT, variants, ceilGroup, photoDB: KEYS.photos, invalidate });
+  getState: () => state, save, renderFrame, syncSel, CX, CZ, project: PROJECT, variants, ceilGroup, photoDB: KEYS.photos, invalidate });
 const stopPT = () => R.stopPT();
 
 // ---------- pointer: select / drag / paint ----------
@@ -1493,7 +1493,7 @@ function buildUI() {
   document.querySelectorAll('[data-q]').forEach((b) => (b.onclick = () => setQuality(b.dataset.q))); // header pill + settings
   // Settings modal (⚙): app preferences, each kept per browser in localStorage
   const pref = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, setPref = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
-  modals('#setModal', '#reqModal', '#umModal', '#modelModal', '#listModal', '#rpStudio', '#rpView'); // focus in on open, Tab stays inside, back on close
+  modals('#setModal', '#reqModal', '#umModal', '#modelModal', '#listModal', '#rpStudio', '#rpView', '#rpModal'); // focus in on open, Tab stays inside, back on close
   $('#setBtn').onclick = () => { $('#setModal').hidden = false; };
   $('#setModal').onclick = (e) => { if (e.target.id === 'setModal' || e.target.classList.contains('x')) $('#setModal').hidden = true; };
   addEventListener('keydown', (e) => { if (e.code === 'Escape') $('#setModal').hidden = true; });

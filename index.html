@@ -455,46 +455,58 @@
   #clearBadge { position: absolute; top: 12px; left: 12px; z-index: 2; background: #fff; color: #b3261e; border: 1px solid #f0c4bf; padding: 5px 10px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.12); cursor: pointer; }
   #clearBadge[hidden] { display: none; }
   #crosshair { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: rgba(255,255,255,.9); box-shadow: 0 0 0 1px rgba(0,0,0,.4); pointer-events: none; }
-  /* render studio (render.js): full-screen overlay (z 40; the viewer is 41, the path tracer 45): gallery left, settings right */
-  #rpStudio { position: fixed; inset: 0; z-index: 40; background: rgba(15,17,20,.45); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 20px; }
-  .rs-window { width: min(1200px, 100%); height: min(850px, 100%); min-height: 0; display: flex; flex-direction: column; background: var(--bg); border-radius: 14px; overflow: hidden; box-shadow: 0 12px 48px rgba(0,0,0,.28); }
   .ask-dialog { max-width: min(440px, calc(100vw - 32px)); border: 1px solid var(--line); border-radius: 12px; padding: 20px; background: var(--panel); color: var(--ink); box-shadow: 0 12px 48px rgba(0,0,0,.28); }
   .ask-dialog::backdrop { background: rgba(15,17,20,.5); } .ask-dialog p { margin: 0 0 16px; white-space: pre-wrap; } .ask-dialog input { width: 100%; margin-bottom: 16px; } .ask-dialog .row { justify-content: flex-end; }
   #cameraMenu { position: absolute; right: 0; bottom: calc(100% + 8px); min-width: 160px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 4px 16px rgba(0,0,0,.16); }
   #cameraMenu[hidden] { display: none; } #cameraMenu button { display: block; width: 100%; text-align: left; border: 0; box-shadow: none; }
-  #rpStudio[hidden], #rpStudio [hidden][hidden] { display: none; } /* doubled: beats the display rules below */
-  .rs-top { display: flex; align-items: center; gap: 12px; padding: 10px 18px; background: var(--panel); border-bottom: 1px solid var(--line); }
-  .rs-top h2 { margin: 0; font-size: 16px; } #rsStatus { flex: 1; color: var(--mute); font-size: 13px; }
-  #rpStart { background: var(--acc); color: var(--acc-ink); border-color: var(--acc); font-size: 15px; font-weight: 600; padding: 9px 20px; }
-  #rpStart:disabled { opacity: .6; }
-  .rs-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 390px; }
-  .rs-main, .rs-side { overflow-y: auto; padding: 18px 20px; }
+  #rpStudio { position: fixed; inset: 0; z-index: 40; background: #111716a8; backdrop-filter: blur(8px); display: grid; place-items: center; padding: 20px; }
+  .rs-window { width: min(1340px, 100%); height: min(960px, 100%); display: flex; flex-direction: column; background: #f4f3ee; border: 1px solid #fff5; border-radius: 20px; overflow: hidden; box-shadow: 0 24px 90px #0005; }
+  #rpStudio[hidden], #rpStudio [hidden][hidden], #rpView[hidden], #rpModal[hidden], #rpAsk[hidden] { display: none; }
+  .rs-top, .rs-output { display: flex; align-items: center; gap: 14px; padding: 14px 24px; background: var(--panel); }
+  .rs-top { border-bottom: 1px solid var(--line); justify-content: space-between; }
+  .rs-top h2 { margin: 0; font-size: 21px; letter-spacing: -.035em; }
+  .rs-output { border-top: 1px solid var(--line); }
+  .rs-quality { display: flex; align-items: center; gap: 8px; }
+  #rpStudio select { font: inherit; color: var(--ink); border: 1px solid var(--line); border-radius: 7px; background: #f4f6f2; padding: 5px 8px; }
+  #rsStatus { flex: 1; color: var(--mute); font-size: 13px; }
+  #rpStart, #rpFinish:not(:disabled) { background: #1c5547; color: #fff; border-color: #1c5547; font-weight: 650; padding: 9px 18px; }
+  .rs-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 370px); }
+  .rs-main, .rs-side { overflow: auto; padding: 22px 24px; }
   .rs-side { background: var(--panel); border-left: 1px solid var(--line); }
-  #rpStudio h3 { margin: 18px 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--mute); }
-  #rpStudio h3:first-child { margin-top: 0; }
-  #rpStudio h3 small { text-transform: none; letter-spacing: 0; font-weight: 400; }
+  #rpStudio h3 { margin: 0; font-size: 16px; }
   #rpStudio small { color: var(--mute); font-size: 12px; }
-  #rpGallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 16px; }
-  #rpGallery .empty { grid-column: 1 / -1; padding: 48px 12px; text-align: center; color: var(--mute); border: 1px dashed var(--line); border-radius: 12px; }
-  #rpGallery button { display: block; padding: 0; text-align: left; font-size: 12px; color: var(--mute); border-radius: 10px; overflow: hidden; background: var(--panel); }
-  #rpGallery img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; background: var(--soft); display: block; }
-  #rpGallery span { display: block; padding: 6px 10px; }
-  .rs-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .rs-card { position: relative; display: block; padding: 0; overflow: hidden; text-align: left; border: 2px solid var(--line); border-radius: 10px; background: var(--panel); }
+  .rs-frame { background: var(--panel); border: 1px solid var(--line); border-radius: 15px; overflow: hidden; }
+  .rs-stage { height: clamp(185px, 40vh, 460px); display: grid; place-items: center; background: #202a28; }
+  #rpPreview { display: block; width: 100%; height: 100%; object-fit: contain; min-height: 0; }
+  .rs-frame-bar, .rs-gallery-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .rs-frame-bar { padding: 12px 14px; }
+  .rs-gallery-head { margin: 22px 0 10px; }
+  #rpGallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr)); gap: 12px; }
+  #rpGallery .empty { grid-column: 1 / -1; padding: 22px 12px; margin: 0; text-align: center; color: var(--mute); border: 1px dashed #c4c4ba; border-radius: 12px; }
+  #rpGallery button { display: block; position: relative; padding: 0; text-align: left; overflow: hidden; border-radius: 12px; }
+  #rpGallery button:hover { border-color: #1c5547; }
+  #rpGallery img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: var(--soft); display: block; }
+  #rpGallery span { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 8px 10px; }
+  .rs-cards, .rs-presets { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .rs-presets { margin: 12px 0 8px; }
+  .rs-presets button { padding: 10px 4px; background: #f4f6f2; }
+  .rs-presets button[aria-pressed=true] { background: #dcebe1; border-color: #1c5547; color: #184838; font-weight: 600; }
+  .rs-details { border-top: 1px solid var(--line); margin-top: 8px; }
+  .rs-details summary { cursor: pointer; padding: 11px 0; font-weight: 600; }
+  .rs-detail-body { padding: 0 0 8px; }
+  .rs-card { padding: 0; overflow: hidden; text-align: left; border-radius: 8px; }
   .rs-card img, .rs-card .ph { display: block; width: 100%; aspect-ratio: 2 / 1; object-fit: cover; background: var(--soft); }
-  .rs-card .ph { display: flex; align-items: center; justify-content: center; text-align: center; padding: 6px; color: var(--mute); font-size: 12px; }
-  .rs-card b { display: block; padding: 4px 8px 5px; font-weight: 600; font-size: 12px; }
-  .rs-card[aria-checked=true] { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc); }
-  .rs-card[aria-checked=true] b::after { content: " ✓"; color: var(--acc); }
-  .rs-credit { margin: 6px 0 0; font-size: 11px; color: var(--mute); }
-  .rs-seg { display: flex; gap: 3px; background: #efede8; padding: 3px; border-radius: 10px; }
-  .rs-seg button { flex: 1; border: 0; background: transparent; padding: 6px 4px; font-size: 12px; }
-  .rs-seg button[aria-checked=true] { background: var(--panel); box-shadow: 0 1px 3px rgba(0,0,0,.15); font-weight: 600; }
-  .rs-set { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; }
-  .rs-set input[type=date] { font: inherit; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
-  .rs-set input[type=range] { flex: 1; min-width: 0; } .rs-set .row { flex: 1; justify-content: flex-end; }
-  .rs-set output { min-width: 44px; text-align: right; color: var(--mute); }
-  #dlTimeVal { font-size: 20px; font-weight: 600; color: var(--ink); min-width: 62px; }
+  .rs-card .ph { display: grid; place-items: center; text-align: center; color: var(--mute); font-size: 12px; }
+  .rs-card b { display: block; padding: 5px 7px; font-size: 12px; }
+  .rs-card[aria-checked=true] { border-color: #1c5547; box-shadow: inset 0 0 0 1px #1c5547; }
+  .rs-card[aria-checked=true] b::after { content: " ✓"; color: #1c5547; }
+  .rs-seg { display: flex; gap: 4px; background: #eef1eb; padding: 4px; border-radius: 10px; }
+  .rs-seg button { flex: 1; border: 0; background: transparent; }
+  .rs-seg button[aria-checked=true] { background: #fff; color: #184838; font-weight: 600; box-shadow: 0 1px 3px #0002; }
+  .rs-set { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; }
+  .rs-set input[type=range] { flex: 1; min-width: 0; accent-color: #1c5547; }
+  .rs-set .row { flex: 1; justify-content: flex-end; }
+  .rs-set output { min-width: 50px; text-align: right; color: var(--mute); font-variant-numeric: tabular-nums; }
   #rpStudio .photo-add { display: block; margin-top: 8px; text-align: center; }
   #vwList { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
   #vwList .empty { grid-column: 1 / -1; font-size: 12px; }
@@ -504,25 +516,40 @@
   .vw input { width: 100%; min-width: 0; font: inherit; padding: 3px 8px; border: 1px solid transparent; border-radius: 6px; background: none; }
   .vw input:hover, .vw input:focus { border-color: var(--line); background: var(--soft); }
   .vw small { display: block; padding: 0 8px; }
-  .vw .row { padding: 4px 6px 6px; gap: 4px; } .vw button { padding: 3px 8px; font-size: 12px; } .vw .row button:first-child { flex: 1; }
+  .vw .row { padding: 4px 6px 6px; gap: 4px; }
+  .vw .row button:first-child { flex: 1; }
+  #rpView, #rpModal { position: fixed; inset: 0; display: grid; place-items: center; padding: 18px; background: #111716da; backdrop-filter: blur(6px); }
+  #rpView { z-index: 41; }
+  #rpModal { z-index: 45; }
+  .rp-workspace { width: min(1120px, 100%); height: min(980px, 100%); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; border-radius: 16px; background: var(--panel); box-shadow: 0 16px 70px #0006; }
+  .rp-heading, .rp-view-footer, .rp-run-footer { padding: 12px 18px; }
+  .rp-heading, .rp-view-footer, .rp-run-state { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
+  .rp-heading h2 { margin: 0; font-size: 17px; }
+  .rp-image, #rpCanvas { min-height: 0; display: grid; place-items: center; background: #1a211f; overflow: hidden; }
+  .rp-image img, #rpCanvas canvas { display: block; width: 100%; height: 100%; max-height: 100%; object-fit: contain; min-height: 0; }
+  .rp-view-footer .row, .rp-run-footer .row { flex-wrap: wrap; justify-content: flex-end; }
+  .rp-workspace small { color: var(--mute); }
+  #rpViewStatus { display: block; }
+  #rpBar { display: block; width: 100%; height: 8px; accent-color: #1c5547; }
+  .rp-run-state { margin: 8px 0; min-height: 16px; }
+  #rpAsk span { flex-basis: 100%; text-align: right; }
   @media (max-width: 760px) {
-    #rpStudio { padding: 8px; } .rs-body { display: block; overflow-y: auto; }
-    .rs-main, .rs-side { overflow: visible; padding: 14px; border: 0; }
-    .rs-top { padding: 8px 12px; } #rpStart { padding: 8px 14px; }
-    #rpGallery { grid-template-columns: 1fr 1fr; gap: 10px; }
+    #rpStudio, #rpView, #rpModal { padding: 6px; }
+    .rs-window { border-radius: 13px; }
+    .rs-body { display: flex; flex-direction: column; overflow-y: auto; }
+    .rs-main, .rs-side { display: contents; }
+    .rs-stage { height: clamp(170px, 29vh, 250px); }
+    .rs-frame { order: 0; margin: 12px; flex: none; }
+    .rs-light { order: 1; padding: 6px 14px 12px; }
+    .rs-gallery-head { order: 2; margin: 4px 14px 8px; }
+    #rpGallery { order: 3; margin: 0 14px 14px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #rpGallery span { flex-wrap: wrap; }
+    .rs-top, .rs-output { padding: 8px 12px; }
+    .rs-output { flex-wrap: wrap; gap: 6px 10px; justify-content: space-between; }
+    #rsStatus { flex: 0 0 100%; }
+    #rsStatus:empty { display: none; }
+    .rp-heading, .rp-view-footer, .rp-run-footer { padding: 9px 10px; }
   }
-  .rp-bar { height: 6px; margin: 10px 0 4px; border-radius: 3px; background: var(--soft); overflow: hidden; }
-  .rp-bar i { display: block; height: 100%; width: 0; background: var(--acc); transition: width .2s; }
-  #rpModal { position: fixed; inset: 0; z-index: 45; background: rgba(15,17,20,.94); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; color: #fff; }
-  #rpModal[hidden] { display: none; }
-  #rpCanvas { min-height: 0; flex: 1; display: flex; align-items: center; justify-content: center; max-width: 100%; }
-  #rpCanvas canvas { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
-  #rpModal .rp-bar { width: min(480px, 100%); flex: none; } #rpModal small { color: #cfd4da; }
-  #rpAsk { flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; } #rpAsk[hidden] { display: none; } #rpAsk span { width: 100%; text-align: center; }
-  #rpView { position: fixed; inset: 0; z-index: 41; background: rgba(15,17,20,.9); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; }
-  #rpView[hidden] { display: none; }
-  #rpView img { max-width: 100%; max-height: calc(100% - 60px); border-radius: 8px; object-fit: contain; }
-  #rpView .row { color: #fff; align-items: center; flex-wrap: wrap; justify-content: center; }
   /* small/touch screens: the mouse hint would cover the plan; only short flash messages show */
   @media (max-width: 760px) { #hint:not(.flash) { display: none; } }
   @media (max-width: 760px) { main { grid-template-columns: 1fr; grid-template-rows: 55% 45%; } aside { order: 2; border-right: 0; border-top: 1px solid var(--line); }
@@ -676,12 +703,9 @@
   #catalogRequests { margin-bottom: 12px; }
   #catalogRequests summary { cursor: pointer; color: var(--mute); }
   #catalogRequests #reqOpen { margin-top: 8px; }
-  #rpPreview { display: block; width: 100%; border-radius: 8px; margin: 0 0 8px; }
   .desktop-length { display: none; }
   #clearDetails { position: absolute; z-index: 4; top: 54px; left: 12px; margin: 0; padding: 10px 12px 10px 31px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; max-width: 280px; max-height: 36%; overflow: auto; }
   #measureRoute[aria-pressed="true"] { background: var(--ink); color: #fff; }
-  #rpPreview[hidden] { display: none; }
-  @media (max-width: 760px) { #rpAdjust, #rpFrameTitle { display: none; } }
   @media (min-width: 761px) {
     #structPanel:has(.draw-types) { max-width: min(500px, calc(100% - 200px)); }
     #structPanel .desktop-length { display: inline; }
@@ -890,46 +914,88 @@
     <div id="rpStudio" hidden><div class="rs-window" role="dialog" aria-modal="true" aria-labelledby="rsTitle">
       <div class="rs-top">
         <h2 id="rsTitle">Render stüdyosu</h2>
-        <span id="rsStatus" role="status" aria-live="polite"></span>
-        <button id="rpStart" title="Şimdiki kamera açısından render al; bitince galeriye kaydedilir">Yeni render</button>
-        <button class="x" id="rsClose" title="Kapat (Esc)" aria-label="Kapat">✕</button>
+        <button class="x" id="rsClose" title="Kapat (Esc)" aria-label="Stüdyoyu kapat">✕</button>
       </div>
       <div class="rs-body">
         <div class="rs-main">
-          <h3>Renderlarım</h3>
+          <section aria-labelledby="rpFrameTitle" class="rs-frame">
+            <div class="rs-stage"><img id="rpPreview" alt="Render alınacak kamera açısı"></div>
+            <div class="rs-frame-bar"><div><h3 id="rpFrameTitle">Render kadrajı</h3><small id="rpFrameInfo"></small></div><button type="button" id="rpAdjust">Kamerayı ayarla</button></div>
+          </section>
+          <div class="rs-gallery-head"><h3>Renderlarım</h3><small id="rpCount"></small></div>
           <div id="rpGallery"></div>
         </div>
         <div class="rs-side">
-          <h3 id="rpFrameTitle">Render kadrajı</h3>
-          <img id="rpPreview" alt="Render alınacak kamera açısı" hidden>
-          <button type="button" id="rpAdjust">Kadrajı değiştir</button>
-          <h3>Bakış açıları</h3>
-          <button id="vwAdd" style="width:100%" title="Şimdiki kamerayı kaydet">＋ Bu açıyı kaydet</button>
-          <div id="vwList"></div>
-          <h3>Gün ışığı <small>İstanbul · 41.01 K, 28.98 D</small></h3>
-          <label class="chk"><input type="checkbox" id="dlOn"> Güneşi tarih ve saate göre ayarla</label>
-          <label class="rs-set" for="dlTime">Saat<span class="row"><input type="range" id="dlTime" min="5" max="21" step="0.25"><output id="dlTimeVal"></output></span></label>
-          <label class="rs-set" for="dlDate">Tarih<input type="date" id="dlDate"></label>
-          <label class="rs-set" for="dlNorth" title="Planda kuzeyin yönü: 0° = yukarı, 90° = sağ">Kuzey yönü<span class="row"><input type="range" id="dlNorth" min="0" max="359" step="1"><output id="dlNorthVal"></output></span></label>
-          <small id="dlInfo"></small>
-          <h3>Pencere manzarası <small>yalnızca renderda</small></h3>
-          <div id="skyCards" class="rs-cards" role="radiogroup" aria-label="Pencere manzarası"></div>
-          <label class="btn photo-add" id="skyPhotoBtn" hidden>Fotoğrafı değiştir <small>panorama (2:1) ya da normal fotoğraf</small><input type="file" id="skyPhotoIn" accept="image/*" hidden></label>
-          <label class="rs-set" for="skyTurn" id="skyTurnRow" hidden title="Fotoğrafı pencerelerin önünde döndür">Yön<span class="row"><input type="range" id="skyTurn" min="0" max="359" step="1"><output id="skyTurnVal"></output></span></label>
-          <small id="skyInfo"></small>
-          <h3 id="eveLbl">Akşam ışıkları</h3>
-          <div id="skyEve" class="rs-seg" role="radiogroup" aria-labelledby="eveLbl" title="Lambalar ışık verir; lambası olmayan odaya tavan lambası konur">
-            <button type="button" role="radio" data-v="auto" title="Güneş batınca yanar">Otomatik</button><button type="button" role="radio" data-v="on" title="Hep yanar, güneş yok">Akşam</button><button type="button" role="radio" data-v="off">Kapalı</button>
-          </div>
-          <small id="eveInfo"></small>
+          <section class="rs-light" aria-labelledby="rsLightTitle">
+            <h3 id="rsLightTitle">Aydınlatma</h3>
+            <div id="rsLightPresets" class="rs-presets" role="group" aria-label="Işık hazır ayarları">
+              <button type="button" data-light="soft">Yumuşak gün</button><button type="button" data-light="sun">Güneşli</button>
+              <button type="button" data-light="sunset">Gün batımı</button><button type="button" data-light="night">Gece</button>
+            </div>
+            <label class="rs-set" for="rsExposure">Pozlama<span class="row"><input type="range" id="rsExposure" min="-2" max="2" step="0.05"><output></output></span></label>
+            <details class="rs-details" open>
+              <summary>İç mekân ışıkları</summary>
+              <div class="rs-detail-body">
+                <div id="skyEve" class="rs-seg" role="radiogroup" aria-label="Lambalar">
+                  <button type="button" role="radio" data-v="auto">Otomatik</button><button type="button" role="radio" data-v="on">Açık</button><button type="button" role="radio" data-v="off">Kapalı</button>
+                </div>
+                <label class="rs-set" for="rsPower">Parlaklık<span class="row"><input type="range" id="rsPower" min="25" max="300" step="5"><output></output></span></label>
+                <div class="rs-set"><label for="rsTemperature">Renk</label><select id="rsTemperature"><option value="warm">Sıcak</option><option value="neutral">Nötr</option><option value="cool">Soğuk</option></select></div>
+                <small id="eveInfo"></small>
+              </div>
+            </details>
+            <details class="rs-details">
+              <summary>Gün ışığı</summary>
+              <div class="rs-detail-body">
+                <label class="rs-set" for="rsDaylight">Güç<span class="row"><input type="range" id="rsDaylight" min="0" max="2" step="0.05"><output></output></span></label>
+                <label class="rs-set" for="rsDirection" title="Planda 0° yukarı, 90° sağ">Güneş yönü<span class="row"><input type="range" id="rsDirection" min="0" max="359" step="1"><output></output></span></label>
+                <label class="rs-set" for="rsElevation">Yükseklik<span class="row"><input type="range" id="rsElevation" min="-18" max="90" step="1"><output></output></span></label>
+              </div>
+            </details>
+            <details class="rs-details">
+              <summary>Pencere manzarası</summary>
+              <div class="rs-detail-body">
+                <div id="skyCards" class="rs-cards" role="radiogroup" aria-label="Pencere manzarası"></div>
+                <label class="btn photo-add" id="skyPhotoBtn" hidden>Fotoğrafı değiştir<input type="file" id="skyPhotoIn" accept="image/*" hidden></label>
+                <label class="rs-set" for="skyTurn" id="skyTurnRow" hidden>Yön<span class="row"><input type="range" id="skyTurn" min="0" max="359" step="1"><output id="skyTurnVal"></output></span></label>
+                <small id="skyInfo"></small>
+              </div>
+            </details>
+            <details class="rs-details">
+              <summary>Kayıtlı kamera açıları</summary>
+              <div class="rs-detail-body"><button id="vwAdd">＋ Bu açıyı kaydet</button><div id="vwList"></div></div>
+            </details>
+          </section>
+        </div>
+      </div>
+      <div class="rs-output">
+        <span id="rsStatus" role="status"></span>
+        <div class="rs-quality"><label for="rpQuality">Kalite</label><select id="rpQuality"><option value="draft">Taslak</option><option value="standard">Standart</option><option value="detail">Yüksek</option><option value="custom" disabled>Özel</option></select></div>
+        <small id="rpOutputInfo"></small>
+        <button id="rpStart">Render al</button>
+      </div>
+    </div></div>
+    <div id="modelModal" hidden><div id="modelBox" role="dialog" aria-label="Model detayı"><header><h2></h2><button class="add">Ekle</button><button class="product" type="button">Ürün bilgileri</button><button class="x" aria-label="Kapat">✕</button></header><p></p><div class="mv"></div></div></div>
+    <div id="viewer" hidden><header><b></b><small>sürükle = döndür · tekerlek = yakınlaş · sağ tık = kaydır</small><button class="x" aria-label="Kapat">✕</button></header></div>
+    <div id="rpModal" hidden role="dialog" aria-modal="true" aria-labelledby="rpRunTitle">
+      <div class="rp-workspace">
+        <div class="rp-heading"><h2 id="rpRunTitle">Render hazırlanıyor</h2><small id="rpRunSize"></small></div>
+        <div id="rpCanvas"></div>
+        <div class="rp-run-footer">
+          <progress id="rpBar" max="100" value="0" aria-label="Render ilerlemesi"></progress>
+          <div class="rp-run-state"><small id="rpStat"></small><small id="rpSaveStatus" role="status"></small></div>
+          <div class="row"><button id="rpFinish" disabled>Bitir ve kaydet</button><button id="rpStop">Vazgeç</button></div>
+          <div id="rpAsk" class="row" hidden role="group" aria-labelledby="rpAskQ"><span id="rpAskQ"></span><button id="rpAskGo">Devam et</button><button id="rpAskSave">Kaydet ve kapat</button><button id="rpAskDrop" class="danger">Kaydetmeden kapat</button></div>
         </div>
       </div>
     </div>
+    <div id="rpView" hidden role="dialog" aria-modal="true" aria-labelledby="rpViewTitle">
+      <div class="rp-workspace">
+        <div class="rp-heading"><h2 id="rpViewTitle">Render önizlemesi</h2><button class="x" id="rpViewX" aria-label="Önizlemeyi kapat">✕</button></div>
+        <div class="rp-image"><img alt="Render"></div>
+        <div class="rp-view-footer"><div><b id="rpViewInfo"></b><small id="rpViewStatus" role="status"></small></div><div class="row"><button id="rpPrev" aria-label="Önceki render">←</button><button id="rpNext" aria-label="Sonraki render">→</button><button id="rpAgain">Bu kadrajı kullan</button><a id="rpDl" class="btn" download>İndir</a><button id="rpDel" class="danger">Sil</button></div></div>
+      </div>
     </div>
-    <div id="modelModal" hidden><div id="modelBox" role="dialog" aria-label="Model detayı"><header><h2></h2><button class="add">Ekle</button><button class="product" type="button">Ürün bilgileri</button><button class="x" aria-label="Kapat">✕</button></header><p></p><div class="mv"></div></div></div>
-    <div id="viewer" hidden><header><b></b><small>sürükle = döndür · tekerlek = yakınlaş · sağ tık = kaydır</small><button class="x" aria-label="Kapat">✕</button></header></div>
-    <div id="rpModal" hidden role="dialog" aria-label="Render"><div id="rpCanvas"></div><div class="rp-bar"><i id="rpBar"></i></div><small id="rpStat"></small><div class="row"><button id="rpFinish" title="Şimdiki görüntüyü galeriye kaydet">Bitir ve kaydet</button><button id="rpStop" class="danger">Vazgeç</button></div><div id="rpAsk" class="row" hidden role="alertdialog" aria-labelledby="rpAskQ"><span id="rpAskQ"></span><button id="rpAskSave" class="on">Kaydet ve kapat</button><button id="rpAskDrop" class="danger">Kaydetmeden kapat</button><button id="rpAskGo">Devam et</button></div></div>
-    <div id="rpView" hidden role="dialog" aria-label="Render"><img alt="Render"><div class="row"><b id="rpViewInfo"></b><button id="rpAgain">Bu açıdan yeniden render</button><a id="rpDl" class="btn" download>İndir</a><button id="rpDel" class="danger">Sil</button><button id="rpViewX">Kapat</button></div></div>
     <div id="lightbox" hidden title="Kapatmak için tıkla"><img alt="Not fotoğrafı"></div>
 <div id="crosshair" hidden></div><div id="hint"></div>
     <div id="walkPad" role="group" aria-label="Yürü" hidden><button type="button" data-k="KeyW" aria-label="İleri">▲</button><button type="button" data-k="KeyA" aria-label="Sola kay">◀</button><button type="button" data-k="KeyS" aria-label="Geri">▼</button><button type="button" data-k="KeyD" aria-label="Sağa kay">▶</button></div></div>

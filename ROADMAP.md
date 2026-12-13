@@ -34,8 +34,8 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - **Electrical fittings**: wall-face snapping, height, and per-room counts in Liste for sockets, switches and thermostats.
 - **Notes and requests**: pins with photos on plan/3D, catalog requests with sizes and photos, mirrored to `notlar/`
   for agents.
-- **Render studio**: path tracing in its own window, gallery, saved viewpoints, real sun from north/date/time, window
-  views (4 skies or own photo), evening lights.
+- **Render studio**: camera preview, gallery with download/delete and camera reuse, direct lighting and exposure
+  controls, independently adjustable interior lamps, window views and path-traced output with quality presets.
 - **Measuring**: measure tool, distances to walls, door swing and passage clearance warnings.
 - **Shopping list**: link, price, brand per item; totals by room; CSV; print.
 - **Design variants**: several designs per home, side-by-side compare.
@@ -91,10 +91,6 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   a gap in the wall with the usual glazing lines.
 - Yapı panel position: with the Yapı tool on, its panel (Duvar çiz, Kapı ekle, Pencere ekle, Odaları duvarlardan
   oluştur) opens off to the right of the toolbar instead of centred under it; it should line up with `#tools`.
-- Render studio as a modal: today it covers the whole screen; open it as a large centred window over the app with
-  the page behind blurred (backdrop blur), close on ✕ / Esc / a click outside.
-- Camera button: the bottom-right Render button becomes a camera icon that opens a small menu with two choices:
-  Render (the render studio) and Anlık görüntü (the current view as an image, today's Görüntü al in the ⋯ menu).
 - Duvar çiz panel UX: the popover under the toolbar (hint line + Dış duvar 25 cm / İç duvar 10 cm / Bitir) is weak:
   off-centre, wide, text-heavy, and covers the top of the plan. Redesign it as a compact bar centred under `#tools`
   (wall type as a segmented control, typed length and the live segment length visible, Bitir / Esc), hints in the
