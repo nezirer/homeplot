@@ -1600,8 +1600,7 @@ function buildUI() {
     button.disabled = true;
     try {
       lastSaved = JSON.stringify(state); persist(); // a failed write is shown; the backup takes this tab's design from memory
-      await exportProject(PROJECT, PLAN, CATALOG, sheet(), toCsv(shopping()), { variant: variants.active(), state });
-      flash('Proje yedeği hazır.');
+      if (await exportProject(PROJECT, PLAN, CATALOG, sheet(), toCsv(shopping()), { variant: variants.active(), state }, ask)) flash('Proje yedeği hazır.');
     } catch (err) { flash('Proje yedeği alınamadı: ' + err.message); }
     finally { button.disabled = false; }
   };
@@ -2034,7 +2033,7 @@ const photoDB = new Promise((ok, fail) => {
 });
 async function photoTx(fn, rw = 'readonly') {
   const db = await photoDB;
-  return new Promise((ok, fail) => { const t = db.transaction('p', rw), q = fn(t.objectStore('p')); t.oncomplete = () => ok(q?.result); t.onerror = () => fail(t.error); });
+  return new Promise((ok, fail) => { const t = db.transaction('p', rw), q = fn(t.objectStore('p')); t.oncomplete = () => ok(q?.result); t.onerror = t.onabort = () => fail(t.error || new Error('IndexedDB işlemi iptal edildi')); });
 }
 const photoURLs = new Map();
 async function photoURL(id) {
@@ -2047,6 +2046,7 @@ async function storePhoto(f, prefix) {
   const c = Object.assign(document.createElement('canvas'), { width: Math.round(img.width * k), height: Math.round(img.height * k) });
   c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
   const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85));
+  if (!blob) throw new Error('görsel küçültülemedi');
   const id = `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
   await photoTx((st) => st.put(blob, id), 'readwrite');
   putNoteFile(id + '.jpg', blob);
@@ -2227,7 +2227,7 @@ function showPhoto(url) { const lb = $('#lightbox'); lb.querySelector('img').src
 // For Claude-in-Chrome: ev.photo(id) -> data URL of a note photo.
 async function photoData(id) {
   const b = await photoTx((st) => st.get(id));
-  return b && new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
+  return b && new Promise((r, fail) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.onerror = fr.onabort = () => fail(fr.error); fr.readAsDataURL(b); });
 }
 function bindNoteBox() {
   $('#notePhotoIn').onchange = (e) => { addPhotos([...e.target.files]); e.target.value = ''; };
