@@ -112,3 +112,11 @@ test('room partitions cannot cut an opening and precise opening offsets are hono
   assert.equal(setOpening(clear, 0, { start: 3.65 }), null); // do not silently move an exact request
   assert.equal(addOpening(clear, 'W', 0.9, 3.05), null);
 });
+
+test('addOpening keeps a card style (not on a passage)', () => {
+  const style = { door: 'sliding' };
+  const o = addOpening(plan(), 'D', -0.04, 1.5, { style }).plan.openings[1];
+  assert.deepEqual(o[7], { door: 'sliding' });
+  assert.notEqual(o[7], style); // copied, so the card's object is never shared with the plan
+  assert.equal(addOpening(plan(), 'P', -0.04, 1.5, { style }).plan.openings[1].length, 7);
+});

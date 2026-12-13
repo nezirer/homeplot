@@ -68,6 +68,7 @@
   #floorOpts button.on { background: var(--soft); color: var(--ink); border-color: var(--ink); }
   .chk { display: flex; gap: 6px; align-items: center; margin-top: 10px; color: var(--mute); }
   /* side tabs */
+  .sgroup { margin-bottom: 10px; } .sgroup summary { cursor: pointer; font-weight: 600; font-size: 13px; color: var(--mute); margin: 4px 0 6px; }
   #structCards .card svg { width: 100%; aspect-ratio: 3 / 2; border-radius: 6px; background: var(--soft); margin-bottom: 3px; color: var(--ink); }
   /* catalog */
   #catSearch { width: 100%; font: inherit; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
@@ -639,7 +640,7 @@
   <aside id="side">
     <div id="tabStruct" hidden>
       <h2>Yapı elemanları <small>tıkla ya da duvara sürükle</small></h2>
-      <div id="structCards" class="cat-grid"></div>
+      <div id="structCards"></div>
     </div>
     <div id="tabCat">
     <details id="catalogRequests">

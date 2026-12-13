@@ -181,7 +181,7 @@ function showPanel() {
   panel.insertAdjacentHTML('beforeend', '<span class="br"></span>');
   panel.querySelector('[data-a=draw]').onclick = () => { sel = hov = null; drawing = D.newDrawing(A.PLAN.faceWalls.length === 0); refresh(); };
   panel.querySelector('[data-a=rooms]').onclick = roomsFromWallsCmd;
-  panel.querySelector('[data-a=manual]').onclick = () => { sel = hov = null; roomDraw = { points: [], cursor: null }; refresh(); };
+  panel.querySelector('[data-a=manual]').onclick = drawRoom;
   for (const k of ['D', 'W']) panel.querySelector(`[data-a=add${k}]`).onclick = () => { sel = hov = null; place(k); };
   if (sel?.wall != null) {
     const w = A.PLAN.faceWalls[sel.wall], f = frame(w);
@@ -256,6 +256,8 @@ function drawTo(pt) {
 // Entry points of the sidebar's Yapı elemanları tab (struct-tab.js); the tool is already on.
 export function place(kind, dims) { if (!A.active()) return; sel = hov = drawing = roomDraw = null; placing = { kind, dims, at: null }; refresh(); }
 export function drawWalls(t) { if (!A.active()) return; sel = hov = placing = roomDraw = null; drawing = D.newDrawing(false); drawing.t = D.pref.t = t; refresh(); }
+export function drawRoom() { if (!A.active()) return; sel = hov = drawing = placing = null; roomDraw = { points: [], cursor: null }; refresh(); }
+export const roomsFromWalls = () => { if (A.active()) roomsFromWallsCmd(); };
 export function dropAt(kind, dims, e) {
   if (!A.active()) return;
   const p = at(e); sel = hov = drawing = placing = roomDraw = null;
