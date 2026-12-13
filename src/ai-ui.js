@@ -468,12 +468,13 @@ function addPhotoCss() {
 export function initNewPhoto(form) {
   addPhotoCss();
   const radio = form.querySelector('#kindPhoto'), fields = $('#photoFields'), file = $('#planFiles'), drop = $('#planDrop'), err = (t) => { $('#planErr').textContent = t || ''; };
+  let adding = 0;
   const sync = () => {
     const photo = form.elements.kind.value === 'photo', st = runnerStatus(info, 'plan-from-image');
     fields.hidden = !photo;
     const go = $('#newGo'), bad = photo && scaleReport(marks).bad; // start.js owns the button text
     if (form.elements.kind.value !== 'dxf') { // dxf-ui.js owns the button for DXF
-      go.disabled = photo && (!st.usable || bad); go.title = photo && !st.usable ? st.reason : bad ? 'Ölçüler tutarsız: Ölçek listesinde yanlış olanı sil' : '';
+      go.disabled = photo && (!st.usable || bad || adding > 0); // adding = images still being shrunk go.title = photo && !st.usable ? st.reason : bad ? 'Ölçüler tutarsız: Ölçek listesinde yanlış olanı sil' : '';
     }
     const rl = $('#planRunner'), line = $('#planRunLine');
     line?.classList.toggle('bad', !st.usable);
@@ -515,16 +516,17 @@ export function initNewPhoto(form) {
     files = [...files].filter((f) => f.type.startsWith('image/'));
     if (!files.length) return;
     err('');
-    const room = MAX_IMAGES - pics.length;
+    const room = MAX_IMAGES - pics.length - adding; // images already being shrunk hold their slots
     if (files.length > room) err(`En çok ${MAX_IMAGES} görsel; fazlası alınmadı.`);
-    const busy = (on) => { drop.classList.toggle('busy', on); drop.setAttribute('aria-busy', String(on)); $('#newGo').disabled = on || $('#newGo').disabled; };
-    busy(true); // a big photo takes a moment to shrink
-    try {
-      for (const f of files.slice(0, Math.max(0, room))) {
-        try { pics.push({ name: f.name || 'yapıştırılan görsel', data: await shrinkFile(f) }); }
-        catch { err(`Görsel okunamadı: ${f.name || 'yapıştırılan görsel'}`); }
-      }
-    } finally { busy(false); }
+    const take = files.slice(0, Math.max(0, room));
+    adding += take.length;
+    drop.classList.add('busy'); drop.setAttribute('aria-busy', 'true'); sync(); // a big photo takes a moment to shrink
+    for (const f of take) {
+      try { pics.push({ name: f.name || 'yapıştırılan görsel', data: await shrinkFile(f) }); }
+      catch { err(`Görsel okunamadı: ${f.name || 'yapıştırılan görsel'}`); }
+      finally { adding--; }
+    }
+    if (!adding) { drop.classList.remove('busy'); drop.setAttribute('aria-busy', 'false'); }
     thumbs();
   }
   form.addEventListener('change', (e) => { if (e.target.name === 'kind') { sync(); if (e.target.value === 'photo') aiInfo(true); } });
@@ -537,7 +539,7 @@ export function initNewPhoto(form) {
     const fs = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'));
     if (!fs.length || radio.disabled) return;
     e.preventDefault();
-    if (form.elements.kind.value !== 'photo') { radio.checked = true; sync(); form.dispatchEvent(new CustomEvent('newproj:goto', { bubbles: true })); }
+    if (form.elements.kind.value !== 'photo') { radio.checked = true; radio.dispatchEvent(new Event('change', { bubbles: true })); form.dispatchEvent(new CustomEvent('newproj:goto', { bubbles: true })); }
     add(fs);
   });
   $('#planSet').onclick = () => openSettings();

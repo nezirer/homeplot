@@ -273,7 +273,7 @@ function openNew() {
     e.preventDefault();
     if (f.dataset.step === '1') return showStep(2);
     const name = cleanName(f.elements.name.value), err = $('#newErr');
-    if (!name) return;
+    if (!name) { const n = f.elements.name; n.setCustomValidity('Projeye bir ad ver (< ve > olmadan).'); n.reportValidity(); return; }
     err.textContent = '';
     if (f.elements.kind.value === 'photo') { // AI job: the project appears when it is done (Yapay zekâ işleri)
       try { await photo.submit(); m.hidden = true; ghosts(); } catch (er) { if (er) $('#planErr').textContent = er.message; }
