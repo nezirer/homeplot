@@ -166,10 +166,13 @@ async function showStart(msg = '') {
       if (!name) return null; // cancelled
       const id = slug(name, list.map((x) => x.id));
       await putPlan(id, { ...(await planOf(p.id)).plan, name }, { create: true });
-      try { copyData(ls, p.id, id); } catch { return `Plan kopyalandı ama tasarım kopyalanamadı (tarayıcı depolaması dolu).`; }
-      try { await copyPhotos(keys(p.id).photos, keys(id).photos); } catch (e) { console.error(e); return 'Tasarım kopyalandı ama not fotoğrafları kopyalanamadı.'; }
+      // every step runs even when one fails, so the message lists exactly what the copy is missing
+      const missing = [];
+      try { copyData(ls, p.id, id); } catch { missing.push('tasarım (tarayıcı depolaması dolu)'); }
+      try { await copyPhotos(keys(p.id).photos, keys(id).photos); } catch (e) { console.error(e); missing.push('not fotoğrafları'); }
       const r = await fetch(`projects/${id}/copy-from/${p.id}`, { method: 'POST' }).catch(() => null); // renders are copied on the server
-      if (!r?.ok) return 'Proje kopyalandı ama renderlar kopyalanamadı' + (r ? ` (HTTP ${r.status}).` : '.');
+      if (!r?.ok) missing.push('renderlar' + (r ? ` (HTTP ${r.status})` : ''));
+      if (missing.length) return `"${name}" kopyası oluşturuldu ama eksik: ${missing.join(', ')}. Yeniden denemeden önce bu eksik kopyayı silebilirsin.`;
     });
     del.onclick = () => p.id !== HOME && act(async () => {
       if (!await ask(`"${p.name}" projesi silinsin mi? Planı, renderları ve bu tarayıcıdaki tasarımı, varyantları, notları silinir. Bu geri alınamaz.`)) return null;
@@ -203,20 +206,24 @@ const openPhotos = (name) => new Promise((ok, fail) => {
   r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error);
 });
 async function copyPhotos(from, to) {
+  const aborted = (t) => t.error || new Error('IndexedDB işlemi iptal edildi');
   const src = await openPhotos(from);
-  const all = await new Promise((ok, fail) => {
-    const st = src.transaction('p').objectStore('p'), ks = st.getAllKeys(), vs = st.getAll();
-    vs.onsuccess = () => ok(ks.result.map((k, i) => [k, vs.result[i]])); vs.onerror = () => fail(vs.error);
-  });
-  src.close();
+  let all;
+  try {
+    all = await new Promise((ok, fail) => {
+      const t = src.transaction('p'), st = t.objectStore('p'), ks = st.getAllKeys(), vs = st.getAll();
+      t.oncomplete = () => ok(ks.result.map((k, i) => [k, vs.result[i]])); t.onerror = t.onabort = () => fail(aborted(t));
+    });
+  } finally { src.close(); }
   if (!all.length) return;
   const dst = await openPhotos(to);
-  await new Promise((ok, fail) => {
-    const t = dst.transaction('p', 'readwrite'), st = t.objectStore('p');
-    for (const [k, v] of all) st.put(v, k);
-    t.oncomplete = ok; t.onerror = () => fail(t.error);
-  });
-  dst.close();
+  try {
+    await new Promise((ok, fail) => {
+      const t = dst.transaction('p', 'readwrite'), st = t.objectStore('p');
+      for (const [k, v] of all) st.put(v, k);
+      t.oncomplete = ok; t.onerror = t.onabort = () => fail(aborted(t)); // a quota abort at commit fires only abort
+    });
+  } finally { dst.close(); }
 }
 // Runs a card action, then redraws the list; a returned string or thrown error is shown above the cards.
 async function act(fn) {

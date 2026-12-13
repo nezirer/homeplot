@@ -47,8 +47,15 @@ const db = () => new Promise((ok, fail) => {
 });
 async function tx(fn, rw = 'readonly') {
   const d = await db();
-  return new Promise((ok, fail) => { const t = d.transaction('m', rw), q = fn(t.objectStore('m')); t.oncomplete = () => ok(q?.result); t.onerror = () => fail(t.error); });
+  try {
+    return await new Promise((ok, fail) => {
+      const t = d.transaction('m', rw), q = fn(t.objectStore('m'));
+      t.oncomplete = () => ok(q?.result);
+      t.onerror = t.onabort = () => fail(t.error || new Error('IndexedDB işlemi iptal edildi')); // quota aborts at commit
+    });
+  } finally { d.close(); }
 }
 export const storeModel = (id, meta, buf) => tx((s) => s.put({ meta, buf }, id), 'readwrite');
 export const deleteModel = (id) => tx((s) => s.delete(id), 'readwrite');
-export const allModels = () => tx((s) => s.getAll()).then((rows) => rows ?? []).catch(() => []); // no IndexedDB: no user models
+export const readModels = () => tx((s) => s.getAll()).then((rows) => rows ?? []); // throws when the store cannot be read
+export const allModels = () => readModels().catch(() => []); // no IndexedDB: no user models

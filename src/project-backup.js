@@ -1,6 +1,7 @@
 // Portable project data. Restore always creates a new project.
 import { cleanName, keys, removeData } from './projects.js';
-import { allModels, storeModel, deleteModel, makeId, checkSize } from './usermodels.js';
+import { readModels, storeModel, deleteModel, makeId, checkSize } from './usermodels.js';
+import { PHOTO_KEY } from './skies.js';
 import { validOpeningStyle } from './opening-style.js';
 import { isHttpUrl } from './shoplist.js';
 
@@ -89,7 +90,9 @@ export async function exportPresentation(id, name, sheet, rows) {
 }
 
 // live = { variant, state }: the tab's design in memory, used over the stored one (a failed save leaves storage behind).
-export async function exportProject(id, plan, catalog, sheet, shopping, live) {
+// ask(message) -> boolean: asked before downloading a backup that misses models or photos; false = nothing is
+// downloaded and exportProject returns false.
+export async function exportProject(id, plan, catalog, sheet, shopping, live, ask) {
   plan = JSON.parse(JSON.stringify(plan));
   const { index, designs } = designData(id);
   if (live) {
@@ -100,10 +103,13 @@ export async function exportProject(id, plan, catalog, sheet, shopping, live) {
     designs[live.variant] = s;
   }
   const used = new Set([...plan.defaultItems, ...Object.values(designs).flatMap((state) => state.items)].map(({ type }) => type));
-  const local = new Map((await allModels()).map((m) => [m.meta.id, m]));
+  let local, lost = [];
+  try { local = new Map((await readModels()).map((m) => [m.meta.id, m])); }
+  catch (err) { console.error('user models', err); local = new Map(); }
   const models = [];
   for (const type of used) {
     const entry = catalog[type];
+    if (!local.has(type) && (entry?.user || (!entry && /^u-/.test(type)))) lost.push(entry?.name || type); // a user model this browser cannot give
     if (local.has(type)) {
       const { meta, buf } = local.get(type);
       models.push({ type, meta, data: await encode(new Blob([buf], { type: 'model/gltf-binary' })) });
@@ -114,19 +120,25 @@ export async function exportProject(id, plan, catalog, sheet, shopping, live) {
   }
   const renders = await projectRenders(id);
   const pictureData = [];
-  const localPhotos = new Map(await photos(id));
+  const stored = new Map(await photos(id)), localPhotos = new Map();
   const shared = designs.main;
+  // only photos the project still uses: removed notes' pictures stay in this browser (undo) but never leave it
   const referenced = new Set([...(shared?.notes || []), ...(shared?.requests || [])].flatMap((n) => n.photos || []));
+  if (Object.values(designs).some((d) => d?.sky?.bg === 'photo')) referenced.add(PHOTO_KEY);
+  let gone = 0;
   for (const key of referenced) {
-    if (localPhotos.has(key)) continue;
-    if (typeof key !== 'string' || !/^[a-z0-9-]+$/i.test(key)) continue;
+    if (stored.has(key)) { localPhotos.set(key, stored.get(key)); continue; }
+    if (typeof key !== 'string' || !/^[a-z0-9-]+$/i.test(key) || key === PHOTO_KEY) { gone++; continue; }
     const root = id === 'ev' ? 'notlar/' : `notlar/${id}/`;
-    const r = await fetch(root + key + '.jpg');
-    if (r.ok) localPhotos.set(key, await r.blob());
+    const r = await fetch(root + key + '.jpg').catch(() => null);
+    if (r?.ok) localPhotos.set(key, await r.blob()); else gone++;
   }
+  const lacks = [lost.length && `${lost.length} model (${lost.slice(0, 3).join(', ')}${lost.length > 3 ? '…' : ''})`, gone && `${gone} fotoğraf`].filter(Boolean);
+  if (lacks.length && ask && !await ask(`Yedekte eksik kalacak: ${lacks.join(' ve ')} bu tarayıcıda bulunamadı. Yine de indirilsin mi?`)) return false;
   for (const [key, blob] of localPhotos) pictureData.push([key, await encode(blob)]);
   const pack = { format: FORMAT, plan, designs, index, photos: pictureData, renders, models, sheet, shopping };
   downloadBlob(`${id}.homeplot.json`, new Blob([JSON.stringify(pack)], { type: 'application/json' }));
+  return true;
 }
 const coords = (p, n) => Array.isArray(p) && p.length === n && p.every(Number.isFinite);
 function restorablePlan(p) {
@@ -178,7 +190,7 @@ export async function restoreProject(pack, id, name, putPlan) {
   });
   const k = keys(id);
   if (localStorage.getItem(k.store) != null || localStorage.getItem(k.index) != null) throw new Error('Bu adın tarayıcıda tasarımı var. Yedek için farklı bir ad kullan.');
-  const taken = (await allModels()).map(({ meta }) => meta.id), replacements = new Map(), models = [];
+  const taken = (await readModels()).map(({ meta }) => meta.id), replacements = new Map(), models = [];
   for (const { type, meta, data } of pack.models) {
     if (typeof type !== 'string' || replacements.has(type) || typeof meta?.name !== 'string' || typeof meta.cat !== 'string' ||
         !['w', 'd', 'h'].every((k) => Number.isFinite(meta[k]) && meta[k] >= 0.01 && meta[k] <= 10)) throw invalid();
