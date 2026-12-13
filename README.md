@@ -5,8 +5,8 @@
 Homeplot is an open-source, local-first tool for redesigning the flat you actually live in. Your walls, doors and
 windows at their real sizes; a 2D plan, a 3D dollhouse and a first-person walk; furniture you can drag, measure and
 render photoreal. The hard parts (building your flat from a floor plan, fixing what your notes point at, drawing your
-own furniture as exact-size 3D models) are done by an AI: **Claude Code on your Claude subscription** (workflows
-included) or **any model through its API key**.
+own furniture as exact-size 3D models) are done by an AI: **Claude Code, Codex or Gemini CLI on your subscription**, or
+**any model through its API key** (including local models).
 
 It runs on **macOS**: double-click to start, nothing to install but Python 3 (which a Mac can install with one click).
 
@@ -44,31 +44,45 @@ change anything, and says so: open Homeplot from the launcher or the link in the
 ## What it does
 
 - **Your flat at real measurements**: walls with their real thickness, doors with their swing, windows, balcony
-  parapets, rooms. Draw, move and delete walls, doors and windows with the **Yapı** (structure) tool; drawing a wall
-  through a room splits it. The plan reads like an architect's drawing: door openings as gaps with their swing arcs.
+  parapets, rooms. Draw, move and delete walls, doors and windows with the **Yapı** (structure) tool—with typed
+  lengths, numeric angles, editable wall lengths, and hand-traced rooms (*Oda çiz*). Drawing a wall through a room
+  splits it; structure and design edits share one chronological undo/redo history. The plan reads like an architect's
+  drawing: doors show as gaps with swing arcs, and windows/balcony doors show as wall gaps with glazing lines.
 - **Structure from the sidebar**: the *Yapı elemanları* tab next to the catalog holds doors, entrance doors, windows,
   balcony doors, open passages and walls (outer 25 cm / inner 10 cm). Click a card and then a wall, or drag the card
-  onto a wall: it lands there at a standard size you can change.
+  onto a wall: it lands at a standard size you can adjust, along with exact offsets, hinge/swing direction, and
+  per-opening styles (single, double, sliding, pocket, tilt-and-turn; frame colour, handle and glass options).
 - **Three views**: 2D plan (`1`), 3D dollhouse (`2`), first-person walk (`3`). In 3D, `H` (or *Yarım duvar*) switches
   between half-height walls that show the rooms and full-height walls.
-- **Several homes**: a start screen with projects (open, rename, copy, delete). *Yeni proje* asks how to start, with
-  four cards: from a floor-plan photo (AI), from a CAD file (DXF), draw the walls yourself, or an empty rectangle.
-- **Import a CAD plan (DXF)**: pick a `.dxf` from AutoCAD, LibreCAD, ArchiCAD…; walls (double lines), doors, windows and
-  rooms are extracted from the layers you mark, shown over the drawing, and become a new project. DWG: convert to DXF
-  first (free ODA File Converter or LibreDWG `dwg2dxf`). Poor drawings can go to the AI with their exact scale.
-- **Furniture catalog**: search, filter by room, drag in; resize with handles or exact centimetres; rotate, duplicate.
-  Lock any item (`L` or the padlock) so it cannot be moved, resized or deleted by accident. Add any `.glb` model of
-  your own.
-- **Walls and floors**: paint each wall face, pick a floor per room (CC0 textures from Poly Haven).
+- **Several homes**: a start screen with projects (open, rename, copy, delete) and a searchable **catalog studio**
+  (browse built-in, GLB and user models, edit product info, queue batch AI model drawing). *Yeni proje* asks how to
+  start, with four cards: from a floor-plan photo (AI), from a CAD file (DXF), draw the walls yourself, or an empty
+  rectangle.
+- **Import a CAD plan (DXF)**: pick a `.dxf` from AutoCAD, LibreCAD, ArchiCAD…; walls (double lines, opt-in
+  single-line walls with uniform thickness, or straight `HATCH` boundaries), doors, windows and rooms are extracted from
+  the layers you mark, shown over the drawing, and become a new project. DWG: convert to DXF first (free ODA File
+  Converter or LibreDWG `dwg2dxf`). Poor drawings can go to the AI with their exact scale.
+- **Furniture catalog & electrical fittings**: search, filter by room, drag in; resize with handles or exact
+  centimetres; rotate, duplicate. Lock any item (`L` or the padlock) so it cannot be moved, resized or deleted by
+  accident. Place wall-mounted sockets, switches and thermostats at their real height (counted per room in *Liste*). Add
+  any `.glb` model of your own.
+- **Walls, floors & stone surfaces**: paint each wall face (in plan or 3D), pick a floor per room (CC0 textures from
+  Poly Haven), or apply five CC0 stone presets (Calacatta, Carrara, Emperador, Nero Marquina, Travertine) to walls and
+  floors with configurable slab size, grout, vein orientation and scale, finish and bookmatching.
 - **Notes with photos**: numbered pins on the plan or in 3D. An AI agent reads them and fixes the design; the page
   reloads by itself.
 - **Your own furniture**: a catalog request (name, size, photos) becomes an exact-size 3D model through the `glb`
-  workflow.
-- **Render studio**: a full-screen studio for path-traced, photoreal images: your renders as a gallery, saved
-  viewpoints as cards, real sun position from north, date and time, window views picked from preview cards (sky,
-  city, sea, garden or your own photo), evening lights (auto / on / off).
-- **Measuring**: distances to the walls, warnings when furniture blocks a door swing or narrows a passage.
-- **Shopping list**: link, price and brand per item; totals by room, CSV, print.
+  workflow or one-click AI jobs—with inline runner switching, batch queueing, multi-angle render review rounds, and
+  one-click redrawing from the stored reference photos.
+- **Render studio & snapshots**: the camera menu opens a centred, blurred-backdrop modal for path-traced, photoreal
+  images—with a framing preview, render gallery, saved viewpoints as cards, real sun position from north, date and time,
+  window views picked from preview cards (sky, city, sea, garden or your own photo), and evening lights (auto / on /
+  off)—or downloads an instant PNG snapshot of the current view.
+- **Measuring, clearances & handoff**: saved dimensions, live distances to walls, warnings when furniture overlaps,
+  blocks a door swing, or leaves too little front clearance, plus room-to-room passage checks. Export measured **SVG
+  floor plans**, printable plan/product/render presentations, and restorable **project bundles** (with variants, photos
+  and model assets).
+- **Shopping list**: link, price and brand per item (plus per-room electrical counts); totals by room, CSV, print.
 - **Design variants**: several designs of the same home, compared side by side.
 
 ## Working with AI
@@ -111,11 +125,11 @@ npm test      # node --test; CI runs it on macOS (Python 3.9 and 3.12) and, as t
 |---|---|
 | `index.html`, `src/` | The app: every browser module lives in `src/` (no build step; three.js from jsDelivr via an import map); `src/start.js` is the entry |
 | `projects/<id>/plan.json` | One home: walls, openings, rooms, starting furniture |
-| `src/plan.js`, `src/structure*.js`, `src/struct-tab.js` | Plan loading, the Yapı tool and its pure geometry, the Yapı elemanları tab |
-| `src/catalog.js`, `models/` | Built-in catalog and the GLB model pipeline |
-| `src/state.js`, `src/variants*.js`, `src/projects.js` | Save format and migrations, design variants, projects |
+| `src/plan.js`, `src/structure*.js`, `src/struct-tab.js`, `src/opening-style.js`, `src/rooms-geo.js` | Plan loading, the Yapı tool and its pure geometry, rooms, opening styles, the Yapı elemanları tab |
+| `src/catalog*.js`, `src/electrical.js`, `models/` | Built-in catalog, start-screen catalog studio, electrical fittings, and the GLB model pipeline |
+| `src/state.js`, `src/variants*.js`, `src/projects.js`, `src/project-backup.js` | Save format and migrations, design variants, projects, and restorable project bundles |
 | `src/render.js`, `src/sun.js`, `src/skies.js`, `src/lamps.js` | Render studio, daylight, window views, evening lights |
-| `src/measure*.js`, `src/products.js`, `src/shoplist.js` | Measuring, product info and the shopping list |
+| `src/measure*.js`, `src/passage-route.js`, `src/plan-sheet.js`, `src/products.js`, `src/shoplist.js` | Measuring, passage checks, SVG plan export, product info and the shopping list |
 | `src/dxf*.js`, `src/ai-ui*.js`, `ai/` | DXF import; the AI settings, jobs and new-project steps; the server side of AI jobs |
 | `serve.py` | Local server (Python standard library only): static files, live reload, HTTP API |
 | `tools/` | Plan validator (`check-plan.mjs`), HDRI helpers |
@@ -126,10 +140,12 @@ npm test      # node --test; CI runs it on macOS (Python 3.9 and 3.12) and, as t
 ## Privacy
 
 - No account and no Homeplot server: the server runs on your own computer and listens on `127.0.0.1` only.
-- The design is stored in your browser (localStorage; photos in IndexedDB). Back it up with *Dışa aktar* (export).
+- The design is stored in your browser (localStorage; photos in IndexedDB). Back it up with *Dışa aktar* (JSON) or a
+  full project bundle (variants, photos and model assets).
 - Notes, requests and their photos are mirrored to `notlar/` on your disk so an agent can read them. It is gitignored,
   as are your renders.
-- When an AI reads a note, plan or photo, that content goes to its provider (Anthropic for Claude Code).
+- When an AI reads a note, plan or photo, that content goes to the provider you chose (e.g. Anthropic, OpenAI or Google;
+  or stays local with Ollama / LM Studio).
 - The page loads three.js and the path tracer from jsDelivr (a public CDN).
 
 ## License
