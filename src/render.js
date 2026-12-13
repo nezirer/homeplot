@@ -7,6 +7,7 @@ import { SKIES, PHOTO, PHOTO_KEY, skyThumb, skyOf, setSky, isEvening, isPanorama
 import { lampPoints } from './lamps.js';
 import { ROOMS, WALL_H } from './plan.js';
 import { CATALOG } from './catalog.js';
+import { downloadBlob } from './project-backup.js';
 
 const DEG = Math.PI / 180;
 // Evening lamps: point lights in physical units (cd, decay 2), the same in the raster view and the path tracer.
@@ -275,8 +276,7 @@ export function initRender(ctx) {
       if (r?.ok) { saveNote = 'galeriye kaydedildi'; flash('Render galeriye kaydedildi.'); loadGallery(); return; }
       saveNote = 'sunucuya kaydedilemedi, indirildi';
       flash(`Sunucuya kaydedilemedi${r ? ` (HTTP ${r.status})` : ''}; görüntü indiriliyor.`);
-      const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      downloadBlob(name, b);
     }, 'image/jpeg', 0.92);
   }
   async function loadGallery() {

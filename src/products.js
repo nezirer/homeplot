@@ -1,5 +1,6 @@
 // Product links on items (selection panel) and the shopping list modal (📋 Liste). Logic lives in shoplist.js.
 import { PLAN } from './plan.js';
+import { downloadBlob } from './project-backup.js';
 import { isHttpUrl, productInfo, listRows, totals, toCsv, groupByRoom, usedColumns, linkLabel } from './shoplist.js';
 
 let D = null; // deps from app.js: { items(), selected(), catalog, rooms, save, edit(uid), $ }
@@ -97,7 +98,6 @@ export function initProducts(deps) {
   addEventListener('keydown', (e) => { if (e.code === 'Escape') $('#listModal').hidden = true; });
   $('#listPrint').onclick = () => print();
   $('#listCsv').onclick = () => {
-    const a = el('a', null, { href: URL.createObjectURL(new Blob([toCsv(listRows(D.items(), D.catalog, D.rooms))], { type: 'text/csv;charset=utf-8' })), download: `urun-listesi-${today()}.csv` });
-    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    downloadBlob(`urun-listesi-${today()}.csv`, new Blob([toCsv(listRows(D.items(), D.catalog, D.rooms))], { type: 'text/csv;charset=utf-8' }));
   };
 }

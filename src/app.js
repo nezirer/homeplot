@@ -1545,11 +1545,7 @@ function buildUI() {
   $('#skipTools').onclick = (e) => { e.preventDefault(); (mode === 3 ? $('#mapCtl button, .tabs button') : $('#tools button.on') || $('#tools button'))?.focus(); };
   $('#shot').onclick = () => { // render and read back in the same task, so no preserveDrawingBuffer is needed
     renderFrame();
-    renderer.domElement.toBlob((b) => {
-      const a = document.createElement('a'); a.href = URL.createObjectURL(b);
-      a.download = `ev-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.png`; a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    }, 'image/png');
+    renderer.domElement.toBlob((b) => downloadBlob(`ev-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.png`, b), 'image/png');
   };
   $('#lockBtn').onclick = toggleLock;
   const ss = $('#selSwatches');
@@ -1595,11 +1591,7 @@ function buildUI() {
     } catch (err) { flash('Proje yedeği alınamadı: ' + err.message); }
     finally { button.disabled = false; }
   };
-  $('#export').onclick = () => {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }));
-    a.download = 'ev-tasarim.json'; a.click(); URL.revokeObjectURL(a.href);
-  };
+  $('#export').onclick = () => downloadBlob('ev-tasarim.json', new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }));
   $('#import').onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
     try {
@@ -1845,9 +1837,7 @@ async function exportUserModels() {
   const rows = await allModels();
   if (!rows.length) return flash('Bu tarayıcıda eklenmiş model yok.');
   const models = await Promise.all(rows.map(async ({ meta, buf }) => ({ meta, glb: await toB64(buf) })));
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify({ format: PACK, models })], { type: 'application/json' }));
-  a.download = 'ev-modeller.json'; a.click(); URL.revokeObjectURL(a.href);
+  downloadBlob('ev-modeller.json', new Blob([JSON.stringify({ format: PACK, models })], { type: 'application/json' }));
 }
 async function importUserModels(f) {
   if (!f) return;
