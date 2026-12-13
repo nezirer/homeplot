@@ -15,6 +15,7 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { parseRequest } from './reqparse.js';
+import { createMirror, pickNotes } from './notes-mirror.js';
 import { WALL_H, WALLS, OPENINGS, ROOMS, DEFAULT_ITEMS, PLAN, PLAN_ETAG, PROJECT, applyPlan } from './plan.js';
 import { keys as projectKeys, HOME } from './projects.js';
 import { CATALOG, DETAIL, mat, loadModels, loadGlb, parseGlb, registerUserModel, unregisterUserModel } from './catalog.js';
@@ -1986,10 +1987,11 @@ function renderNotes() {
     list.append(b);
   }
 }
-function notesText() {
+const noteLine = (n) => {
   const f = (v) => v.toFixed(2);
-  return ['# Ev notları', ...notes().map((n) => `${n.id}. [${NOTE_KINDS[n.kind]}${n.done ? ', yapıldı' : ''}] ${roomOf(n)} — ${n.text.trim() || '(boş)'}${n.photos?.length ? ` [fotoğraf: ${n.photos.map((p) => `${NOTES_DIR}${p}.jpg`).join(', ')}]` : ''}\n   konum x ${f(n.x)}, z ${f(n.z)}, yükseklik ${f(n.y)} m · görünüm ${JSON.stringify(n.view)}`)].join('\n');
-}
+  return `${n.id}. [${NOTE_KINDS[n.kind]}${n.done ? ', yapıldı' : ''}] ${roomOf(n)} — ${n.text.trim() || '(boş)'}${n.photos?.length ? ` [fotoğraf: ${n.photos.map((p) => `${NOTES_DIR}${p}.jpg`).join(', ')}]` : ''}\n   konum x ${f(n.x)}, z ${f(n.z)}, yükseklik ${f(n.y)} m · görünüm ${JSON.stringify(n.view)}`;
+};
+const notesText = () => ['# Ev notları', ...notes().map(noteLine)].join('\n');
 async function copyNotes() {
   if (!notes().length) return flash('Kopyalanacak not yok.');
   try { await navigator.clipboard.writeText(notesText()); flash('Notlar panoya kopyalandı — sohbete yapıştırabilirsin.'); }
@@ -2005,14 +2007,18 @@ const NOTES_DIR = PROJECT === HOME ? 'notlar/' : `notlar/${PROJECT}/`, MIRROR = 
 const putNoteFile = (name, body) => !MIRROR ? Promise.resolve(false) : fetch(NOTES_DIR + name, { method: 'PUT', body }).then((r) => r.ok, () => false);
 // Mirror writes are skipped when the text is unchanged. An empty list is written only once this tab knew a non-empty one
 // (the last note/request was removed, or an undo took it away): a browser without the house's notes must not wipe the file.
-const mirrored = {};
-function mirror(name, text, any) {
-  if (!MIRROR || mirrored[name] === text || (!any && mirrored[name] == null)) return;
-  mirrored[name] = text;
-  putNoteFile(name, text).then((ok) => { if (!ok && mirrored[name] === text) delete mirrored[name]; });
-}
+const lsDel = (n) => `ev-mirror-del:${PROJECT}:${n}`;
+const mirrorQ = createMirror({ put: putNoteFile, intent: {
+  get: (n) => { try { return !!localStorage.getItem(lsDel(n)); } catch { return false; } },
+  set: (n) => { try { localStorage.setItem(lsDel(n), '1'); } catch { /* storage full or blocked: only the close-time safety is lost */ } },
+  clear: (n) => { try { localStorage.removeItem(lsDel(n)); } catch { /* as above */ } } } });
+const mirror = (name, text, any) => { if (MIRROR) mirrorQ.write(name, text, any); };
 let notesTimer = 0;
-function syncNotesFile() { clearTimeout(notesTimer); notesTimer = setTimeout(() => mirror('notlar.md', notesText(), notes().length > 0), 800); }
+function syncNotesFile() {
+  clearTimeout(notesTimer);
+  if (MIRROR && !notes().length) mirrorQ.intend('notlar.md'); // survives closing the tab before the timer runs
+  notesTimer = setTimeout(() => mirror('notlar.md', notesText(), notes().length > 0), 800);
+}
 async function syncPhotosToFolder() { // one-off upload of photos added before the folder existed
   for (const id of [...notes(), ...reqs()].flatMap((n) => n.photos || [])) {
     if (!MIRROR) return; // a tab that does not mirror needs no HEAD requests either
@@ -2321,9 +2327,15 @@ initProducts({ items: () => state.items, selected: () => selected, catalog: CATA
   edit: (uid) => { if (mode === 3) setMode(2); select(uid); $('#sel-link').focus(); } }); // "link ekle" in the list
 bindNoteBox();
 initAI({ page: 'app', project: PROJECT, flash, notesInput: async () => { // the fix-notes job's input: works without the notlar/ mirror
-  const open = notes().filter((n) => !n.done), photos = [];
-  for (const id of open.flatMap((n) => n.photos || []).slice(0, 12)) { const d = await photoData(id).catch(() => null); if (d) photos.push({ name: id + '.jpg', data: d }); }
-  return { notes: notesText().slice(0, 50000), photos, open: open.length };
+  const open = notes().filter((n) => !n.done), pick = pickNotes(open, noteLine), photos = [];
+  for (const id of pick.photos) {
+    const d = await photoData(id).catch((e) => { throw new Error(`Not fotoğrafı okunamadı (${id}): ${e?.message || e}`); });
+    if (!d) throw new Error(`Not fotoğrafı bu tarayıcıda yok (${id}); notu açıp fotoğrafı çıkar ya da yeniden ekle.`);
+    photos.push({ name: id + '.jpg', data: d });
+  }
+  // the notlar.md mirror is what an older job run would have read: tell when it differs from this browser's notes
+  const disk = MIRROR ? await fetch(NOTES_DIR + 'notlar.md', { cache: 'no-store' }).then((r) => (r.ok ? r.text() : null), () => null) : null;
+  return { notes: pick.text, photos, open: open.length, omittedNotes: pick.omittedNotes, omittedPhotos: pick.omittedPhotos, stale: disk != null && disk.trim() !== '' && disk !== notesText() };
 } }); // ⚙ Yapay zekâ, jobs dock, notes fix button
 { // header: which project is open (B2)
   const b = $('#brand'), name = PLAN.name || PROJECT;
@@ -2333,7 +2345,7 @@ initAI({ page: 'app', project: PROJECT, flash, notesInput: async () => { // the 
 initVariants({ store: variants, save: () => save(false), design: () => JSON.stringify(state), fresh: () => JSON.stringify(freshState()), switchTo: switchVariant, capture: captureVariants, mode: () => mode, flash });
 onSaved = () => { stopPT(); R.lamps(); syncUndo(); syncNotesFile(); syncReqFile(); };
 // ev's istekler.md is taken as current at start (only changes are written); a copied project gets its istekler.md at once
-if (PROJECT === HOME && reqs().length) mirrored['istekler.md'] = reqText();
+if (PROJECT === HOME && reqs().length) mirrorQ.seed('istekler.md', reqText());
 syncPhotosToFolder(); syncNotesFile(); syncReqFile();
 buildWalls();
 buildRooms();

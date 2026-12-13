@@ -406,8 +406,10 @@ test('fix-notes (claude-code): edits a copy, the server validates and applies it
     const notes = path.join(ROOT, 'notlar', pid);
     try {
       fs.mkdirSync(notes, { recursive: true });
-      fs.writeFileSync(path.join(notes, 'notlar.md'), '1. [Yapılacak] Oda — tavan 2.6 m olsun\n');
+      fs.writeFileSync(path.join(notes, 'notlar.md'), '1. [Yapılacak] Oda — tavan 2.6 m olsun [fotoğraf: notlar/' + pid + '/n1-a.jpg]\n2. [Yapılacak, yapıldı] Oda — eski [fotoğraf: notlar/' + pid + '/n2-done.jpg]\n');
       fs.writeFileSync(path.join(notes, 'n1-a.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+      fs.writeFileSync(path.join(notes, 'n2-done.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+      fs.writeFileSync(path.join(notes, 'n3-orphan.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
       fs.writeFileSync(path.join(notes, 'istekler.md'), 'not for this job\n');
       const planPath = path.join(ROOT, 'projects', pid, 'plan.json'), original = fs.readFileSync(planPath, 'utf8');
       const snap = repoSnapshot();
@@ -439,6 +441,15 @@ test('fix-notes (claude-code): edits a copy, the server validates and applies it
       assert.equal(JSON.parse(fs.readFileSync(planPath, 'utf8')).wallH, 2.9);
       // the first job's plan was replaced since: its undo is refused
       assert.equal((await fetch(`${s.base}/api/jobs/${j.id}/undo`, { method: 'POST' })).status, 409);
+      // a stale non-empty notlar.md does not win over the notes the browser sent
+      fs.writeFileSync(path.join(notes, 'notlar.md'), '1. [Yapılacak] Oda — tavan 9 m olsun\n');
+      const r4 = await fetch(s.base + '/api/jobs', { method: 'POST', body: JSON.stringify({ kind: 'fix-notes', project: pid,
+        input: { notes: '1. [Yapılacak] Oda — tavan 2.6 m olsun' } }) });
+      const j4 = await until((await r4.json()).id, undefined, s.base);
+      assert.equal(j4.state, 'done', JSON.stringify(j4));
+      assert.deepEqual(JSON.parse(JSON.parse(fs.readFileSync(planPath, 'utf8')).notes[0]).files, ['notlar.md', 'plan.json']);
+      assert.equal(JSON.parse(fs.readFileSync(planPath, 'utf8')).wallH, 2.6);
+      await put({ ...JSON.parse(fs.readFileSync(planPath, 'utf8')), wallH: 2.9, notes: [] });
       // no notes mirror (project never opened on localhost): the notes and photos the browser sent are used
       fs.rmSync(notes, { recursive: true, force: true });
       const r3 = await fetch(s.base + '/api/jobs', { method: 'POST', body: JSON.stringify({ kind: 'fix-notes', project: pid,
