@@ -48,6 +48,17 @@ export function groupByRoom(rows) {
 // Which optional columns have a value in any row (the printout drops the empty ones).
 export const usedColumns = (rows) => ({ brand: rows.some((r) => r.brand), price: rows.some((r) => r.price != null), link: rows.some((r) => isHttpUrl(r.link)) });
 
+// A typed price: "12500", "12.500", "12.500,50", "1250,5", "₺ 3 400" (Turkish thousands dot, decimal comma).
+// '' = no price (undefined); anything else that is not a number >= 0 = null (invalid).
+export function parsePrice(s) {
+  let t = String(s).replace(/[\s₺]|TL/gi, '');
+  if (t === '') return undefined;
+  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
+  else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');
+  const n = /^\d+(\.\d+)?$/.test(t) ? Number(t) : NaN;
+  return Number.isFinite(n) ? n : null;
+}
+
 // Short link text: the host without "www.".
 export const linkLabel = (url) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; } };
 

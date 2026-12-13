@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ROOMS } from '../src/plan.js';
-import { isHttpUrl, roomAt, productInfo, listRows, totals, toCsv, groupByRoom, usedColumns, linkLabel } from '../src/shoplist.js';
+import { isHttpUrl, roomAt, productInfo, listRows, totals, toCsv, groupByRoom, usedColumns, linkLabel, parsePrice } from '../src/shoplist.js';
 
 const CAT = {
   sofa: { name: 'Kanepe', w: 2.6, d: 1, h: 0.72, link: 'https://ornek.com/kanepe', price: 20000 },
@@ -71,4 +71,10 @@ test('same model in different colours stays on separate rows, with the colour', 
 test('CSV writes 12.5 as 12,5 so Turkish Excel reads a number', () => {
   const [, l] = toCsv([{ room: 'A', name: 'B', w: 1, d: 1, h: 1, qty: 2, brand: '', color: '', price: 12.5, link: '' }]).split('\r\n');
   assert.equal(l, 'A;B;1 × 1 × 1;;2;;12,5;25;');
+});
+
+test('typed prices: Turkish thousands dot and decimal comma', () => {
+  for (const [s, want] of [['12500', 12500], ['12.500', 12500], ['1.250.000', 1250000], ['12.500,50', 12500.5], ['1250,5', 1250.5], ['₺ 3 400', 3400], ['3400 TL', 3400], ['12.5', 12.5], ['0', 0]]) assert.equal(parsePrice(s), want, s);
+  assert.equal(parsePrice('  '), undefined);
+  for (const s of ['-5', 'abc', '1,2,3', '12..5']) assert.equal(parsePrice(s), null, s);
 });

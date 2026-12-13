@@ -2306,8 +2306,7 @@ window.ev = { photo: photoData, get notes() { return notesText(); }, get state()
 
 // ---------- go ----------
 buildUI();
-initProducts({ items: () => state.items, selected: () => selected, catalog: CATALOG, rooms: ROOMS, save, $, variantName: () => variants.index().list.find((v) => v.id === variants.active())?.name,
-  edit: (uid) => { if (mode === 3) setMode(2); select(uid); $('#sel-link').focus(); } }); // "link ekle" in the list
+initProducts({ items: () => state.items, selected: () => selected, catalog: CATALOG, rooms: ROOMS, save, $, variantName: () => variants.index().list.find((v) => v.id === variants.active())?.name });
 bindNoteBox();
 initAI({ page: 'app', project: PROJECT, flash, notesInput: async () => { // the fix-notes job's input: works without the notlar/ mirror
   const open = notes().filter((n) => !n.done), pick = pickNotes(open, noteLine), photos = [];
