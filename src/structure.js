@@ -413,6 +413,7 @@ async function put(body, etag, keepalive = false) {
   });
   if (r.status === 412) {
     conflicted = true;
+    window.evPlanConflict = true; // no live reload while the unsaved edit waits to be downloaded (index.html)
     throw new Error('Plan başka bir yerde değişti. Değişikliklerini Yapı → Kaydedilemeyen değişiklik bölümünde bulabilirsin.');
   }
   if (!r.ok) throw new Error('HTTP ' + r.status);

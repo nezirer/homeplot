@@ -88,9 +88,17 @@ export async function exportPresentation(id, name, sheet, rows) {
   downloadBlob(`${id}-sunum.html`, new Blob([html], { type: 'text/html;charset=utf-8' }));
 }
 
-export async function exportProject(id, plan, catalog, sheet, shopping) {
+// live = { variant, state }: the tab's design in memory, used over the stored one (a failed save leaves storage behind).
+export async function exportProject(id, plan, catalog, sheet, shopping, live) {
   plan = JSON.parse(JSON.stringify(plan));
   const { index, designs } = designData(id);
+  if (live) {
+    const s = JSON.parse(JSON.stringify(live.state));
+    if (live.variant !== 'main' && designs.main) {
+      for (const k of ['notes', 'requests']) if (k in s) { designs.main[k] = s[k]; delete s[k]; } // the house's, kept in main
+    }
+    designs[live.variant] = s;
+  }
   const used = new Set([...plan.defaultItems, ...Object.values(designs).flatMap((state) => state.items)].map(({ type }) => type));
   const local = new Map((await allModels()).map((m) => [m.meta.id, m]));
   const models = [];

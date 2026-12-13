@@ -25,7 +25,7 @@ loadCatalogProducts(CATALOG);
 import { migrate, freshState as fresh, OLD_WALL_COLOR, mm, shiftSnapshot, addShift, importDesign } from './state.js';
 import { initProducts, renderProductFields } from './products.js';
 import { renumberPaint, cutIndexed, copyIndexed, pickFace, roomWallFaces } from './structure-geo.js';
-import { variantStore } from './variants.js';
+import { variantStore, VariantConflict } from './variants.js';
 import { initVariants } from './variants-ui.js';
 import * as measure from './measure.js';
 import * as structure from './structure.js';
@@ -73,6 +73,10 @@ const stateDeps = {
 const freshState = () => ({ ...fresh(stateDeps), notes: [] });
 const blankState = () => ({ ...freshState(), ...variants.shared() }); // a variant without a save keeps the house's notes/requests
 let loadError = null; // shown via flash() once the UI exists
+// Why the design is not in browser storage right now (null = saved). Shown in the hint bar until a save works again;
+// while set, live reload waits (window.evUnsaved) and closing the tab asks first.
+let saveProblem = null, uiUp = false;
+const keepKeys = new Set(); // unreadable saves that could not be copied: never overwritten (load)
 let state = load() || blankState();
 if (state.notes) state.notes = state.notes.filter((n) => n.text?.trim() || n.photos?.length); // an empty pin left open at reload = misclick (saved with the next save)
 const history = [], future = [];
@@ -94,15 +98,36 @@ function load(id) { // id: a design variant (default: the active one)
     return migrate(s, stateDeps);
   } catch (err) { // keep the unreadable save: the next save() would overwrite STORE
     console.error('load failed', err);
-    try { localStorage.setItem(variants.key(id) + '-unreadable-' + Date.now(), localStorage.getItem(variants.key(id))); } catch {}
-    loadError = 'Kayıt okunamadı, yedeklendi; başlangıç planı açıldı.';
+    const k = variants.key(id), raw = localStorage.getItem(k), copy = k + '-unreadable-' + Date.now();
+    try { localStorage.setItem(copy, raw); } catch {}
+    if (localStorage.getItem(copy) === raw) loadError = 'Kayıt okunamadı, yedeklendi; başlangıç planı açıldı.';
+    else { // no room for the copy: the unreadable save is the only one, so this tab never writes over it
+      keepKeys.add(k);
+      loadError = 'Kayıt okunamadı ve depolama dolu olduğu için yedeklenemedi. Eski kayıt korunuyor; bu sekmedeki değişiklikler kaydedilmeyecek.';
+    }
     return null;
   }
 }
+function persist() {
+  let problem = null;
+  if (keepKeys.has(variants.key())) problem = 'Kayıt okunamadı ve korunuyor: değişiklikler kaydedilmiyor. ⋯ → Tasarımı dışa aktar ile indir.';
+  else try { variants.write(lastSaved); } catch (err) {
+    console.error('save failed', err);
+    problem = err instanceof VariantConflict
+      ? 'Bu tasarım başka bir sekmede değişti; buradaki değişiklikler kaydedilmedi. ⋯ → Tasarımı dışa aktar ile indir, sonra sayfayı yenile.'
+      : 'Tasarım kaydedilemedi (tarayıcı depolaması dolu ya da kapalı). ⋯ → Tasarımı dışa aktar ile indir.';
+  }
+  const was = saveProblem;
+  saveProblem = problem; window.evUnsaved = !!problem;
+  const say = (m) => { if (uiUp) flash(m); else loadError ??= m; }; // flash() needs the UI (flashTimer)
+  if (problem) say(problem); else if (was) say('Tasarım yeniden kaydedildi.');
+  return !problem;
+}
+addEventListener('beforeunload', (e) => { if (saveProblem) e.preventDefault(); });
 function save(pushHistory = true) {
   if (pushHistory) recordDesignEdit();
   lastSaved = JSON.stringify(state);
-  try { variants.write(lastSaved); } catch { /* private mode: keep in memory only */ }
+  persist();
   onSaved();
 }
 let onSaved = () => {}; // set once the UI exists
@@ -916,7 +941,7 @@ const TOOL_HINTS = {
 };
 const WALK_TOUCH = 'Gez: parmakla sürükle = bak · sağ alttaki oklarla yürü · 1 / 2 sekmeleriyle çık';
 const hintText = () => (mode !== 3 && TOOL_HINTS[tool]) || (mode === 3 && COARSE.matches ? WALK_TOUCH : HINTS[mode]);
-function showHint() { clearTimeout(flashTimer); const h = $('#hint'); h.textContent = hintText(); h.classList.remove('flash'); }
+function showHint() { clearTimeout(flashTimer); const h = $('#hint'); h.textContent = saveProblem || hintText(); h.classList.toggle('flash', !!saveProblem); }
 let enteredWalk = false;
 function setMode(m) {
   const was = mode;
@@ -1294,7 +1319,7 @@ function restore(from, to) {
   to.push({ snapshot: lastSaved, order: entry.order });
   state = JSON.parse(entry.snapshot);
   lastSaved = JSON.stringify(state);
-  try { variants.write(lastSaved); } catch {}
+  persist();
   applyAll(); onSaved(); // same hooks as save(): lamps, undo buttons, notlar.md / istekler.md mirror
   const gone = missing() - before; // items of a user GLB deleted since came back: kept in the save, not shown
   if (gone > 0) flash(`${gone} eşyanın modeli bu tarayıcıda yok (silinmiş); görünmüyor. Modeli yeniden eklersen geri gelir.`);
@@ -1573,8 +1598,8 @@ function buildUI() {
     if (button.disabled) return;
     button.disabled = true;
     try {
-      variants.write(JSON.stringify(state));
-      await exportProject(PROJECT, PLAN, CATALOG, sheet(), toCsv(shopping()));
+      lastSaved = JSON.stringify(state); persist(); // a failed write is shown; the backup takes this tab's design from memory
+      await exportProject(PROJECT, PLAN, CATALOG, sheet(), toCsv(shopping()), { variant: variants.active(), state });
       flash('Proje yedeği hazır.');
     } catch (err) { flash('Proje yedeği alınamadı: ' + err.message); }
     finally { button.disabled = false; }
@@ -2364,6 +2389,7 @@ fitPlan(); fit3D();
 setMode(1);
 setQuality((() => { try { return localStorage.getItem('ev-quality'); } catch { return null; } })() || 'hq');
 syncUndo();
+uiUp = true;
 if (loadError) flash(loadError);
 function renderFrame() {
   if (R.on) return; // the render runs in its own modal; the main view rests

@@ -918,7 +918,7 @@
       if (g !== gen) return;
       if (v === null) v = n;
       else if (localStorage.getItem('ev-livereload') === '0') v = n; // turned off in ⚙ Ayarlar
-      else if (n !== v && !window.evHold && !window.evCatalogSubmitting && !document.querySelector('.catalog-dialog[open]') && !document.activeElement?.matches('input, textarea, select, [contenteditable]')) location.reload();
+      else if (n !== v && !window.evHold && !window.evUnsaved && !window.evPlanConflict && !window.evCatalogSubmitting && !document.querySelector('.catalog-dialog[open]') && !document.activeElement?.matches('input, textarea, select, [contenteditable]')) location.reload();
     } catch {}
   }, 1000);
 })();
