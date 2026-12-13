@@ -39,15 +39,15 @@ test('identical items group into one row with a count, sorted by room', () => {
   assert.deepEqual(totals(rows), { sum: 20100, unpriced: 3 });
 });
 
-test('CSV: BOM, ; separator, escaping, plain-number prices', () => {
+test('CSV: BOM, ; separator, escaping, decimal-comma prices', () => {
   const csv = toCsv([
-    { room: 'Salon', name: 'A;B', w: 1, d: 2, h: 3, qty: 2, brand: 'say "hi"\nline', price: 1250.5, link: 'https://x.com/?a=1;b' },
+    { room: 'Salon', name: 'A;B', w: 1, d: 2, h: 3, qty: 2, brand: 'say "hi"\nline', price: 1250.5, color: '#ff0000', link: 'https://x.com/?a=1;b' },
     { room: 'Hol', name: 'C', w: 1, d: 1, h: 1, qty: 1, brand: '', price: null, link: '' },
   ]);
   assert.ok(csv.startsWith('﻿Oda;Ürün;'));
   const [, a, b] = csv.split('\r\n');
-  assert.equal(a, 'Salon;"A;B";1 × 2 × 3;2;"say ""hi""\nline";1250.5;2501;"https://x.com/?a=1;b"');
-  assert.equal(b, 'Hol;C;1 × 1 × 1;1;;;;');
+  assert.equal(a, 'Salon;"A;B";1 × 2 × 3;#ff0000;2;"say ""hi""\nline";1250,5;2501;"https://x.com/?a=1;b"');
+  assert.equal(b, 'Hol;C;1 × 1 × 1;;1;;;;');
 });
 
 test('rooms group with subtotals; empty optional columns are detected; link label is the host', () => {
@@ -57,4 +57,18 @@ test('rooms group with subtotals; empty optional columns are detected; link labe
   assert.deepEqual(usedColumns(rows), { brand: false, price: true, link: true });
   assert.deepEqual(usedColumns(listRows([items[0]], CAT, ROOMS)), { brand: false, price: false, link: false });
   assert.equal(linkLabel('https://www.ikea.com.tr/urun/x?y=1'), 'ikea.com.tr');
+});
+
+test('same model in different colours stays on separate rows, with the colour', () => {
+  const cat = { sofa: { ...CAT.sofa, color: '#aa0000' } };
+  const items = [{ uid: 1, type: 'sofa', x: -2, z: 2 }, { uid: 2, type: 'sofa', x: -2, z: 2, color: '#0000aa' }, { uid: 3, type: 'sofa', x: -2, z: 2, color: '#aa0000' }];
+  const rows = listRows(items, cat, ROOMS);
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows.map((r) => [r.color, r.qty]).sort(), [['#0000aa', 1], ['#aa0000', 2]]);
+  assert.ok(toCsv(rows).includes('#0000aa'));
+});
+
+test('CSV writes 12.5 as 12,5 so Turkish Excel reads a number', () => {
+  const [, l] = toCsv([{ room: 'A', name: 'B', w: 1, d: 1, h: 1, qty: 2, brand: '', color: '', price: 12.5, link: '' }]).split('\r\n');
+  assert.equal(l, 'A;B;1 × 1 × 1;;2;;12,5;25;');
 });

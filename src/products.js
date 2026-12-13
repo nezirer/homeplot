@@ -68,7 +68,9 @@ function renderList() {
         b.onclick = () => { $('#listModal').hidden = true; D.edit(r.uids[0]); };
         link.append(b);
       }
-      tr.append(el('td', r.name), el('td', `${r.w} × ${r.d} × ${r.h}`, { className: 'num' }), el('td', r.qty, { className: 'num' }), el('td', r.brand, { className: 'c-brand' }), price, link);
+      const name = el('td', r.name);
+      if (r.color) name.append(el('span', null, { className: 'sw', title: r.color, style: `display:inline-block;width:.8em;height:.8em;margin-left:.4em;border:1px solid #888;border-radius:50%;background:${/^#[0-9a-f]{3,8}$/i.test(r.color) ? r.color : 'none'}` }));
+      tr.append(name, el('td', `${r.w} × ${r.d} × ${r.h}`, { className: 'num' }), el('td', r.qty, { className: 'num' }), el('td', r.brand, { className: 'c-brand' }), price, link);
       ['', 'Ölçü (cm)', 'Adet', 'Marka', 'Fiyat', ''].forEach((l, i) => { if (l) tr.cells[i].dataset.l = l; }); // phone: cards with these labels
       body.append(tr);
     }

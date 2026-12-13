@@ -6,7 +6,7 @@ export function passageRoute(plan, items, start, end, width = 0.8) {
   const radius = width / 2, step = 0.1, cells = 20000;
   const rooms = plan.rooms.map(([, , pts]) => pts);
   const openings = plan.openings.map((o) => hostWall(plan, o));
-  const portals = [], solids = [...items];
+  const portals = [], solids = [...items], hubs = [];
   for (const [wi, wall] of plan.faceWalls.entries()) {
     const f = frame(wall);
     if (!(f.L > 0.01)) continue;
@@ -22,6 +22,7 @@ export function passageRoute(plan, items, start, end, width = 0.8) {
       if (b <= a) continue;
       if (a > from) solids.push(rect(from, a));
       portals.push(rect(a, b, 0.07).flat());
+      for (const d of [-0.1, f.t / 2, f.t + 0.1]) hubs.push(at((a + b) / 2, d)); // off-grid centres: a narrow gap is passable only there
       from = Math.max(from, b);
     }
     if (from < f.L) solids.push(rect(from, f.L));
@@ -30,10 +31,8 @@ export function passageRoute(plan, items, start, end, width = 0.8) {
   if (!floors.length) return { path: null };
   const points = floors.flatMap((p) => p.filter((_, i) => i % 2 === 0));
   const ys = floors.flatMap((p) => p.filter((_, i) => i % 2));
-  const x0 = Math.min(...points, start[0], end[0]), y0 = Math.min(...ys, start[1], end[1]);
-  const cols = Math.ceil((Math.max(...points, start[0], end[0]) - x0) / step) + 1;
-  const rows = Math.ceil((Math.max(...ys, start[1], end[1]) - y0) / step) + 1;
-  if (cols * rows > cells) return { path: null, tooLarge: true };
+  const fx0 = Math.min(...points, start[0], end[0]), fy0 = Math.min(...ys, start[1], end[1]);
+  const fx1 = Math.max(...points, start[0], end[0]), fy1 = Math.max(...ys, start[1], end[1]);
   const obstacles = solids.map((p) => ({
     poly: p.flat(), edges: edgesOf([p]),
     x0: Math.min(...p.map(([x]) => x)) - radius, x1: Math.max(...p.map(([x]) => x)) + radius,
@@ -47,24 +46,57 @@ export function passageRoute(plan, items, start, end, width = 0.8) {
       return Math.hypot(x - a - t * dx, y - b - t * dy) < radius - 1e-6;
     });
   });
-  const cell = ([x, y]) => Math.round((y - y0) / step) * cols + Math.round((x - x0) / step);
-  const coord = (i) => [x0 + (i % cols) * step, y0 + Math.floor(i / cols) * step];
-  const a = cell(start), b = cell(end);
-  if (!open(...start) || !open(...end) || !open(...coord(a)) || !open(...coord(b))) return { path: null, endpoint: true };
-  const prev = new Int32Array(cols * rows).fill(-1), q = [a]; prev[a] = a;
-  for (let i = 0; i < q.length && prev[b] === -1; i++) {
-    const p = q[i], col = p % cols, [x, y] = coord(p);
-    for (const n of [col > 0 ? p - 1 : -1, col + 1 < cols ? p + 1 : -1, p - cols, p + cols]) {
-      if (n < 0 || n >= prev.length || prev[n] !== -1) continue;
-      const [nx, ny] = coord(n);
-      if (!open(nx, ny)) { prev[n] = -2; continue; }
-      if (!open((x + nx) / 2, (y + ny) / 2)) continue;
-      prev[n] = p; q.push(n);
-    }
+  if (!open(...start) || !open(...end)) return { path: null, endpoint: true };
+  // Search a box around start/end first and grow it only when no route is found (a far door zone must not make a short route "too large").
+  for (let pad = 2; ; pad *= 2) {
+    const x0 = Math.max(fx0, Math.min(start[0], end[0]) - pad), y0 = Math.max(fy0, Math.min(start[1], end[1]) - pad);
+    const x1 = Math.min(fx1, Math.max(start[0], end[0]) + pad), y1 = Math.min(fy1, Math.max(start[1], end[1]) + pad);
+    const cols = Math.ceil((x1 - x0) / step) + 1, rows = Math.ceil((y1 - y0) / step) + 1;
+    if (cols * rows > cells) return { path: null, tooLarge: true };
+    const path = search(x0, y0, cols, rows);
+    if (path) return { path };
+    if (x0 <= fx0 && y0 <= fy0 && x1 >= fx1 && y1 >= fy1) return { path: null };
   }
-  if (prev[b] < 0) return { path: null };
-  const path = [end];
-  for (let p = b; p !== a; p = prev[p]) path.push(coord(p));
-  path.push(coord(a), start);
-  return { path: path.reverse() };
+  function search(x0, y0, cols, rows) {
+    const n0 = cols * rows, pts = [...hubs.filter(([x, y]) => open(x, y))];
+    const coord = (i) => (i < n0 ? [x0 + (i % cols) * step, y0 + Math.floor(i / cols) * step] : pts[i - n0]);
+    const cell = ([x, y]) => Math.round((y - y0) / step) * cols + Math.round((x - x0) / step);
+    const clear = ([x, y], [u, v]) => { const n = Math.ceil(Math.hypot(u - x, v - y) / 0.025); for (let k = 1; k < n; k++) if (!open(x + (u - x) * k / n, y + (v - y) * k / n)) return false; return true; };
+    const links = pts.map((h, k) => {
+      const near = [], c = cell(h);
+      for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+        const i = c + dy * cols + dx;
+        if (i >= 0 && i < n0 && Math.abs(((i % cols) - (c % cols))) <= 4) near.push(i);
+      }
+      const ok = near.filter((i) => open(...coord(i)) && Math.hypot(...coord(i).map((v, j) => v - h[j])) < 0.4 && clear(h, coord(i)));
+      pts.forEach((o, m) => { if (m !== k && Math.hypot(o[0] - h[0], o[1] - h[1]) < 0.6 && clear(h, o)) ok.push(n0 + m); });
+      return ok;
+    });
+    const extra = new Map(); // grid node -> hubs linked to it
+    links.forEach((l, k) => l.forEach((i) => { if (i < n0) (extra.get(i) ?? extra.set(i, []).get(i)).push(n0 + k); }));
+    const nodes = n0 + pts.length;
+    const s0 = cell(start), t0 = cell(end);
+    if (s0 < 0 || t0 < 0 || s0 >= n0 || t0 >= n0 || !open(...coord(s0)) || !open(...coord(t0))) return null;
+    const prev = new Int32Array(nodes).fill(-1), q = [s0]; prev[s0] = s0;
+    for (let i = 0; i < q.length && prev[t0] === -1; i++) {
+      const p = q[i];
+      let nb;
+      if (p >= n0) nb = links[p - n0];
+      else {
+        const col = p % cols, [x, y] = coord(p);
+        nb = [col > 0 ? p - 1 : -1, col + 1 < cols ? p + 1 : -1, p - cols, p + cols].filter((n) => {
+          if (n < 0 || n >= n0 || prev[n] !== -1) return false;
+          const [nx, ny] = coord(n);
+          if (!open(nx, ny)) { prev[n] = -2; return false; }
+          return open((x + nx) / 2, (y + ny) / 2);
+        }).concat(extra.get(p) ?? []);
+      }
+      for (const n of nb) if (prev[n] === -1) { prev[n] = p; q.push(n); }
+    }
+    if (prev[t0] < 0) return null;
+    const path = [end];
+    for (let p = t0; p !== s0; p = prev[p]) path.push(coord(p));
+    path.push(coord(s0), start);
+    return path.reverse();
+  }
 }
