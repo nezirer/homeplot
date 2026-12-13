@@ -474,7 +474,8 @@ export function initNewPhoto(form) {
     fields.hidden = !photo;
     const go = $('#newGo'), bad = photo && scaleReport(marks).bad; // start.js owns the button text
     if (form.elements.kind.value !== 'dxf') { // dxf-ui.js owns the button for DXF
-      go.disabled = photo && (!st.usable || bad || adding > 0); // adding = images still being shrunk go.title = photo && !st.usable ? st.reason : bad ? 'Ölçüler tutarsız: Ölçek listesinde yanlış olanı sil' : '';
+      go.disabled = photo && (!st.usable || bad || adding > 0); // adding = images still being shrunk
+      go.title = photo && !st.usable ? st.reason : bad ? 'Ölçüler tutarsız: Ölçek listesinde yanlış olanı sil' : '';
     }
     const rl = $('#planRunner'), line = $('#planRunLine');
     line?.classList.toggle('bad', !st.usable);
