@@ -84,7 +84,7 @@ export function initNewDxf(form, { list, put, go }) {
   if (!document.getElementById('dxfCss')) { const st = document.createElement('style'); st.id = 'dxfCss'; st.textContent = CSS; document.head.append(st); }
   const box = $('#dxfFields'); box.innerHTML = HTML;
   const file = $('#dxfFile'), drop = $('#dxfDrop'), cv = $('#dxfCanvas'), err = (t) => { $('#dxfErr').textContent = t || ''; };
-  let bytes = null, fname = '', dxf = null, roles = new Map(), hidden = new Set(), res = null, view = null, unitsOver = null;
+  let seq = 0, bytes = null, fname = '', dxf = null, roles = new Map(), hidden = new Set(), res = null, view = null, unitsOver = null;
 
   // current step of the strip; the AI bar sits in the red callout when the result is poor, else folded in a details
   const setStep = (n) => [...$('#dxfSteps').children].forEach((li, i) => { li.classList.toggle('done', i + 1 < n); if (i + 1 === n) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current'); });
@@ -96,6 +96,7 @@ export function initNewDxf(form, { list, put, go }) {
   const on = () => form.elements.kind.value === 'dxf';
   const sync = () => {
     const d = on(); box.hidden = !d; form.classList.toggle('dxf', d); form.classList.toggle('wide', d && !!dxf); if (d && dxf) requestAnimationFrame(draw);
+    $('#dxfWidth').disabled = !(d && $('#dxfSingle').checked); // hidden fields must not block the form's validation
     if (d) { const go_ = $('#newGo'); go_.disabled = !dxf; go_.title = dxf ? '' : 'Önce bir DXF dosyası seç'; } // nothing to create before a file
   };
   form.addEventListener('change', (e) => { if (e.target.name === 'kind') sync(); });
@@ -104,13 +105,22 @@ export function initNewDxf(form, { list, put, go }) {
   // ---- file ----
   async function load(f) {
     if (!f) return;
-    err(''); $('#dxfHatchWarning').textContent = ''; drop.classList.remove('bad'); res = null; setPoor('');
+    const my = reset(); // drops the previous drawing at once: Oluştur stays off until this file is read; a late read of an older file is ignored
     if (f.size > MAX_BYTES) return err(`Dosya çok büyük (${fmt(f.size / 1048576)} MB; en çok 40 MB).`);
     fname = f.name || 'çizim.dxf';
-    try { bytes = new Uint8Array(await f.arrayBuffer()); } catch { return err('Dosya okunamadı.'); }
+    let buf; try { buf = new Uint8Array(await f.arrayBuffer()); } catch { return my === seq && err('Dosya okunamadı.'); }
+    if (my !== seq) return;
+    bytes = buf;
     unitsOver = null;
     if (!parse(true)) return;
     if (!form.elements.name.value.trim()) form.elements.name.value = fname.replace(/\.(dxf|dwg)$/i, '').slice(0, 80);
+  }
+  function reset() {
+    seq++; bytes = dxf = res = null; fname = ''; roles = new Map(); hidden = new Set(); err(''); drop.classList.remove('bad'); setPoor(''); setStep(1); $('#dxfStats').textContent = ''; showCheck(null);
+    $('#dxfHatchWarning').textContent = '';
+    $('#dxfSingle').checked = false; $('#dxfWidth').value = '10'; $('#dxfWidthLabel').hidden = true;
+    ['#dxfHead', '#dxfWrap', '#dxfBar', '#dxfAiMore', '#dxfSteps'].forEach((s) => { $(s).hidden = true; }); sync();
+    return seq;
   }
   function parse(fresh) {
     try { dxf = parseDXF(bytes, unitsOver ? { units: unitsOver } : {}); }
@@ -202,7 +212,7 @@ export function initNewDxf(form, { list, put, go }) {
     draw();
   }
   $('#dxfExtract').onclick = extract;
-  $('#dxfSingle').onchange = () => { $('#dxfWidthLabel').hidden = !$('#dxfSingle').checked; if (res) extract(); };
+  $('#dxfSingle').onchange = () => { $('#dxfWidthLabel').hidden = !$('#dxfSingle').checked; sync(); if (res) extract(); };
   $('#dxfWidth').onchange = () => { if (res || $('#dxfSingle').checked) extract(); };
   $('#dxfShowPlan').onchange = draw;
   $('#dxfFit').onclick = () => { view = null; draw(); };
@@ -329,10 +339,7 @@ export function initNewDxf(form, { list, put, go }) {
   };
 
   return {
-    reset() { bytes = dxf = res = null; fname = ''; roles = new Map(); hidden = new Set(); err(''); drop.classList.remove('bad'); setPoor(''); setStep(1); $('#dxfStats').textContent = ''; showCheck(null);
-      $('#dxfHatchWarning').textContent = '';
-      $('#dxfSingle').checked = false; $('#dxfWidth').value = '10'; $('#dxfWidthLabel').hidden = true;
-      ['#dxfHead', '#dxfWrap', '#dxfBar', '#dxfAiMore', '#dxfSteps'].forEach((s) => { $(s).hidden = true; }); sync(); },
+    reset,
     // Oluştur: writes the extracted plan as a new project and opens it. Errors stay in the dialog.
     async submit(name) {
       err('');
