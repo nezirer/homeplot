@@ -452,6 +452,7 @@ export function addOpening(plan, kind, x, y, dims = {}) {
   const a = freeAlong(plan, wi, local(f, x, y).along, w);
   if (a == null) return null;
   const p = clone(plan), o = [kind, ...onCentre(f, a), sill, w, h, openingRot(f)];
+  if (dims.style && kind !== 'P') o.push({ ...dims.style }); // optional appearance (opening-style.js), e.g. a sliding door card
   p.openings.push(o);
   if (hostWall(p, o) !== wi || crossesOpening(p, o)) return null; // another wall would claim it (overlapping walls): refuse rather than misplace
   return { plan: p, index: p.openings.length - 1, wall: wi };
