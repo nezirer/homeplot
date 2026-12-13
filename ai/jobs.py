@@ -29,6 +29,21 @@ MODEL_IMPORTS = re.compile(r"""^\s*import\s[^;]*?from\s+['"]([^'"]+)['"]""", re.
 MODEL_DENY = re.compile(r'\b(process|require|child_process|globalThis|global|eval|Function|fetch|XMLHttpRequest|WebSocket|Deno|Bun|import\s*\(|import\.meta)\b')
 
 
+def open_note_photos(text):
+    """Photo files named by the OPEN notes of a notlar.md (a note marked "yapıldı" sends none), at most NOTE_PHOTOS."""
+    out = []
+    for line in text.split('\n'):
+        m = re.match(r'^\d+\. \[([^\]]*)\]', line)
+        if not m or 'yapıldı' in m.group(1):
+            continue
+        for grp in re.findall(r'\[fotoğraf: ([^\]]*)\]', line):
+            for ref in grp.split(','):
+                n = ref.strip().rsplit('/', 1)[-1]
+                if NOTE_PHOTO.match(n) and n not in out:
+                    out.append(n)
+    return out[:NOTE_PHOTOS]
+
+
 class BadInput(Exception):
     pass
 
@@ -1234,15 +1249,16 @@ class Manager:
         self._current.id = jid
         d = os.path.join(self.dir, jid)
         notes_dir = self.notes_dir(project)
-        try:
-            with open(os.path.join(notes_dir, 'notlar.md'), encoding='utf-8') as f:
-                notes = f.read()
-        except OSError:
-            notes = ''
-        sent = not notes.strip() and bool(priv['input'].get('notes'))
-        if sent:  # no mirror (the project was never open in a localhost tab): the notes the browser sent
-            notes = priv['input']['notes']
-            self.log(jid, 'notes from the browser (no notlar.md mirror for this project)')
+        notes = priv['input'].get('notes') or ''
+        sent = bool(notes.strip())  # the text the user confirmed in the browser wins over a (possibly stale) notlar.md
+        if sent:
+            self.log(jid, 'notes from the browser')
+        else:
+            try:
+                with open(os.path.join(notes_dir, 'notlar.md'), encoding='utf-8') as f:
+                    notes = f.read()
+            except OSError:
+                notes = ''
         if not notes.strip():
             raise RuntimeError('this project has no notes (notlar.md is empty or missing)')
         plan_path = os.path.join(self.root, 'projects', project, 'plan.json')
@@ -1268,8 +1284,7 @@ class Manager:
                 for n in priv['files']:  # note-<n<id>-….jpg>, checked at submit
                     shutil.copyfile(os.path.join(d, n), os.path.join(work, n[5:]))
             else:
-                photos = sorted(n for n in (os.listdir(notes_dir) if os.path.isdir(notes_dir) else []) if NOTE_PHOTO.match(n))[:40]
-                for n in photos:
+                for n in open_note_photos(notes):
                     p = os.path.join(notes_dir, n)
                     if os.path.isfile(p) and not os.path.islink(p):
                         shutil.copyfile(p, os.path.join(work, n))

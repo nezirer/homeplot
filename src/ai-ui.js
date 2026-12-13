@@ -317,12 +317,17 @@ async function undoJob(j, btn) {
 function initAppHooks() {
   const fix = $('#noteFix');
   if (fix) fix.onclick = async () => {
-    const inp = notesInput ? await notesInput().catch(() => null) : null;
+    let inp = null;
+    if (notesInput) { try { inp = await notesInput(); } catch (e) { flash('Notlar hazırlanamadı: ' + (e?.message || e)); return; } }
     if (inp && !inp.open) { flash('Açık not yok: önce Not aracıyla plana not bırak.'); return; }
     const st = runnerStatus(await aiInfo(), 'fix-notes');
     if (!st.usable) { flash(st.reason); return; }
     const name = { codex: 'Codex’e', gemini: 'Gemini’ye' }[st.runner] || 'Claude Code’a';
-    if (!await ask(`Açık notlar ${name} verilsin mi? Notlara göre planı değiştirebilir. Sonucu beğenmezsen işin kartındaki "Önceki plana dön" eski planı geri getirir.`)) return;
+    const warn = [];
+    if (inp?.omittedNotes) warn.push(`Boyut sınırı yüzünden son ${inp.omittedNotes} açık not gönderilmeyecek.`);
+    if (inp?.omittedPhotos) warn.push(`${inp.omittedPhotos} fotoğraf gönderilmeyecek (en çok 12).`);
+    if (inp?.stale) warn.push('notlar.md bu tarayıcıdaki notlardan farklı; bu tarayıcıdaki açık notlar kullanılacak.');
+    if (!await ask(`${inp ? `${inp.open} açık not` : 'Açık notlar'} ${name} verilsin mi? ${warn.join(' ')} Notlara göre planı değiştirebilir. Sonucu beğenmezsen işin kartındaki "Önceki plana dön" eski planı geri getirir.`)) return;
     fix.disabled = true; const label = fix.textContent; fix.textContent = 'Gönderiliyor…';
     try { await startJob('fix-notes', inp ? { notes: inp.notes, ...(inp.photos?.length ? { photos: inp.photos } : {}) } : {}, { runner: st.runner }); flash('Notları uygulama işi başladı (Yapay zekâ işleri).'); }
     catch (e) { flash(e.message); }
