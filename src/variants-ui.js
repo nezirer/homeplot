@@ -62,7 +62,7 @@ export function initVariants(api) {
   let mode = 'slide', pos = 0.5, shot = null, view = 1; // view: which app mode (1 plan, 2 3D, 3 walk) the snapshots are taken in
   const draw = () => {
     if (!shot) return;
-    const [a, b] = shot.urls, nA = nameOf(selA.value), nB = nameOf(selB.value);
+    const [a, b] = shot.urls, nA = nameOf(shot.ids[0]), nB = nameOf(shot.ids[1]);
     ov.querySelectorAll('.pill:not(#cmpView) button').forEach((x) => x.classList.toggle('on', x.dataset.m === mode));
     ov.querySelectorAll('#cmpView button').forEach((x) => x.classList.toggle('on', +x.dataset.v === view));
     const r = stage.getBoundingClientRect(), ar = shot.w / shot.h;
@@ -72,22 +72,33 @@ export function initVariants(api) {
         el('img', { src: b, alt: nB }), el('img', { src: a, alt: nA, className: 'cmp-a' }),
         el('div', { className: 'cmp-bar' }), el('span', { className: 'cmp-lab l', textContent: nA }), el('span', { className: 'cmp-lab r', textContent: nB }));
       Object.assign(wrap.style, { width: w + 'px', height: h + 'px' });
-      const setPos = () => { wrap.querySelector('.cmp-a').style.clipPath = `inset(0 ${(1 - pos) * 100}% 0 0)`; wrap.querySelector('.cmp-bar').style.left = pos * 100 + '%'; };
+      const setPos = () => { wrap.querySelector('.cmp-a').style.clipPath = `inset(0 ${(1 - pos) * 100}% 0 0)`; wrap.querySelector('.cmp-bar').style.left = pos * 100 + '%'; wrap.setAttribute('aria-valuenow', Math.round(pos * 100)); };
       const move = (e) => { const q = wrap.getBoundingClientRect(); pos = Math.min(1, Math.max(0, (e.clientX - q.left) / q.width)); setPos(); };
-      wrap.onpointerdown = (e) => { wrap.setPointerCapture(e.pointerId); move(e); wrap.onpointermove = move; };
-      wrap.onpointerup = () => (wrap.onpointermove = null);
+      const end = () => (wrap.onpointermove = null);
+      Object.assign(wrap, { tabIndex: 0, onpointerup: end, onpointercancel: end, onlostpointercapture: end,
+        onpointerdown: (e) => { wrap.setPointerCapture(e.pointerId); move(e); wrap.onpointermove = move; },
+        onkeydown: (e) => { const d = { ArrowLeft: -0.05, ArrowDown: -0.05, ArrowRight: 0.05, ArrowUp: 0.05 }[e.key]; if (e.key === 'Home') pos = 0; else if (e.key === 'End') pos = 1; else if (d) pos = Math.min(1, Math.max(0, pos + d)); else return; e.preventDefault(); setPos(); } });
+      wrap.setAttribute('role', 'slider'); wrap.setAttribute('aria-label', `${nA} ve ${nB} karşılaştırma ayırıcısı`);
+      Object.entries({ 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-orientation': 'horizontal' }).forEach(([k, v]) => wrap.setAttribute(k, v));
       setPos(); stage.replaceChildren(wrap);
+      note();
     } else {
       const w = Math.min((r.width - 12) / 2, r.height * ar);
       stage.replaceChildren(...[[a, nA], [b, nB]].map(([src, n]) => el('figure', {}, Object.assign(el('img', { src, alt: n }), { style: `width:${w}px` }), el('figcaption', { textContent: n }))));
+      note();
     }
   };
+  const note = () => { if (shot?.failed?.length) stage.append(el('p', { className: 'cmp-warn', textContent: 'Yüklenemeyen modeller: ' + shot.failed.join(', ') + ' · görüntü eksik olabilir. Yenile ile tekrar dene.' })); };
+  let token = 0; // a result that no longer matches the open overlay is dropped
   const capture = async () => {
-    if (selA.value === selB.value) { flash('İki farklı varyant seç.'); return; }
+    const my = ++token, ids = [selA.value, selB.value];
+    shot = null;
+    if (ids[0] === ids[1]) { stage.replaceChildren(el('p', { textContent: 'İki farklı varyant seç.' })); return; }
     stage.replaceChildren(el('p', { textContent: 'Görüntüler alınıyor…' }));
-    try { shot = await api.capture([selA.value, selB.value], view); draw(); }
-    catch (err) { console.error(err); stage.replaceChildren(el('p', { textContent: 'Görüntü alınamadı: ' + (err.message || err) })); }
+    try { const r = await api.capture(ids, view); if (my !== token) return; shot = { ...r, ids }; draw(); }
+    catch (err) { console.error(err); if (my === token) stage.replaceChildren(el('p', { textContent: 'Görüntü alınamadı: ' + (err.message || err) })); }
   };
+  const closeCmp = () => { token++; ov.hidden = true; };
   function openCompare() {
     const { list, active, prev } = store.index();
     if (list.length < 2) return flash('Karşılaştırmak için önce bir varyant daha oluştur.');
@@ -102,7 +113,7 @@ export function initVariants(api) {
   ov.querySelector('.cmp-refresh').onclick = capture;
   ov.querySelectorAll('.pill:not(#cmpView) button').forEach((x) => (x.onclick = () => { mode = x.dataset.m; draw(); }));
   ov.querySelectorAll('#cmpView button').forEach((x) => (x.onclick = () => { view = +x.dataset.v; capture(); }));
-  ov.querySelector('.x').onclick = () => (ov.hidden = true);
-  addEventListener('keydown', (e) => { if (e.code === 'Escape' && !ov.hidden) ov.hidden = true; });
+  ov.querySelector('.x').onclick = closeCmp;
+  addEventListener('keydown', (e) => { if (e.code === 'Escape' && !ov.hidden) closeCmp(); });
   addEventListener('resize', () => { if (!ov.hidden) draw(); });
 }
