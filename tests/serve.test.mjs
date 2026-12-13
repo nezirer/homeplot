@@ -79,6 +79,8 @@ test('renders: put, list (newest first), static get, delete, bad names and trave
   assert.equal((await fetch(base + b, { method: 'PUT', body: Buffer.from([0x89, 0x50, 0x4e, 0x47, 1]), headers: { 'X-Cam': JSON.stringify(cam) } })).status, 204);
   assert.deepEqual(await camOf(), cam);
   assert.equal((await fetch(base + b, { method: 'PUT', body: Buffer.from([0x89, 0x50, 0x4e, 0x47, 1]), headers: { 'X-Cam': '[1' } })).status, 400);
+  assert.equal(await put(b, Buffer.from([0x89, 0x50, 0x4e, 0x47, 2])), 204); // replaced without a pose: the old pose goes
+  assert.equal(await camOf(), undefined);
   assert.equal(await del(b), 204);
   assert.equal(fs.readdirSync(new URL(`projects/${TID}/renders`, ROOT)).length, 0);
   assert.equal(await put(b, Buffer.from([0x89, 0x50, 0x4e, 0x47, 1])), 204);
@@ -104,7 +106,8 @@ test('copy-from copies renders and camera sidecars, never into a target that has
   assert.equal(await put(`/projects/${TID}/renders/${a}`, jpg), 204);
   assert.equal((await fetch(base + `/projects/${TID}/renders/${b}`, { method: 'PUT', body: jpg, headers: { 'X-Cam': JSON.stringify(cam) } })).status, 204);
   fs.writeFileSync(new URL(`projects/${TID}/renders/stray.txt`, ROOT), 'x'); // not a render: not copied
-  assert.equal(await post(`/projects/${TID2}/copy-from/${TID}`), 204);
+  const twice = await Promise.all([1, 2].map(() => post(`/projects/${TID2}/copy-from/${TID}`))); // locked: one copies, one is refused
+  assert.deepEqual(twice.sort(), [204, 409]);
   assert.deepEqual(fs.readdirSync(new URL(`projects/${TID2}/renders`, ROOT)).sort(), [a, b, b.replace('.jpg', '.json')].sort());
   const list = await (await fetch(base + `/projects/${TID2}/renders/`)).json();
   assert.deepEqual(list.map((r) => [r.file, r.cam]), [[b, cam], [a, undefined]]);
@@ -113,6 +116,8 @@ test('copy-from copies renders and camera sidecars, never into a target that has
   assert.equal(fs.readdirSync(new URL(`projects/${TID2}`, ROOT)).filter((f) => f.startsWith('.')).length, 0);
   assert.equal(await post(`/projects/ev/copy-from/${TID}`), 403); // the home is never a copy target
   assert.equal(await del(`/projects/${TID2}`), 204);
+  assert.equal(await put(`/projects/${TID2}/renders/${a}`, jpg), 404); // a deleted project's folder never comes back
+  assert.ok(!fs.existsSync(new URL(`projects/${TID2}`, ROOT)));
   assert.equal(await del(`/projects/${TID}`), 204);
 });
 

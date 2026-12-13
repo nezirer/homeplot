@@ -196,8 +196,16 @@ def copy_renders(src, dst):
     """Copies src's renders (images + camera sidecars) into dst's empty renders/. Returns an HTTP status."""
     if dst == HOME:
         return 403  # a copy target is always a new project
-    if src == dst or not has_plan(src) or not has_plan(dst):
-        return 404 if src != dst else 400
+    if src == dst:
+        return 400
+    a, b = sorted((src, dst))  # both project locks, always in the same order
+    with lock_for(('project', a)), lock_for(('project', b)):
+        return _copy_renders(src, dst)
+
+
+def _copy_renders(src, dst):
+    if not has_plan(src) or not has_plan(dst):
+        return 404
     sdir, ddir = os.path.join(PROJECTS, src, 'renders'), os.path.join(PROJECTS, dst, 'renders')
     if os.path.lexists(ddir) and (not os.path.isdir(ddir) or os.path.islink(ddir) or os.listdir(ddir)):
         return 409  # never overwrite or merge into renders the target already has
@@ -211,9 +219,7 @@ def copy_renders(src, dst):
         return 204
     if sum(os.path.getsize(p) for _, p in files) > shutil.disk_usage(PROJECTS).free - 512 * 1024 * 1024:
         return 507  # keep 512 MB of disk free
-    tmp = os.path.join(PROJECTS, dst, '.renders.tmp')
-    shutil.rmtree(tmp, ignore_errors=True)
-    os.makedirs(tmp)
+    tmp = tempfile.mkdtemp(prefix='.renders.', dir=os.path.join(PROJECTS, dst))  # one per copy
     try:
         for name, p in files:
             shutil.copyfile(p, os.path.join(tmp, name))
@@ -493,10 +499,28 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return self.send_error(400, 'bad X-Cam')
         folder = os.path.join(PROJECTS, m[1], 'renders')
         with lock_for(('project', m[1])):
+            if not has_plan(m[1]):  # deleted while the body was read: never bring its folder back
+                return self.send_error(404, 'no such project')
             os.makedirs(folder, exist_ok=True)
-            write_atomic(os.path.join(folder, m[2]), body)
+            # sidecar first, image second; a failed image write puts the old sidecar back, so the pair always matches
+            cp = cam_path(m[1], m[2])
+            try:
+                with open(cp, 'rb') as f:
+                    old_cam = f.read()
+            except FileNotFoundError:
+                old_cam = None
             if cam is not None:
-                write_atomic(cam_path(m[1], m[2]), json.dumps(cam).encode('utf-8'))
+                write_atomic(cp, json.dumps(cam).encode('utf-8'))
+            elif old_cam is not None:
+                os.remove(cp)  # a render replaced without a pose: the old pose no longer belongs to it
+            try:
+                write_atomic(os.path.join(folder, m[2]), body)
+            except OSError:
+                if old_cam is not None:
+                    write_atomic(cp, old_cam)
+                elif os.path.isfile(cp):
+                    os.remove(cp)
+                raise
         self.send_response(204)
         self.end_headers()
 
@@ -547,11 +571,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         m = RENDER_FILE.match(self.path.split('?')[0])
         if m:
             p = os.path.join(PROJECTS, m[1], 'renders', m[2])
-            if not os.path.isfile(p):
-                return self.send_error(404, 'no such render')
-            os.remove(p)
-            if os.path.isfile(cam_path(m[1], m[2])):
-                os.remove(cam_path(m[1], m[2]))
+            with lock_for(('project', m[1])):
+                if not os.path.isfile(p):
+                    return self.send_error(404, 'no such render')
+                os.remove(p)
+                if os.path.isfile(cam_path(m[1], m[2])):
+                    os.remove(cam_path(m[1], m[2]))
             self.send_response(204)
             self.end_headers()
             return
@@ -561,12 +586,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if m[1] == HOME:
             return self.send_error(403, 'the home project is never deleted')
         folder = os.path.join(PROJECTS, m[1])
-        if not os.path.isfile(os.path.join(folder, 'plan.json')):
-            return self.send_error(404, 'no such project')
-        shutil.rmtree(folder)
-        notes = os.path.join(NOTES, m[1])  # its notes mirror (never ev's: ev uses notlar/ itself)
-        if os.path.isdir(notes) and not os.path.islink(notes):
-            shutil.rmtree(notes)
+        with lock_for(('project', m[1])):  # the lock every plan/render writer takes: no write lands half-way
+            if not os.path.isfile(os.path.join(folder, 'plan.json')):
+                return self.send_error(404, 'no such project')
+            shutil.rmtree(folder)
+            notes = os.path.join(NOTES, m[1])  # its notes mirror (never ev's: ev uses notlar/ itself)
+            if os.path.isdir(notes) and not os.path.islink(notes):
+                shutil.rmtree(notes)
         self.send_response(204)
         self.end_headers()
 
