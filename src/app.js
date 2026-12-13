@@ -1459,15 +1459,17 @@ function buildUI() {
   $('#lowBtn').onclick = toggleLow;
   // left edge tabs: Katalog and Yapı each open their own panel in the sidebar slot; the open one's tab closes it
   let sidePanel = 'cat';
-  const EDGE = { cat: '#sideToggle', struct: '#structToggle' };
+  const EDGE = { cat: '#sideToggle', struct: '#structToggle', ai: '#aiToggle' };
   const setSide = (hide, panel = sidePanel) => {
+    if (panel !== sidePanel) $('#side').scrollTop = 0;
+    $('#tabAi').hidden = panel !== 'ai';
     sidePanel = panel; $('#tabCat').hidden = panel !== 'cat'; $('#tabStruct').hidden = panel !== 'struct';
     document.body.classList.toggle('noside', hide);
     for (const [k, b] of Object.entries(EDGE)) $(b).setAttribute('aria-expanded', String(!hide && k === panel));
     resize(); try { localStorage.setItem('ev-noside', hide ? '1' : ''); localStorage.setItem('ev-sidetab', panel); } catch {}
   };
   for (const [k, b] of Object.entries(EDGE)) $(b).onclick = () => setSide(!document.body.classList.contains('noside') && sidePanel === k, k);
-  try { setSide(!!localStorage.getItem('ev-noside'), localStorage.getItem('ev-sidetab') === 'struct' ? 'struct' : 'cat'); } catch { setSide(false, 'cat'); }
+  try { const last = localStorage.getItem('ev-sidetab'); setSide(!!localStorage.getItem('ev-noside'), Object.hasOwn(EDGE, last) ? last : 'cat'); } catch { setSide(false, 'cat'); }
   layoutSidebar = () => setSide(true);
   const setFov = (f) => { walkCam.fov = +f; walkCam.updateProjectionMatrix(); $('#fov').value = f; $('#fovVal').textContent = f; try { localStorage.setItem('ev-fov', f); } catch {} };
   $('#fov').oninput = (e) => setFov(e.target.value);

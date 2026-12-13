@@ -237,3 +237,23 @@ test('explicit model runner and request key survive submission preparation', () 
   const requestKey = 'c6a639a8-a39e-4330-832f-270da1f12a88';
   assert.equal(requestInput({ id: 1, name: 'Masa', requestKey }).requestKey, requestKey);
 });
+
+test('history includes old records, orders the queue and filters by project and state', async () => {
+  const { jobHistory } = await import('../src/ai-ui-logic.js');
+  const jobs = ['done', 'queued', 'failed', 'running', 'queued'].map((state, created) => ({ state, created, project: 'ab' }));
+  jobs[0].result = { project: 'cd' };
+  assert.deepEqual(jobHistory(jobs).map(j => j.created), [3, 1, 4, 2, 0]);
+  assert.deepEqual(jobHistory(jobs, 'cd'), [jobs[0]]);
+  assert.deepEqual(jobHistory(jobs, 'ab', 'failed'), [jobs[2]]);
+});
+
+test('quota windows distinguish zero, missing, rejected and expired usage', async () => {
+  const { quotaWindows } = await import('../src/ai-ui-logic.js');
+  assert.deepEqual(quotaWindows(null).map(w => w.used), [null, null]);
+  const limit = { windows: { five_hour: { used: 0 }, seven_day: { used: 1, status: 'rejected', resetsAt: 10 } } };
+  assert.equal(quotaWindows(limit, 1)[0].used, 0);
+  assert.equal(quotaWindows(limit, 1)[1].reset, 10000);
+  assert.equal(quotaWindows(limit, 1)[1].full, true);
+  assert.equal(quotaWindows(limit, 10000)[1].used, null);
+  assert.equal(quotaWindows(limit, 10000)[1].full, false);
+});

@@ -561,6 +561,38 @@
   #setp-ai .set { flex-wrap: wrap; } #setp-ai .set > label, #setp-ai .set > .lbl { flex: 1 1 220px; }
   /* jobs dock: a pill; its list opens above it only on demand. The fixed box is the pill alone (the list is absolute), so
      nothing invisible takes clicks from the view */
+  #tabAi { font-size: 13px; overflow-wrap: anywhere; }
+  #tabAi .ai-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  #tabAi h2 { margin: 0; font-size: 16px; }
+  #tabAi p, #tabAi small { color: var(--mute); line-height: 1.45; margin: 6px 0 10px; }
+  #tabAi > details small:not([hidden]) { display: block; }
+  #tabAi button, #tabAi select { font-size: 12px; padding: 5px 8px; }
+  #tabAi select { min-width: 0; flex: 1; margin-top: 10px; }
+  #tabAi > details { background: var(--soft); border-radius: 10px; padding: 12px; margin-bottom: 18px; }
+  #tabAi > details > summary { cursor: pointer; font-weight: 600; }
+  #tabAi #aiJump { width: 100%; margin-top: 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; color: var(--acc); }
+  #aiBrief { display: block; margin-top: 4px; color: var(--mute); font-weight: 400; font-size: 12px; }
+  #aiLimits[open] #aiBrief, #aiBrief:empty { display: none; }
+  #aiBrief.warn { color: #b3261e; }
+  #aiQuota progress { display: block; width: 100%; height: 10px; accent-color: #2f8a4a; }
+  #aiQuota .warn, #aiQuota .warn progress { color: #b3261e; accent-color: #b3261e; }
+  #aiHistory { padding: 0; margin: 0; display: grid; gap: 10px; grid-template-columns: minmax(0,1fr); }
+  #aiHistory .job { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 10px; }
+  #aiHistory .st-time { font-size: 12px; color: var(--mute); margin-top: 3px; }
+  #aiHistory .job small { margin: 0; }
+  #aiHistory .prog { min-width: 0; }
+  #aiHistory .job p { display: block; margin: 0; }
+  #aiHistory .failed p { color: #b3261e; }
+  #aiHistory .job summary { color: var(--ink); }
+  #aiToggle.has-jobs span:first-child { background: var(--acc); color: white; border-radius: 10px; min-width: 18px; font-size: 12px; }
+  @media (max-height: 640px), (max-width: 760px) {
+    #edgeTabs { max-height: 85%; overflow-y: auto; gap: 3px; }
+    #edgeTabs button { min-width: 34px; padding: 5px; font-size: 11px; flex-shrink: 0; }
+    #edgeTabs button > :first-child { display: none; }
+    #edgeTabs #aiToggle.has-jobs span:first-child { display: inline; }
+    #tabAi button, #tabAi select { min-height: 36px; font-size: 13px; }
+    #aiHistory .job summary { padding: 6px 0; }
+  }
   #aiJobs { position: fixed; z-index: 15; left: 312px; bottom: 44px; width: max-content; max-width: calc(100vw - 24px); }
   body.noside #aiJobs, body.start #aiJobs { left: 12px; } body.start #aiJobs { bottom: 12px; }
   #aiJobs[hidden], #aiJobPanel[hidden] { display: none; }
@@ -711,6 +743,25 @@
 </div>
 <main>
   <aside id="side">
+    <section id="tabAi" hidden aria-label="Yapay zekâ">
+      <div class="ai-row"><h2>Yapay zekâ</h2><button id="aiSetup">Ayarlar</button></div>
+      <button id="aiJump" hidden></button>
+      <p id="aiCurrent">Bağlanıyor…</p>
+      <details id="aiLimits">
+        <summary>Kullanım limitleri<span id="aiBrief"></span></summary>
+        <div id="aiQuota"></div>
+        <button id="aiProbe" hidden>Claude limitini sorgula</button>
+        <small id="aiProbeHint" hidden>Aboneliğinden kısa bir Claude isteği kullanır.</small>
+        <small id="aiProbeMsg" role="status"></small>
+      </details>
+      <div class="ai-row"><h2>İş geçmişi <small>Son 50</small></h2><button id="aiRefresh">Yenile</button></div>
+      <div class="ai-row">
+        <select id="aiScope" aria-label="Proje filtresi"><option value="all">Tüm projeler</option><option value="mine">Bu proje</option></select>
+        <select id="aiState" aria-label="İş durumu"><option value="">Tüm durumlar</option><option value="running">Çalışıyor</option><option value="queued">Sırada</option><option value="done">Bitti</option><option value="failed">Başarısız</option><option value="cancelled">İptal edildi</option></select>
+      </div>
+      <p id="aiCount" role="status">İşler yükleniyor…</p>
+      <ul id="aiHistory"></ul>
+    </section>
     <div id="tabStruct" hidden>
       <h2>Yapı elemanları <small>tıkla ya da duvara sürükle</small></h2>
       <div id="structCards"></div>
@@ -763,6 +814,7 @@
     <div id="edgeTabs">
       <button id="sideToggle" class="ib" title="Katalog panelini aç/kapa (Katalog istekleri + Katalog)" aria-expanded="true" aria-controls="tabCat"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11V8a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v3M3 13a2 2 0 0 1 4 0v2h10v-2a2 2 0 0 1 4 0v5H3zM6 18v2M18 18v2"/></svg><span class="lbl">Katalog</span></button>
       <button id="structToggle" class="ib" title="Yapı elemanları kataloğunu aç veya kapat" aria-expanded="false" aria-controls="tabStruct"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18M5 21V4h9v17M14 6h5v15"/><path d="M11 12v1.5"/></svg><span class="lbl">Elemanlar</span></button>
+      <button id="aiToggle" class="ib" title="Yapay zekâ işleri ve limitler" aria-expanded="false" aria-controls="tabAi"><span aria-hidden="true">✦</span><span class="lbl">Yapay zekâ</span></button>
     </div>
     <button id="lowBtn" aria-pressed="true" title="Duvarları alçalt / tam yükseklik (H)">Yarım duvar <small>H</small></button>
     <div id="viewBR">

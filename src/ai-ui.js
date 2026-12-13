@@ -2,7 +2,7 @@
 // fields and the small app hooks (catalog request → model, notes → fix). Talks to serve.py's /api/ai and /api/jobs
 // (docs/API.md); the AI settings live on the server (~/.homeplot/config.json), not in this browser.
 // Without /api/ai (older server, static file) everything here stays off and says so.
-import { KINDS, STATES, RUNNERS, BASE_HINT, MAX_IMAGES, isActive, runnerStatus, jobLine, jobProgress, limitText, jobResult, dockJobs, dockLabel, jobTitle, canRetry, errorText,
+import { jobHistory, quotaWindows, KINDS, STATES, RUNNERS, BASE_HINT, MAX_IMAGES, isActive, runnerStatus, jobLine, jobProgress, limitText, jobResult, dockJobs, dockLabel, jobTitle, canRetry, errorText,
   fitSize, requestInput, postError,
   SCALE_MAX, SCALE_MIN_PX, segPx, mpp, toImage, toScreen, fitView, zoomAt, pinchView, clampPt, parseLength, trNum, mppText, pctText,
   scaleReport, scaleWarning, scaleInput, dropImage } from './ai-ui-logic.js';
@@ -50,9 +50,10 @@ let notesInput = null; // app.js: () => Promise<{ notes, photos, open }> (the op
 export function initAI(opts = {}) {
   ({ page = 'app', project = null } = opts); if (opts.flash) flash = opts.flash; if (opts.notesInput) notesInput = opts.notesInput;
   if (inited) return; inited = true;
-  initSettings(); initDock();
+  initSettings();
+  if (page === 'app') initHistory(); else initDock();
   if (page === 'app') initAppHooks();
-  aiInfo().then((i) => { if (i) loadJobs(); });
+  aiInfo().then((i) => { if (i || page === 'app') loadJobs(); });
 }
 
 // ---------- ⚙ Ayarlar → Yapay zekâ ----------
@@ -164,15 +165,32 @@ export async function startJob(kind, input, { project: p = project, runner, show
   const title = kind === 'plan-from-image' ? input.name : kind === 'model-from-request' ? String(input.text || '').split('\n')[0].slice(0, 80) : null;
   jobs.set(id, { id, kind, project: body.project || null, runner: body.runner, state: 'queued', created: Date.now(), log: [], ...(title ? { title } : {}), ...(input.requestKey ? { requestKey: input.requestKey } : {}) });
   if (kind === 'plan-from-image') retries.set(id, input);
-  if (showJobs) setDockOpen(true, false);
+  if (showJobs && page === 'app') {
+    $('#aiState').value = ''; $('#aiScope').value = 'all';
+    if ($('#aiToggle').getAttribute('aria-expanded') !== 'true') $('#aiToggle').click();
+    $('#side').scrollTop = 0;
+  } else if (showJobs) setDockOpen(true, false);
   renderDock(); poll();
   return id;
 }
 
+let historyError = '', loading = false;
 async function loadJobs() {
+  if (loading) return;
+  loading = true;
+  const previous = new Map(jobs);
   const r = await fetch('/api/jobs').catch(() => null);
   const x = r?.ok ? await json(r) : null, list = Array.isArray(x) ? x : x?.jobs || [];
-  for (const j of list) if (j?.id) jobs.set(j.id, j);
+  loading = false;
+  historyError = !x ? 'İş geçmişi alınamadı. ' : '';
+  if (x) {
+    const ids = new Set(list.map((j) => j.id));
+    for (const [id, old] of previous) if (!ids.has(id) && jobs.get(id) === old && !isActive(old)) jobs.delete(id);
+    for (const j of list) if (j?.id && jobs.get(j.id) === previous.get(j.id)) {
+      jobs.set(j.id, j);
+      if (isActive(previous.get(j.id)) && !isActive(j)) finished(j);
+    }
+  }
   renderDock(); poll();
 }
 function poll() {
@@ -182,9 +200,10 @@ function poll() {
   pollTimer = setTimeout(async () => {
     await Promise.all(act.map(async (j) => {
       const r = await fetch(`/api/jobs/${encodeURIComponent(j.id)}`).catch(() => null);
+      if (jobs.get(j.id) !== j) return;
       if (r?.status === 404) { jobs.set(j.id, { ...j, state: 'failed', error: 'Sunucu bu işi artık bilmiyor (yeniden başlatılmış olabilir).' }); return; }
       const n = r?.ok ? await json(r) : null;
-      if (n?.id) { jobs.set(n.id, n); if (!isActive(n)) finished(n); }
+      if (n?.id && jobs.get(j.id) === j) { jobs.set(n.id, n); if (!isActive(n)) finished(n); }
     }));
     renderDock(); poll();
   }, 1500);
@@ -227,7 +246,83 @@ function initDock() {
   dockPref = (() => { try { return ls.getItem(DOCK) === '1'; } catch { return false; } })();
   try { const t = sessionStorage.getItem(DOCK); if (t) openNow = t === '1'; } catch {}
 }
+const stamp = (t) => new Date(t).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'medium' });
+function showQuota(i) {
+  const cc = i?.runners['claude-code'], st = runnerStatus(i);
+  $('#aiCurrent').textContent = !i ? 'Bağlantı yok. Homeplot bağlantısını kontrol edip yenile.' :
+    [RUNNERS[st.runner], st.runner === 'api' && i.config.model, st.usable ? 'Hazır' : st.reason].filter(Boolean).join(' · ');
+  $('#aiProbe').hidden = $('#aiProbeHint').hidden = !cc?.available;
+  const windows = quotaWindows(cc?.limit);
+  const brief = $('#aiBrief');
+  brief.classList.toggle('warn', windows.some((w) => w.full || w.used >= 80));
+  brief.textContent = !cc?.available ? 'Kota bilgisi yok' : 'Claude · ' + windows.map((w) =>
+    w.name + ' ' + (w.full ? 'dolu' : w.used != null ? '%' + w.used : '—')).join(' · ');
+  const box = $('#aiQuota');
+  box.replaceChildren();
+  const add = (tag, text) => {
+    const el = document.createElement(tag); el.textContent = text; box.append(el); return el;
+  };
+  if (!i) return;
+  if (cc?.available) {
+    add('p', 'Claude Code' + (cc.limit?.at ? ' · ' + stamp(cc.limit.at) : ''));
+    for (const w of windows) {
+      const label = w.full ? 'Limit doldu' : w.used != null ? '%' + w.used + ' kullanıldı' : w.expired ? 'Veri eskidi' : 'Bilinmiyor';
+      const row = add('div', w.name + ' · ' + label);
+      if (w.full || w.used >= 80) row.className = 'warn';
+      if (w.used != null) {
+        const bar = document.createElement('progress');
+        bar.max = 100; bar.value = w.used; bar.setAttribute('aria-label', w.name); row.append(bar);
+      }
+      if (w.reset) add('small', 'Sıfırlanma · ' + stamp(w.reset));
+    }
+  } else add('p', 'Claude Code kullanılamıyor.');
+  add('small', 'Codex, Gemini ve API için kota verisi alınamıyor.');
+}
+
+function initHistory() {
+  $('#aiLimits').open = !matchMedia('(max-width: 760px), (max-height: 700px)').matches;
+  $('#aiJump').onclick = () => {
+    $('#aiScope').value = 'all';
+    $('#aiState').value = '';
+    renderDock();
+    const first = $('#aiHistory .job');
+    first?.querySelector('summary')?.focus({ preventScroll: true });
+    first?.scrollIntoView({ block: 'start' });
+  };
+  $('#aiSetup').onclick = () => openSettings();
+  $('#aiScope').onchange = $('#aiState').onchange = renderDock;
+  $('#aiRefresh').onclick = async () => {
+    $('#aiRefresh').disabled = true;
+    await Promise.all([aiInfo(true), loadJobs()]);
+    $('#aiRefresh').disabled = false;
+  };
+  onInfo(showQuota);
+  setInterval(() => showQuota(info), 60000);
+  $('#aiToggle').addEventListener('click', () => {
+    if ($('#aiToggle').getAttribute('aria-expanded') === 'true') $('#aiRefresh').click();
+  });
+}
+
 function renderDock() {
+  if (page === 'app') {
+    const all = [...jobs.values()], active = all.filter(isActive).length;
+    const list = jobHistory(all, $('#aiScope').value === 'mine' ? project : null, $('#aiState').value);
+    const current = all.find((j) => j.state === 'running') || all.find(isActive);
+    $('#aiJump').hidden = !current;
+    if (current) $('#aiJump').textContent = '↓ ' + jobProgress(current).text + ' · ' + (current.title || KINDS[current.kind]);
+    $('#aiToggle').classList.toggle('has-jobs', !!active);
+    $('#aiToggle span').textContent = active || '✦';
+    $('#aiToggle').setAttribute('aria-label', active ? 'Yapay zekâ · ' + active + ' etkin iş' : 'Yapay zekâ');
+    $('#aiToggle').title = active ? active + ' etkin iş' : 'Yapay zekâ işleri ve limitler';
+    const counts = Object.entries(STATES).map(([state, name]) => {
+      const n = list.filter((j) => j.state === state).length;
+      return n ? n + ' ' + name.toLocaleLowerCase('tr') : '';
+    }).filter(Boolean);
+    const summary = historyError + (list.length ? counts.join(' · ') : historyError ? '' : 'Gösterilecek iş yok.');
+    if ($('#aiCount').textContent !== summary) $('#aiCount').textContent = summary;
+    renderCards($('#aiHistory'), list);
+    return;
+  }
   const dock = $('#aiJobs'); if (!dock) { dispatchEvent(new CustomEvent('ai-jobs')); return; }
   const list = dockJobs([...jobs.values()], { project: page === 'app' ? project : null, hidden: hidden(), seen: seenBefore });
   dock.hidden = !list.length;
@@ -239,16 +334,32 @@ function renderDock() {
   const seen = Object.keys(readSeen()), pill = dock.querySelector('.ai-pill'), label = dockLabel(list, seen);
   pill.textContent = label; pill.classList.toggle('run', list.some(isActive)); pill.classList.toggle('bad', !dockOpen && list.some((j) => j.state === 'failed' && !seen.includes(j.id)));
   pill.title = dockOpen ? 'Yapay zekâ işlerini gizle' : 'Yapay zekâ işlerini göster';
-  const ul = dock.querySelector('ul'), focusId = document.activeElement?.closest?.('.job')?.dataset.id, focusA = document.activeElement?.dataset?.a;
+  renderCards(dock.querySelector('ul'), list);
+}
+
+function renderCards(ul, list) {
+  const expanded = new Map([...ul.querySelectorAll('details[open]')].map((d) => [d.closest('.job').dataset.id, d.querySelector('pre').scrollTop]));
+  const focusId = document.activeElement?.closest?.('.job')?.dataset.id, focusA = document.activeElement?.dataset?.a;
   const btn = (text, a, fn, cls) => { const x = document.createElement('button'); x.type = 'button'; x.textContent = text; x.dataset.a = a; if (cls) x.className = cls; x.onclick = () => fn(x); return x; };
-  ul.replaceChildren(...list.map((j) => {
+  // Keep unchanged history cards in place during polling so text selection and focus survive.
+  const previous = new Map([...ul.children].map((li) => [li.dataset.id, li]));
+  const cards = list.map((j) => {
+    const old = previous.get(j.id);
+    if (page === 'app' && old?.job === j && !isActive(j)) return old;
     const li = document.createElement('li'), res = jobResult(j);
+    li.job = j;
     li.className = 'job ' + j.state; li.dataset.id = j.id;
     const t = document.createElement('div'), b = document.createElement('b'), st = document.createElement('div');
     b.textContent = jobTitle(j);
     st.className = 'st'; st.textContent = [STATES[j.state] || j.state, RUNNERS[j.runner], j.project && j.project !== project && j.kind !== 'plan-from-image' ? j.project : ''].filter(Boolean).join(' · ');
     t.append(b, st); li.append(t);
-    if (!isActive(j)) {
+    if (page === 'app') {
+      const time = document.createElement('div');
+      time.className = 'st-time';
+      const seconds = Math.max(0, Math.round(((j.finished || Date.now()) - (j.started || j.created)) / 1000));
+      time.textContent = stamp(j.created) + ' · ' + (seconds >= 60 ? Math.floor(seconds / 60) + ' dk ' : '') + seconds % 60 + ' sn';
+      t.append(time);
+    } else if (!isActive(j)) {
       const x = btn('✕', 'hide', () => { addIds(HIDDEN, [j.id], 50); renderDock(); });
       x.title = 'Listeden kaldır'; x.setAttribute('aria-label', `${b.textContent} işini listeden kaldır`);
       li.append(x);
@@ -265,11 +376,31 @@ function renderDock() {
       bar.append(done, cur); box.append(bar);
       if (prog.detail) { const d = document.createElement('small'); d.textContent = prog.detail; box.append(d); }
       li.append(box);
-    } else { const p = document.createElement('p'); p.textContent = res?.text || jobLine(j); if (p.textContent) li.append(p); }
+    } else {
+      const p = document.createElement('p');
+      p.textContent = page === 'app' && j.state === 'done' && j.result?.model
+        ? 'Kataloğa eklendi · ' + j.result.model : res?.text || jobLine(j);
+      if (p.textContent) li.append(p);
+    }
     const raw = j.state === 'failed' ? errorText(j.error).raw : '';
-    if (raw) { // the server's own words, for a bug report or a search
+    if (page === 'app' && raw) {
+      const cause = document.createElement('small');
+      cause.textContent = raw.replace(/^.*?did not pass validation: /i, '').slice(0, 240);
+      li.append(cause);
+    }
+    const detail = () => page === 'app' ? [
+      'İş · ' + j.id, 'Proje · ' + (j.project || j.result?.project || 'Yeni proje'),
+      j.started && 'Başlangıç · ' + stamp(j.started), j.finished && 'Bitiş · ' + stamp(j.finished),
+      j.result?.model && 'Model · ' + j.result.model, j.undone && 'Geri alındı · ' + stamp(j.undone),
+      raw || j.error, ...(j.log || [])
+    ].filter(Boolean).join('\n') : raw;
+    if (page === 'app' || raw) {
       const d = document.createElement('details'), sm = document.createElement('summary'), pre = document.createElement('pre');
-      sm.textContent = 'Ayrıntı'; pre.textContent = raw; d.append(sm, pre); li.append(d);
+      sm.textContent = page === 'app' ? 'Ayrıntılar ve günlük' : 'Ayrıntı'; sm.dataset.a = 'details';
+      d.open = expanded.has(j.id);
+      if (d.open || page === 'start') pre.textContent = detail();
+      d.ontoggle = () => { if (d.open && !pre.textContent) pre.textContent = detail(); };
+      d.append(sm, pre); li.append(d);
     }
     const acts = document.createElement('div'); acts.className = 'acts';
     if (isActive(j)) acts.append(btn('İptal', 'cancel', (c) => cancel(j, c)));
@@ -278,8 +409,14 @@ function renderDock() {
     if (canRetry(j) && retries.has(j.id) && retryHook) acts.append(btn('Yeniden dene', 'retry', () => { setDockOpen(false, false); renderDock(); retryHook(retries.get(j.id)); }, 'on'));
     li.append(acts);
     return li;
-  }));
-  if (focusId) ul.querySelector(`.job[data-id="${CSS.escape(focusId)}"] [data-a="${focusA}"]`)?.focus(); // re-render keeps focus
+  });
+  const keep = new Set(cards);
+  for (const old of previous.values()) if (!keep.has(old)) old.remove();
+  cards.forEach((card, i) => {
+    if (ul.children[i] !== card) ul.insertBefore(card, ul.children[i] || null);
+  });
+  for (const d of ul.querySelectorAll('details[open]')) d.querySelector('pre').scrollTop = expanded.get(d.closest('.job').dataset.id);
+  if (focusId) ul.querySelector(`.job[data-id="${CSS.escape(focusId)}"] [data-a="${focusA}"]`)?.focus({ preventScroll: true }); // re-render keeps focus
   dispatchEvent(new CustomEvent('ai-jobs')); // start.js redraws its ghost cards
 }
 export function modelRequestJobs() {
@@ -337,11 +474,16 @@ function initAppHooks() {
   if (lim) {
     lim.innerHTML = '<span class="lt"></span><span class="lbar"><i></i></span><small class="la"></small><button type="button" class="btnlike">Yenile</button>';
     const b = lim.querySelector('button');
+    $('#aiProbe').onclick = () => b.click();
     b.title = 'Claude Code\'a tek kelimelik bir soru sorup aboneliğin kullanım limitini okur';
     b.onclick = async () => {
-      b.disabled = true; b.textContent = 'Okunuyor…';
+      const probe = $('#aiProbe');
+      b.disabled = probe.disabled = true; probe.textContent = b.textContent = 'Okunuyor…';
       const r = await fetch('/api/ai/claude-limit', { method: 'POST' }).catch(() => null);
-      if (!r?.ok) flash('Claude limiti okunamadı' + (r ? `: ${errorText((await json(r))?.error).text}` : '.'));
+      const message = r?.ok ? 'Sorgu tamamlandı.' : 'Claude limiti okunamadı' + (r ? `: ${errorText((await json(r))?.error).text}` : '.');
+      $('#aiProbeMsg').textContent = message;
+      if (!r?.ok) flash(message);
+      probe.disabled = false; probe.textContent = 'Claude limitini sorgula';
       b.disabled = false; b.textContent = 'Yenile';
       await aiInfo(true);
     };
