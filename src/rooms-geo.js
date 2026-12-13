@@ -7,6 +7,7 @@
 // (half-edge walk) -> every bounded face offset inwards by half of each edge's wall thickness -> regions >= minArea.
 // Dangling wall stubs inside a region are ignored (the region runs under them).
 import { partOptions } from './structure-geo.js';
+import { pointInPoly, signedArea } from './measure-geo.js';
 const EPS = 0.005; // points closer than 5 mm are one vertex
 const mm = (v) => Math.round(v * 1000) / 1000;
 
@@ -16,15 +17,8 @@ export function centreOf([x1, y1, x2, y2, t]) {
   return [x1 + nx, y1 + ny, x2 + nx, y2 + ny, t];
 }
 
-export const signedArea = (pts) => { let a = 0; for (let i = 0; i < pts.length; i += 2) { const j = (i + 2) % pts.length; a += pts[i] * pts[j + 1] - pts[j] * pts[i + 1]; } return a / 2; };
-export function inPoly(x, y, pts) {
-  let c = false;
-  for (let i = 0, j = pts.length - 2; i < pts.length; j = i, i += 2) {
-    const xi = pts[i], yi = pts[i + 1], xj = pts[j], yj = pts[j + 1];
-    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
-  }
-  return c;
-}
+export { signedArea };
+export const inPoly = pointInPoly;
 
 // Pull each end onto the centre line of a wall it runs into (gap or overshoot up to both half thicknesses + 5 cm),
 // moving it along its own direction: face-joined walls (imported plans) meet at one point like drawn ones.

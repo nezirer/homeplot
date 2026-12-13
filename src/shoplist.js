@@ -1,15 +1,8 @@
 // Product info and the shopping list: pure logic (no three, no DOM) so Node tests can load it.
+import { pointInPoly } from './measure-geo.js';
 
 export const isHttpUrl = (s) => { try { return /^https?:$/.test(new URL(s).protocol); } catch { return false; } };
 
-function pointInPoly(x, y, pts) {
-  let inside = false;
-  for (let i = 0, j = pts.length - 2; i < pts.length; j = i, i += 2) {
-    const xi = pts[i], yi = pts[i + 1], xj = pts[j], yj = pts[j + 1];
-    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
-}
 // Item x/z are three.js coords; plan y = -z.
 export function roomAt(rooms, x, z) {
   const r = rooms.find(([, , pts]) => pointInPoly(x, -z, pts));

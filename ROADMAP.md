@@ -119,6 +119,15 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - UI polish: keyboard access to file pickers, phone layout of Liste.
 - **How to use (Nasıl kullanılır)**: an in-app info/help section explaining how to get started, switch views, draw/edit walls, place furniture, take renders, and use shortcuts.
 
+## Technical risk TODOs
+
+- [ ] **Geometry** — Add regression cases for complex wall intersections and check wall joins, room boundaries and hosted openings.
+- [ ] **3D performance** — Profile GPU frame time and memory use on large projects in dollhouse and walk modes.
+- [ ] **AI plan generation** — Compare generated plans with their source images to catch visually incorrect layouts that pass structural validation.
+- [ ] **DXF compatibility** — Test drawings from different CAD tools and layer conventions, then document unsupported cases and improve import feedback.
+- [ ] **Data durability** — Test design recovery after browser storage is cleared and track backup and restore under the server-side storage work below.
+- [ ] **Distribution** — Revalidate Windows and Linux startup and packaging on `platform/windows-linux` before advertising support.
+
 ## Later (v0.3+)
 
 - Inspiration map (ilham haritası): an overview of the home where every photo and idea is a pin at its place on the

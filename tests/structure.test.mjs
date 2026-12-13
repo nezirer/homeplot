@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { moveWall, setThickness, moveOpening, hostWall, pick, frame, itemsOnWall, deleteWall, addWall, snapToWall } from '../src/structure-geo.js';
+import { moveWall, setThickness, moveOpening, hostWall, pick, itemsOnWall, deleteWall, addWall, snapToWall } from '../src/structure-geo.js';
 import { buildWalls, toCentreLines } from '../src/plan.js';
 
 // 4 x 3 box (face lines run clockwise so the body is outside... left of travel), plus a T wall at x=2 from the south wall.

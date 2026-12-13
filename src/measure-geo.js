@@ -43,6 +43,7 @@ export function pointInPoly(x, y, pts) {
   }
   return inside;
 }
+export const signedArea = (pts) => { let a = 0; for (let i = 0; i < pts.length; i += 2) { const j = (i + 2) % pts.length; a += pts[i] * pts[j + 1] - pts[j] * pts[i + 1]; } return a / 2; };
 // Interior point farthest from the room's edges (grid search): a label that stays inside thin or L-shaped rooms.
 // shortcut: 5 cm grid, not an exact pole of inaccessibility; refine if labels ever look off-centre.
 export function labelPoint(pts, step = 0.05) {
