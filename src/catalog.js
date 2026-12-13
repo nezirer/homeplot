@@ -256,7 +256,7 @@ export const CATALOG = {
 // GLB models (models/models.json, written by models/export.mjs) join the catalog with a build that clones the loaded scene.
 const glbLoads = new Map(), glbScenes = new Map();
 export const loadGlb = (url) => {
-  if (!glbLoads.has(url)) glbLoads.set(url, new GLTFLoader().loadAsync(url).then((gl) => (glbScenes.set(url, gl.scene), gl.scene)));
+  if (!glbLoads.has(url)) glbLoads.set(url, new GLTFLoader().loadAsync(url).then((gl) => (glbScenes.set(url, gl.scene), gl.scene), (err) => { glbLoads.delete(url); throw err; })); // a failed load may be retried
   return glbLoads.get(url);
 };
 const glbBuild = (meta) => (g, p) => { // shortcut: item colour is ignored (the GLB carries its own materials); bake colour variants as separate models if needed

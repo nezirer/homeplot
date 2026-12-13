@@ -2308,14 +2308,16 @@ function switchVariant(id, saveFirst = true) { // save the current design, load 
 // Renders each variant once from the current camera and mode, then puts the active design back without saving.
 async function captureVariants(ids, viewMode = mode) {
   stopPT(); select(null);
-  const keepMode = mode; if (viewMode !== mode) setMode(viewMode); // each mode keeps its own camera
-  const keep = state, list = ids.map((id) => (id === variants.active() ? state : load(id) || blankState()));
+  const keep = state, keepActive = variants.active(), list = ids.map((id) => (id === keepActive ? state : load(id) || blankState()));
   const glbs = new Set(list.flatMap((s) => s.items.map((i) => CATALOG[i.type]?.glb).filter(Boolean)));
-  await Promise.all([...glbs].map((u) => loadGlb(u).catch(() => {}))); // GLBs must be cached to show in the same frame
+  const failed = [];
+  await Promise.all([...glbs].map((u) => loadGlb(u).catch(() => failed.push(u.split('/').pop())))); // GLBs must be cached to show in the same frame
+  if (state !== keep || variants.active() !== keepActive) throw new Error('Varyant değişti, görüntü iptal edildi'); // never put a stale state back
+  const keepMode = mode; if (viewMode !== mode) setMode(viewMode); // each mode keeps its own camera
   const urls = [];
   try { for (const s of list) { state = s; applyAll(); renderFrame(); urls.push(renderer.domElement.toDataURL('image/jpeg', 0.92)); } }
   finally { state = keep; if (mode !== keepMode) setMode(keepMode); applyAll(); }
-  return { urls, w: renderer.domElement.width, h: renderer.domElement.height };
+  return { urls, w: renderer.domElement.width, h: renderer.domElement.height, failed };
 }
 
 // Hook for Claude-in-Chrome: window.ev.load({...}) applies a full design.
