@@ -18,3 +18,11 @@ test('plan passage crosses a wide threshold and detects a blocked or narrow one'
   const narrow = addOpening(p, 'D', -1.5, 0, { w: 0.75 }).plan;
   assert.equal(passageRoute(narrow, [], start, end).path, null);
 });
+
+test('off-grid door centres and far-away door zones do not break the route', () => {
+  let p = addWall(blankPlan('Room', 4, 4), [0, -2], [0, 2], 0.1);
+  p = addOpening(p, 'D', 0, 0.05, { w: 0.9 }).plan;
+  for (const y of [0, 0.05, 0.07]) assert.ok(passageRoute(p, [], [-1, y], [1, y]).path, `y=${y}`);
+  const big = blankPlan('Big', 14, 14);
+  assert.ok(passageRoute(big, [], [0, 0], [1, 1]).path);
+});

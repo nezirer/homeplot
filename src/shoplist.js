@@ -19,7 +19,7 @@ export function roomAt(rooms, x, z) {
 // The item's own value wins, else its catalog entry's.
 export const productInfo = (it, def = {}) => ({ link: it.link ?? def.link, price: it.price ?? def.price, brand: it.brand ?? def.brand });
 
-// One row per group of identical items in the same room (type, size, link, price, brand), sorted by room then name.
+// One row per group of identical items in the same room (type, size, colour, link, price, brand), sorted by room then name.
 export function listRows(items, catalog, rooms) {
   const groups = new Map();
   for (const it of items) {
@@ -27,8 +27,8 @@ export function listRows(items, catalog, rooms) {
     if (!def) continue;
     const cm = (k) => Math.round((it[k] ?? def[k]) * 100);
     const { link = '', price, brand = '' } = productInfo(it, def);
-    const row = { room: roomAt(rooms, it.x, it.z), name: def.name, w: cm('w'), d: cm('d'), h: cm('h'), brand, price: Number.isFinite(price) ? price : null, link };
-    const key = JSON.stringify([row.room, it.type, row.w, row.d, row.h, row.link, row.price, row.brand]);
+    const row = { room: roomAt(rooms, it.x, it.z), name: def.name, w: cm('w'), d: cm('d'), h: cm('h'), brand, color: it.color ?? def.color ?? '', price: Number.isFinite(price) ? price : null, link };
+    const key = JSON.stringify([row.room, it.type, row.w, row.d, row.h, row.color, row.link, row.price, row.brand]);
     const g = groups.get(key);
     if (g) { g.qty++; g.uids.push(it.uid); } else groups.set(key, { ...row, qty: 1, uids: [it.uid] });
   }
@@ -59,10 +59,10 @@ export const usedColumns = (rows) => ({ brand: rows.some((r) => r.brand), price:
 export const linkLabel = (url) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; } };
 
 const cell = (v) => { const s = v == null ? '' : String(v); return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-// UTF-8 BOM + ';' so Turkish Excel opens it as columns; prices as plain numbers.
-// shortcut: decimals are written with '.', which Turkish Excel may read as text; switch to ',' if users enter kuruş.
+// UTF-8 BOM + ';' so Turkish Excel opens it as columns; prices as numbers with a decimal comma.
+const num = (n) => (n == null ? null : String(n).replace('.', ','));
 export function toCsv(rows) {
-  const head = ['Oda', 'Ürün', 'Ölçü (cm)', 'Adet', 'Marka / not', 'Birim fiyat (₺)', 'Tutar (₺)', 'Link'];
-  const lines = rows.map((r) => [r.room, r.name, `${r.w} × ${r.d} × ${r.h}`, r.qty, r.brand, r.price, r.price == null ? null : Math.round(r.price * r.qty * 100) / 100, r.link]);
+  const head = ['Oda', 'Ürün', 'Ölçü (cm)', 'Renk', 'Adet', 'Marka / not', 'Birim fiyat (₺)', 'Tutar (₺)', 'Link'];
+  const lines = rows.map((r) => [r.room, r.name, `${r.w} × ${r.d} × ${r.h}`, r.color, r.qty, r.brand, num(r.price), r.price == null ? null : num(Math.round(r.price * r.qty * 100) / 100), r.link]);
   return '﻿' + [head, ...lines].map((l) => l.map(cell).join(';')).join('\r\n') + '\r\n';
 }
