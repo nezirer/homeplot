@@ -257,3 +257,19 @@ export function scaleInput(list) {
 }
 // After removing image `idx`: its measurements go, later images' indices shift down.
 export const dropImage = (list, idx) => list.filter((e) => e.image !== idx).map((e) => (e.image > idx ? { ...e, image: e.image - 1 } : e));
+
+// Unlike notifications, history includes seen and dismissed jobs. Show the queue in execution order.
+export function jobHistory(jobs, project, state) {
+  const rank = (j) => j.state === 'running' ? 0 : j.state === 'queued' ? 1 : 2;
+  return jobs.filter((j) => (!project || j.project === project || j.result?.project === project) && (!state || j.state === state))
+    .sort((a, b) => rank(a) - rank(b) || (a.state === 'queued' ? a.created - b.created : b.created - a.created));
+}
+
+export function quotaWindows(limit, now = Date.now()) {
+  return Object.entries(WIN).map(([key, name]) => {
+    const w = limit?.windows?.[key], reset = w?.resetsAt * 1000;
+    const expired = reset <= now;
+    const used = !expired && Number.isFinite(w?.used) ? Math.round(w.used * 100) : null;
+    return { name, used, reset: reset > now ? reset : null, expired, full: !expired && w?.status === 'rejected' };
+  });
+}
