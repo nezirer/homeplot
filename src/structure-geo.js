@@ -1,4 +1,4 @@
-import { overlapDepth, pointInPoly } from './measure-geo.js';
+import { overlapDepth, pointInPoly, signedArea } from './measure-geo.js';
 
 // Pure geometry for the Yapı tool: move a face wall with its joined walls, room corners and openings; move or drop
 // an opening. Plans are { faceWalls, openings, rooms } as in plan.json; every function returns a new plan.
@@ -228,16 +228,8 @@ export function cutIndexed(map, n) {
 }
 
 // ---------- rooms: split by a drawn wall, pick, names ----------
-const signedArea = (pts) => { let a = 0; for (let i = 0; i < pts.length; i += 2) { const j = (i + 2) % pts.length; a += pts[i] * pts[j + 1] - pts[j] * pts[i + 1]; } return a / 2; };
 export const polyArea = (pts) => Math.abs(signedArea(pts));
-export function inPoly(x, y, pts) {
-  let c = false;
-  for (let i = 0, j = pts.length - 2; i < pts.length; j = i, i += 2) {
-    const xi = pts[i], yi = pts[i + 1], xj = pts[j], yj = pts[j + 1];
-    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
-  }
-  return c;
-}
+export const inPoly = pointInPoly;
 const segDist = (x, y, ax, ay, bx, by) => {
   const vx = bx - ax, vy = by - ay, L2 = vx * vx + vy * vy, k = L2 ? Math.max(0, Math.min(1, ((x - ax) * vx + (y - ay) * vy) / L2)) : 0;
   return Math.hypot(x - ax - vx * k, y - ay - vy * k);

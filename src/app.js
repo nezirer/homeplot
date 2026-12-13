@@ -25,13 +25,13 @@ await loadModels(); // GLB models join CATALOG before the save is loaded and bui
 loadCatalogProducts(CATALOG);
 import { migrate, freshState as fresh, OLD_WALL_COLOR, mm, shiftSnapshot, addShift, importDesign } from './state.js';
 import { initProducts, renderProductFields } from './products.js';
-import { renumberPaint, cutIndexed, copyIndexed, pickFace, roomWallFaces } from './structure-geo.js';
+import { renumberPaint, cutIndexed, copyIndexed, pickFace, roomWallFaces, polyArea } from './structure-geo.js';
 import { variantStore, VariantConflict } from './variants.js';
 import { initVariants } from './variants-ui.js';
 import * as measure from './measure.js';
 import * as structure from './structure.js';
 import { initStructTab } from './struct-tab.js';
-import { footprint, labelPoint, freeSpot, passageZones } from './measure-geo.js';
+import { footprint, labelPoint, freeSpot, passageZones, pointInPoly } from './measure-geo.js';
 import { initRender } from './render.js';
 import { isActive, STATES } from './ai-ui-logic.js';
 import { initAI, aiInfo, reqButton, drawRequest, modelRequestJobs, requestRunner } from './ai-ui.js';
@@ -497,15 +497,6 @@ function buildWalls() {
 
 // Interior doors: white two-panel leaf with black lever, standing open at 90° into the room side
 // (rooms win over the hall; between two rooms the smaller one, e.g. the en-suite bathroom).
-function pointInPoly(x, y, pts) {
-  let inside = false;
-  for (let i = 0, j = pts.length - 2; i < pts.length; j = i, i += 2) {
-    const xi = pts[i], yi = pts[i + 1], xj = pts[j], yj = pts[j + 1];
-    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
-}
-const polyArea = (pts) => { let a = 0; for (let i = 0; i < pts.length; i += 2) { const j = (i + 2) % pts.length; a += pts[i] * pts[j + 1] - pts[j] * pts[i + 1]; } return Math.abs(a / 2); };
 // 2.4 grey marble sill on the room side: 3 cm slab from the frame to 3 cm past the wall face, 2 cm wider each side
 function addWindowSill(w, t, c) {
   const [x1, y1, x2, y2] = w, L = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1) / L, uy = (y2 - y1) / L;
