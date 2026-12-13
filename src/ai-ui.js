@@ -451,7 +451,7 @@ function toJpeg(img) {
   return c.toDataURL('image/jpeg', 0.88);
 }
 // File → JPEG data URL at most MAX_SIDE px on the longer side.
-async function shrinkFile(file) {
+export async function shrinkFile(file) {
   let src;
   try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
   catch { const u = URL.createObjectURL(file); try { src = await loadImg(u); } finally { URL.revokeObjectURL(u); } }

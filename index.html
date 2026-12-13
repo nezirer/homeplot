@@ -204,16 +204,72 @@
   #startCatalog { margin: 12px 18px 28px; padding: clamp(14px, 2.5vw, 28px); background: var(--panel); border: 1px solid var(--line); border-radius: 16px; }
   .catalog-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 18px; }
   .catalog-head h2 { margin: 0; font-size: 23px; }
-  .catalog-filters { display: grid; grid-template-columns: minmax(160px, 2fr) repeat(3, minmax(120px, 1fr)); gap: 10px; max-width: 860px; }
-  .catalog-filters label, .catalog-form label { display: grid; gap: 4px; font-weight: 600; }
-  .catalog-filters input, .catalog-filters select, .catalog-form :is(input,textarea) { box-sizing: border-box; width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; font-weight: 400; }
-  #startCatCount { display: block; margin: 12px 0; color: var(--mute); }
-  #startCatGrid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 156px), 1fr)); gap: 10px; }
+  .catalog-head > div { display: grid; gap: 2px; }
+  .catalog-form label { display: grid; gap: 4px; font-weight: 600; }
+  .catalog-form :is(input,textarea,select) { box-sizing: border-box; width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; font-weight: 400; }
+  #startCatCount { color: var(--mute); }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .cat-bar { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 calc(-1 * clamp(14px, 2.5vw, 28px)); padding: 10px clamp(14px, 2.5vw, 28px); background: var(--panel); }
+  .cat-search { position: relative; flex: 1 1 280px; max-width: 520px; }
+  .cat-search input { box-sizing: border-box; width: 100%; padding: 10px 36px 10px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: var(--ink); font: inherit; }
+  .cat-search input:focus { outline: 2px solid var(--acc); outline-offset: 1px; }
+  .cat-search kbd { position: absolute; right: 12px; top: 50%; translate: 0 -50%; padding: 0 6px; border: 1px solid var(--line); border-radius: 4px; color: var(--mute); font: 12px/18px inherit; }
+  .cat-search input:focus + kbd, .cat-search input:not(:placeholder-shown) + kbd { display: none; }
+  .cat-seg { display: flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--soft); }
+  .cat-seg button { padding: 5px 12px; border: 0; border-radius: 999px; background: none; color: var(--mute); font-size: 13px; }
+  .cat-seg button[aria-checked="true"] { background: var(--panel); color: var(--ink); box-shadow: 0 1px 2px #0002; }
+  .cat-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 16px; }
+  .cat-chips button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); font-size: 13px; }
+  .cat-chips button i { font-style: normal; color: var(--mute); font-size: 12px; }
+  .cat-chips button[aria-checked="true"] { background: var(--ink); border-color: var(--ink); color: var(--panel); }
+  .cat-chips button[aria-checked="true"] i { color: inherit; opacity: .7; }
+  .cat-sec + .cat-sec { margin-top: 18px; }
+  .cat-sec > h3 { margin: 0 0 8px; font-size: 15px; }
+  .cat-sec > h3 button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; font: inherit; font-weight: 600; text-align: left; }
+  .cat-sec > h3 button::before { content: '▾'; color: var(--mute); transition: rotate .15s; }
+  .cat-sec > h3 button[aria-expanded="false"]::before { rotate: -90deg; }
+  .cat-sec > h3 small { color: var(--mute); font-weight: 400; }
+  .sc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 156px), 1fr)); gap: 10px; }
+  .sc-grid[hidden] { display: none; }
   #startCatGrid .card { position: relative; width: 100%; cursor: pointer; padding: 8px; border-radius: 12px; }
   #startCatGrid .card:hover { border-color: var(--acc); }
   #startCatGrid .card b { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
   #startCatGrid .card img { display: block; }
+  #startCatGrid .card mark { background: #f6e3a1; color: inherit; border-radius: 2px; }
   #startCatGrid .card .aib { position: absolute; top: 14px; left: auto; right: 14px; background: #59429c; color: white; }
+  .cat-empty { display: grid; justify-items: center; gap: 10px; padding: 40px 10px; color: var(--mute); text-align: center; }
+  .catalog-dialog.batch-dialog { width: min(820px, calc(100% - 32px)); }
+  .batch-dialog .sub { color: var(--mute); }
+  .batch-drop { position: relative; display: grid !important; justify-items: center; gap: 2px !important; padding: 18px; border: 2px dashed var(--line); border-radius: 12px; background: var(--bg); cursor: pointer; text-align: center; }
+  .batch-drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .batch-drop small { color: var(--mute); font-weight: 400; }
+  .batch-drop:focus-within, .batch-drop.over, .batch-item.over { border-color: var(--acc); background: color-mix(in srgb, var(--acc) 8%, var(--bg)); }
+  .batch-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; counter-reset: bi; }
+  .batch-item { position: relative; display: grid; grid-template-columns: 200px 1fr; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); counter-increment: bi; }
+  .batch-item::before { content: counter(bi); position: absolute; top: -8px; left: -8px; width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: var(--panel); font: 600 12px/22px inherit; text-align: center; }
+  .batch-item.done { opacity: .6; } .batch-item.done::before { content: '✓'; background: #2e7d32; }
+  .batch-item.bad { border-color: #b3261e; }
+  .batch-pics { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; align-content: start; }
+  .batch-pics figure { position: relative; margin: 0; aspect-ratio: 1; }
+  .batch-pics figure:first-child { grid-column: 1 / -1; aspect-ratio: 4 / 3; }
+  .batch-pics img { width: 100%; height: 100%; object-fit: cover; border-radius: 8px; background: var(--soft); }
+  .batch-pics figure button { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; padding: 0; border-radius: 50%; font-size: 11px; }
+  .batch-pics .add { position: relative; display: grid; place-items: center; aspect-ratio: 1; border: 1px dashed var(--line); border-radius: 8px; color: var(--mute); font-size: 12px; font-weight: 400; cursor: pointer; text-align: center; }
+  .batch-pics .add:only-child { grid-column: 1 / -1; aspect-ratio: 4 / 3; }
+  .batch-pics .add input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .batch-fields { display: grid; grid-template-columns: 1fr 160px; gap: 8px; align-content: start; padding-right: 30px; }
+  .batch-fields .wide { grid-column: 1 / -1; }
+  .batch-fields .dims { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .batch-fields small.opt { color: var(--mute); font-weight: 400; }
+  .batch-fields textarea { resize: vertical; min-height: 54px; }
+  .batch-item .rm { position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; padding: 0; border-radius: 50%; }
+  .batch-item .msg { grid-column: 1 / -1; font-size: 13px; color: #b3261e; } .batch-item .msg:empty { display: none; }
+  .batch-item.done .msg { color: #2e7d32; }
+  .batch-more { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; }
+  .batch-more details { flex: 1; } .batch-more summary { cursor: pointer; padding: 6px 0; color: var(--mute); }
+  .batch-more details[open] { display: grid; gap: 6px; }
+  .batch-foot { position: sticky; bottom: -18px; display: flex; align-items: center; gap: 10px; margin: 0 -18px -18px; padding: 12px 18px; border-top: 1px solid var(--line); background: var(--panel); }
+  .batch-foot small { flex: 1; color: var(--mute); }
   .catalog-dialog { width: min(560px, calc(100% - 32px)); max-height: calc(100% - 32px); box-sizing: border-box; padding: 18px; border: 1px solid var(--line); border-radius: 16px; color: var(--ink); background: var(--panel); }
   .catalog-dialog::backdrop { background: #22262a88; }
   .catalog-dialog .catalog-head { margin-bottom: 12px; }
@@ -230,7 +286,7 @@
   .req-state { display: block; }
   .req-state:empty { display: none; }
   .req .req-select { display: flex; gap: 6px; align-items: center; }
-  @media (max-width: 640px) { .catalog-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } #startCatGrid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 130px), 1fr)); } }
+  @media (max-width: 640px) { .sc-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 130px), 1fr)); } .batch-item { grid-template-columns: 1fr; } .batch-fields { grid-template-columns: 1fr; } .cat-chips { flex-wrap: nowrap; overflow-x: auto; } .cat-chips button { flex: none; } }
   .proj { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
   .proj svg { width: 100%; aspect-ratio: 4 / 3; background: var(--soft); border-radius: 8px; cursor: pointer; }
   .proj svg .wall { stroke: var(--ink); stroke-linecap: square; fill: none; } .proj svg .room { fill: #e9e2d6; }
@@ -821,24 +877,22 @@
   <p id="startMsg" role="alert"></p>
   <div id="projGrid" aria-label="Projeler"></div>
   <section id="startCatalog" aria-labelledby="startCatTitle">
-    <div class="catalog-head"><h2 id="startCatTitle">Katalog</h2><button id="catalogBatchOpen" class="on" type="button" hidden>Toplu model üret</button></div>
-    <div class="catalog-filters">
-      <label>Model ara<input id="startCatSearch" type="search" placeholder="Ad veya marka"></label>
-      <label>Kategori<select id="startCatCategory"><option value="">Tümü</option></select></label>
-      <label>Kaynak<select id="startCatSource"><option value="">Tümü</option><option value="builtin">Yerleşik</option><option value="ai">Yapay zekâ</option><option value="user">Modellerim</option><option value="glb">Diğer GLB</option></select></label>
-      <label>Sırala<select id="startCatSort"><option value="name">Ada göre</option><option value="category">Kategoriye göre</option></select></label>
+    <div class="catalog-head"><div><h2 id="startCatTitle">Katalog</h2><small id="startCatCount" role="status">Katalog yükleniyor…</small></div><button id="catalogBatchOpen" class="on" type="button" hidden>Toplu model üret</button></div>
+    <div class="cat-bar">
+      <label class="cat-search"><span class="sr">Model ara</span><input id="startCatSearch" type="search" placeholder="Model ara: ad, kategori veya marka" autocomplete="off"><kbd aria-hidden="true">/</kbd></label>
+      <div id="startCatSource" class="cat-seg" role="radiogroup" aria-label="Kaynak"></div>
+      <button id="startCatFold" type="button" class="linkb" hidden>Tümünü daralt</button>
     </div>
-    <small id="startCatCount" role="status">Katalog yükleniyor…</small>
-    <div id="startCatGrid" class="cat-grid"></div>
-    <dialog id="catalogBatch" class="catalog-dialog" aria-labelledby="catalogBatchTitle">
-      <div class="catalog-head"><h2 id="catalogBatchTitle">Toplu model üret</h2><form method="dialog"><button aria-label="Kapat">✕</button></form></div>
-      <form id="catalogBatchForm" class="catalog-form">
-        <label>Her satıra bir model yaz. Ölçüleri cm olarak ekleyebilirsin.
-          <textarea name="models" rows="7" placeholder="Meşe TV ünitesi, 180 × 40 × 50 cm&#10;Siyah kitaplık, 80 × 30 × 190 cm" required></textarea>
-        </label>
-        <button type="submit" class="on">Sıraya al</button>
-        <small id="catalogBatchStatus" role="status"></small>
-        <ul id="catalogBatchErrors" hidden></ul>
+    <div id="startCatCategory" class="cat-chips" role="radiogroup" aria-label="Kategori"></div>
+    <div id="startCatGrid"></div>
+    <dialog id="catalogBatch" class="catalog-dialog batch-dialog" aria-labelledby="catalogBatchTitle">
+      <div class="catalog-head"><div><h2 id="catalogBatchTitle">Toplu model üret</h2><small class="sub">Her model için fotoğraf ekle; ölçü, kategori ve not isteğe bağlı. Yapay zekâ sırayla çizer.</small></div><form method="dialog"><button aria-label="Kapat">✕</button></form></div>
+      <form id="catalogBatchForm" class="catalog-form" novalidate>
+        <label id="catalogBatchDrop" class="batch-drop"><input id="catalogBatchFiles" type="file" accept="image/*" multiple><b>Fotoğrafları buraya bırak</b><small>Her fotoğraf yeni bir model olur · tıkla ve seç</small></label>
+        <ol id="catalogBatchList" class="batch-list"></ol>
+        <div class="batch-more"><button type="button" id="catalogBatchAdd">+ Fotoğrafsız model ekle</button>
+          <details><summary>Listeden yapıştır</summary><textarea id="catalogBatchPaste" rows="4" placeholder="Meşe TV ünitesi, 180 × 40 × 50 cm&#10;Siyah kitaplık, 80 × 30 × 190 cm"></textarea><button type="button" id="catalogBatchPasteAdd">Satırları ekle</button></details></div>
+        <div class="batch-foot"><small id="catalogBatchStatus" role="status"></small><button type="submit" class="on">Sıraya al</button></div>
       </form>
     </dialog>
   </section>
