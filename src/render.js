@@ -188,7 +188,7 @@ export function initRender(ctx) {
       splitMultiMaterial();
       pathTracer.setScene(scene, snapCam(W, H)); ptPose = pose(); // the live camera may move during the render
       modal.hidden = false; $('#rpFinish').hidden = false; $('#rpStop').textContent = 'Vazgeç';
-      t0 = performance.now(); tEnd = 0; ptShown = '';
+      t0 = performance.now(); tEnd = 0; ptShown = ''; saveNote = '';
       raf = requestAnimationFrame(tick);
     } catch (e) {
       console.error(e); flash('Render başlatılamadı: ' + e.message);
@@ -243,7 +243,7 @@ export function initRender(ctx) {
       r.onupgradeneeded = () => r.result.createObjectStore('p');
       r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error);
     });
-    return photoDB.then((db) => new Promise((ok, fail) => { const t = db.transaction('p', rw), q = fn(t.objectStore('p')); t.oncomplete = () => ok(q?.result); t.onerror = () => fail(t.error); }));
+    return photoDB.then((db) => new Promise((ok, fail) => { const t = db.transaction('p', rw), q = fn(t.objectStore('p')); t.oncomplete = () => ok(q?.result); t.onerror = t.onabort = () => fail(t.error || new Error('IndexedDB işlemi iptal edildi')); }));
   }
   function tick() {
     raf = requestAnimationFrame(tick);
@@ -253,25 +253,28 @@ export function initRender(ctx) {
     const n = Math.min(PT.max, Math.floor(pathTracer.samples));
     if (done && !tEnd) { tEnd = performance.now(); capture(); askClose(false); $('#rpFinish').hidden = true; $('#rpStop').textContent = 'Kapat'; }
     else if (finishing) { capture(); closeModal(); return; }
-    const s = Math.round(((tEnd || performance.now()) - t0) / 1000), shown = `${n}/${s}/${done}`;
+    const s = Math.round(((tEnd || performance.now()) - t0) / 1000), shown = `${n}/${s}/${done}/${saveNote}`;
     if (shown === ptShown) return;
     ptShown = shown;
     $('#rpBar').style.width = `${(100 * n) / PT.max}%`;
-    $('#rpStat').textContent = `${n} / ${PT.max} örnek · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}${done ? ' · bitti, galeriye kaydedildi' : ''}`;
+    $('#rpStat').textContent = `${n} / ${PT.max} örnek · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}${done ? ' · bitti' + (saveNote ? ', ' + saveNote : '') : ''}`;
   }
 
   // ---------- gallery: projects/<id>/renders/ on the server (file name = <ms>-<variant>-<w>x<h>.jpg) ----------
   const RURL = `projects/${ctx.project}/renders/`;
-  let renders = [], shown = null;
+  let renders = [], shown = null, saveNote = ''; // saveNote: where the last capture went, shown once its PUT answered
   const variantName = (id) => ctx.variants.index().list.find((v) => v.id === id)?.name || id;
   function capture() {
     const cv = r2.domElement, vid = ctx.variants.active().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 24) || 'main';
     const name = `${Date.now()}-${vid}-${cv.width}x${cv.height}.jpg`;
+    saveNote = 'kaydediliyor…';
     cv.toBlob(async (b) => {
-      let ok = false;
-      try { ok = (await fetch(RURL + name, { method: 'PUT', body: b, headers: { 'X-Cam': JSON.stringify(ptPose) } })).ok; } catch {}
-      if (ok) { flash('Render galeriye kaydedildi.'); loadGallery(); return; }
-      flash('Sunucuya kaydedilemedi; görüntü indiriliyor.');
+      if (!b) { saveNote = 'görüntü alınamadı'; flash('Render görüntüsü alınamadı (tarayıcı belleği yetmedi olabilir); kaydedilmedi.'); return; }
+      let r = null;
+      try { r = await fetch(RURL + name, { method: 'PUT', body: b, headers: { 'X-Cam': JSON.stringify(ptPose) } }); } catch {}
+      if (r?.ok) { saveNote = 'galeriye kaydedildi'; flash('Render galeriye kaydedildi.'); loadGallery(); return; }
+      saveNote = 'sunucuya kaydedilemedi, indirildi';
+      flash(`Sunucuya kaydedilemedi${r ? ` (HTTP ${r.status})` : ''}; görüntü indiriliyor.`);
       const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     }, 'image/jpeg', 0.92);

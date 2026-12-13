@@ -14,7 +14,11 @@ export const disposeModel = (g, d) => { if (!d.glb) g.traverse((o) => o.geometry
 // view = camera direction from the model centre (x, y, z), scaled by the model size; the default is the catalog 3/4 view.
 export function thumb(id, view = [0.85, 0.6, 1.7]) {
   const key = id + view;
-  if (!thumbs.has(key)) thumbs.set(key, new Promise((ok, fail) => { if (thumbQueue.push({ id, view, ok, fail }) === 1) setTimeout(thumbNext); }));
+  if (!thumbs.has(key)) {
+    const p = new Promise((ok, fail) => { if (thumbQueue.push({ id, view, ok, fail }) === 1) setTimeout(thumbNext); });
+    // a failed or empty thumbnail (lost GL context) is not cached: the next request draws it again
+    thumbs.set(key, p.then((url) => { if (!url) thumbs.delete(key); return url; }, (err) => { thumbs.delete(key); throw err; }));
+  }
   return thumbs.get(key);
 }
 function thumbNext() {
