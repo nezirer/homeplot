@@ -71,6 +71,9 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - **Project gallery and catalog** — Preview and browse saved renders from each project card. Catalog sections
   fold individually. The batch dialog supports photo drops, named cards, pasted lists and a queue count.
 
+- **Project cards and sample project** — Each card shows the latest four render thumbnails; a click opens the viewer at
+  that render. "Örnek daire" can be removed from the list (hidden only, nothing deleted) and restored from the start screen.
+
 ## In progress
 
 - **AI runners**: jobs API, Claude Code, Codex and Gemini headless runners (subscriptions), model API runner (Anthropic,
@@ -117,9 +120,6 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   category hierarchy and cards for click and drag interactions. (Image 7)
 - [ ] **Render framing** — Let users make small camera and framing adjustments directly in the render preview. (Image 8)
 - [ ] **App-wide redesign** — Use the Impeccable skill to redesign the full UI in a distinct, consistent style. (Image 9)
-- [ ] **Project card renders** — Show multiple saved render previews on each project card and keep the gallery accessible
-  from there. (Image 10)
-- [ ] **Sample project** — Allow users to delete “Örnek daire” from the Projects screen. (Image 11)
 - [ ] **Guided tutorial** — Add a step-by-step walkthrough of the main workflows inside the app. (Image 12)
 - [ ] **Help reference** — Keep the existing help topics as a reference. Add screenshots and GIFs, and shorten the copy
   with the Humanizer skill so it reads naturally. (Image 13)

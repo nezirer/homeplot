@@ -1,6 +1,6 @@
 // Entry point: opens the project in ?p=<id> (app.js reads its plan via plan.js), or shows the start screen
 // (project cards, new project). A visit without ?p opens the last opened project; ?projeler always shows the list.
-import { ID, HOME, keys, copyData, removeData, markOpened, readList, lastProject, slug, blankPlan, drawPlan, cleanName } from './projects.js';
+import { ID, HOME, keys, copyData, removeData, markOpened, readList, lastProject, isHomeHidden, setHomeHidden, slug, blankPlan, drawPlan, cleanName } from './projects.js';
 import { initAI, initNewPhoto, openSettings, onRetry } from './ai-ui.js';
 import * as aiUi from './ai-ui.js'; // planJobs / openDock: guarded until they exist
 import { initNewDxf } from './dxf-ui.js';
@@ -107,7 +107,7 @@ function thumb(plan) {
   return svg;
 }
 
-// Keep plan access independent of the render list. Only the latest image loads on the card.
+// Keep plan access independent of the render list. The card shows the latest 4 thumbnails; each opens the viewer at that render.
 async function projectRenders(card, project) {
   const base = `projects/${encodeURIComponent(project.id)}/renders/`;
   let list;
@@ -125,15 +125,9 @@ async function projectRenders(card, project) {
   }
   if (!list.length || !card.isConnected) return;
   const url = (r) => base + encodeURIComponent(r.file);
-  const open = document.createElement('button'), preview = document.createElement('img');
-  open.className = 'proj-renders';
-  open.setAttribute('aria-haspopup', 'dialog');
-  open.setAttribute('aria-label', `${project.name} · ${list.length} render görüntüle`);
-  preview.alt = ''; preview.loading = 'lazy'; preview.onerror = () => preview.remove();
-  preview.src = url(list[0]);
-  open.append(preview, `${list.length} render`);
-  card.querySelector('.row').before(open);
-  open.onclick = () => {
+  const strip = document.createElement('div');
+  strip.className = 'proj-renders';
+  const open = (start) => {
     const dialog = $('#projectGallery'), image = dialog.querySelector('img');
     const close = $('#projectGalleryClose'), prev = $('#projectPrev'), next = $('#projectNext');
     $('#projectGalleryTitle').textContent = `${project.name} · Renderlar`;
@@ -156,10 +150,22 @@ async function projectRenders(card, project) {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
       e.preventDefault(); show(index + (e.key === 'ArrowLeft' ? -1 : 1));
     };
-    dialog.onclose = () => { image.removeAttribute('src'); open.focus({ preventScroll: true }); };
-    show(0);
+    dialog.onclose = () => { image.removeAttribute('src'); strip.children[Math.min(start, strip.children.length - 1)]?.focus({ preventScroll: true }); };
+    show(start);
     dialog.showModal();
   };
+  // the latest 4 as small thumbnails (list is newest first); a click opens the viewer at that render
+  list.slice(0, 4).forEach((r, i) => {
+    const b = document.createElement('button'), img = document.createElement('img');
+    b.type = 'button'; b.setAttribute('aria-haspopup', 'dialog');
+    b.setAttribute('aria-label', `${project.name} · render ${i + 1} / ${list.length} görüntüle`);
+    img.alt = ''; img.loading = 'lazy'; img.onerror = () => b.remove(); img.src = url(r);
+    b.append(img); b.onclick = () => open(i); strip.append(b);
+  });
+  const all = Object.assign(document.createElement('button'), { type: 'button', textContent: `${list.length} render ›` });
+  all.onclick = () => open(0);
+  strip.append(all);
+  card.querySelector('.row').before(strip);
 }
 
 async function showStart(msg = '') {
@@ -200,14 +206,20 @@ async function showStart(msg = '') {
   const opened = (() => { try { return readList(ls).opened; } catch { return {}; } })();
   list.sort((a, b) => (opened[b.id] || 0) - (opened[a.id] || 0) || a.name.localeCompare(b.name, 'tr'));
   const grid = $('#projGrid'); grid.replaceChildren();
+  const hid = (() => { try { return isHomeHidden(ls); } catch { return false; } })(), hasHome = list.some((p) => p.id === HOME);
+  const back = $('#showHome'); back.hidden = !(hid && hasHome);
+  back.onclick = () => { try { setHomeHidden(ls, false); } catch {} showStart(); };
   for (const p of list) {
+    if (p.id === HOME && hid) continue;
     const card = document.createElement('div'), when = opened[p.id];
     card.className = 'proj';
     card.innerHTML = `<b></b><small>${when ? 'Son açılış: ' + new Date(when).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' }) : 'Henüz açılmadı'}</small>
       <div class="row"><button class="on" data-a="open">Aç</button><button data-a="rename">Yeniden adlandır</button><button data-a="copy">Kopyala</button><button class="danger" data-a="del">Sil</button></div>`;
     card.querySelector('b').textContent = p.name;
     const del = card.querySelector('[data-a=del]');
-    if (p.id === HOME) { del.setAttribute('aria-disabled', 'true'); del.title = 'Örnek proje silinemez'; } // not `disabled`: its tooltip must show
+    if (p.id === HOME) { // never deleted (its browser design may be the user's own home): only hidden from this list
+      del.textContent = 'Listeden kaldır'; del.classList.remove('danger'); del.title = 'Örnek daire silinmez, yalnızca bu listeden gizlenir';
+    }
     planOf(p.id).then(({ plan }) => { const s = thumb(plan); s.onclick = () => go(p.id); card.prepend(s); }, () => {});
     card.querySelector('[data-a=open]').onclick = () => go(p.id);
     card.querySelector('[data-a=rename]').onclick = () => act(async () => {
@@ -229,7 +241,10 @@ async function showStart(msg = '') {
       if (!r?.ok) missing.push('renderlar' + (r ? ` (HTTP ${r.status})` : ''));
       if (missing.length) return `"${name}" kopyası oluşturuldu ama eksik: ${missing.join(', ')}. Yeniden denemeden önce bu eksik kopyayı silebilirsin.`;
     });
-    del.onclick = () => p.id !== HOME && act(async () => {
+    del.onclick = () => p.id === HOME ? act(async () => {
+      if (!await ask('"Örnek daire" bu listeden kaldırılsın mı? Hiçbir şey silinmez: planı ve bu tarayıcıdaki tasarımı yerinde kalır. Listenin üstündeki "Örnek daireyi geri getir" ile geri gelir.')) return null;
+      setHomeHidden(ls, true);
+    }) : act(async () => {
       if (!await ask(`"${p.name}" projesi silinsin mi? Planı, renderları ve bu tarayıcıdaki tasarımı, varyantları, notları silinir. Bu geri alınamaz.`)) return null;
       const r = await fetch(`projects/${p.id}`, { method: 'DELETE' }).catch(() => null);
       if (!r?.ok) throw new Error('Proje klasörü silinemedi' + (r ? ` (HTTP ${r.status})` : ''));

@@ -49,10 +49,23 @@ export function readList(ls) {
 }
 export function markOpened(ls, id, now = Date.now()) {
   const x = readList(ls); x.last = id; x.opened[id] = now;
+  if (id === HOME) delete x.homeHidden; // opening the sample (link, bookmark) brings it back
   ls.setItem(LIST, JSON.stringify(x));
 }
 // Project to open on a visit without ?p: the last opened one; before projects existed, the user's own home.
-export const lastProject = (ls) => readList(ls).last || (ls.getItem(keys(HOME).store) ? HOME : null);
+// A hidden sample (see hideHome) is never the answer: the start screen shows instead.
+export function lastProject(ls) {
+  const x = readList(ls), id = x.last || (ls.getItem(keys(HOME).store) ? HOME : null);
+  return id === HOME && x.homeHidden ? null : id;
+}
+// "Örnek daire" (HOME) cannot be deleted (its browser design may be the user's real home), so it is only hidden from
+// the start screen: nothing is removed anywhere. showHome brings it back.
+export const isHomeHidden = (ls) => !!readList(ls).homeHidden;
+export function setHomeHidden(ls, hidden) {
+  const x = readList(ls);
+  if (hidden) { x.homeHidden = true; if (x.last === HOME) delete x.last; } else delete x.homeHidden;
+  ls.setItem(LIST, JSON.stringify(x));
+}
 
 // Unique id from a display name: 'Yazlık Ev' -> 'yazlik-ev' (-2, -3, … when taken).
 export function slug(name, taken = []) {
