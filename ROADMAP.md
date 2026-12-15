@@ -102,8 +102,35 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - UI polish: keyboard access to file pickers.
 - Electrical fittings must be moved before their wall can be deleted. Show which variant contains each fitting.
 
+### UI review and follow-up
+
+- [ ] **Completed model jobs** — Show previews of the products each job generated and link to their catalog entries. (Image 1)
+- [ ] **Failed model jobs** — Show the reference photos and original drawing request alongside the error and log. (Image 2)
+- [ ] **Dropdowns** — Replace dropdowns across the app with a consistent, keyboard-accessible design. (Image 3)
+- [ ] **Model generation time** — Bring drawing and review together within 1–2 minutes. Enforce a two-minute maximum
+  and report timeouts clearly. The example job was still reviewing its output after six minutes. (Image 4)
+- [ ] **Usage limits** — Show Codex, Gemini and API usage or quota alongside Claude where the provider exposes it.
+  Explain any gaps in coverage in the panel. (Image 5)
+- [ ] **Layout overflow** — Check for clipped or overflowing panels and controls across viewport sizes, starting with
+  the settings dialog. (Image 6)
+- [ ] **Structure sidebar** — Redesign how users find and place doors, windows, passages, walls and rooms. Rework the
+  category hierarchy and cards for click and drag interactions. (Image 7)
+- [ ] **Render framing** — Let users make small camera and framing adjustments directly in the render preview. (Image 8)
+- [ ] **App-wide redesign** — Use the Impeccable skill to redesign the full UI in a distinct, consistent style. (Image 9)
+- [ ] **Project card renders** — Show multiple saved render previews on each project card and keep the gallery accessible
+  from there. (Image 10)
+- [ ] **Sample project** — Allow users to delete “Örnek daire” from the Projects screen. (Image 11)
+- [ ] **Guided tutorial** — Add a step-by-step walkthrough of the main workflows inside the app. (Image 12)
+- [ ] **Help reference** — Keep the existing help topics as a reference. Add screenshots and GIFs, and shorten the copy
+  with the Humanizer skill so it reads naturally. (Image 13)
+- [ ] **Settings** — Expand the available settings and explain what each option controls. (Image 14)
+- [ ] **Ready-made catalog** — Research suitable 3D model libraries and redistribution licenses to grow the bundled catalog
+  to around 2,000 models. (Image 15)
+
 ## Technical risk TODOs
 
+- [ ] **Render lighting and materials** — Diagnose and fix cases where light-colored furniture appears black in the
+  render while its studio preview is correct. Reproduce with the white sofa in the supplied framing. (Images 16–17)
 - [ ] **3D performance** — Profile GPU frame time and memory use on large projects in dollhouse and walk modes.
 - [ ] **AI plan generation** — Compare generated plans with their source images to catch visually incorrect layouts that pass structural validation.
 - [ ] **DXF compatibility** — Test drawings from different CAD tools and layer conventions, then document unsupported cases and improve import feedback.
@@ -112,6 +139,8 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 
 ## Later (v0.3+)
 
+- [ ] **AI room layout** — Give AI room-level tools to rearrange the existing furniture in a selected room.
+- [ ] **AI room concepts** — Furnish an empty room from a style brief using a coordinated set of items and a layout.
 - Inspiration map (ilham haritası): an overview of the home where every photo and idea is a pin at its place on the
   plan: what was photographed where (own photos of the flat), which reference image or product inspired a corner
   ("bu köşe şu fotoğraftan"), with source link and note. One screen to browse them all: plan with pins, click = the
