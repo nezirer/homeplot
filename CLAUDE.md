@@ -113,6 +113,14 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
 - Save format: Homeplot starts at `VERSION` 9 (older saves only existed in the private prototype). Changing defaults or a model's position: bump `VERSION` and add an idempotent migration step that only touches
   what the user has not changed; add a test in `tests/state.test.mjs`. Items whose colour/size the user did not set
   fall back to `CATALOG` values, so catalog edits apply without a migration.
+- **Design backup** (`design-backup.js`, serve.py `design-backup.json`): the design is only in this browser's localStorage, so a
+  `localhost` tab (`MIRROR`; never 127.0.0.1) copies every variant to `projects/<id>/design-backup.json` 3 s after a save
+  (`mayWriteBackup`: only when a backup exists AND this browser had a design at load and no restore decision is pending; a first
+  backup is always allowed). An empty browser (site data cleared) with a backup sets `ev-backup-hold:<id>`, writes nothing and
+  shows a bar "Sunucudaki yedekten geri yükle" (explicit click; confirms and keeps a `…-replaced-<ms>` copy if the browser already
+  has a design; `applyBackup` writes the keys, reload runs `migrate()`) or "Yedeği yoksay" (confirm). Not covered: note photos and the
+  sky photo (IndexedDB), user GLB models; tabs closed within 3 s of an edit skip that copy. Without a backup, cleared site data = design lost
+  (project, plan, renders and the `notlar/` mirror of notes survive on the server; the app opens the sample design).
 - Never drive the user's own tab. To test UI that saves, use **http://127.0.0.1:8780/?t=<token>** (same server, separate
   browser storage). Only a localhost tab writes into `notlar/` (and makes no `notlar/` HEAD requests otherwise), so test tabs can't overwrite the user's mirror.
 - `Sıfırla` rebuilds from `DEFAULT_ITEMS` but keeps notes and requests. İçe aktar asks first and keeps them when the file has none (`importDesign`).

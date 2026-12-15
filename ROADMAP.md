@@ -71,6 +71,8 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - **Project gallery and catalog** — Preview and browse saved renders from each project card. Catalog sections
   fold individually. The batch dialog supports photo drops, named cards, pasted lists and a queue count.
 
+- **Design backup on the server**: a `localhost` tab copies all variants to `projects/<id>/design-backup.json` (3 s after a save, one `.prev` kept); an empty browser never overwrites it and offers "Sunucudaki yedekten geri yükle" (explicit click).
+
 ## In progress
 
 - **AI runners**: jobs API, Claude Code, Codex and Gemini headless runners (subscriptions), model API runner (Anthropic,
@@ -136,7 +138,7 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - [ ] **3D performance** — Profile GPU frame time and memory use on large projects in dollhouse and walk modes.
 - [ ] **AI plan generation** — Compare generated plans with their source images to catch visually incorrect layouts that pass structural validation.
 - [ ] **DXF compatibility** — Test drawings from different CAD tools and layer conventions, then document unsupported cases and improve import feedback.
-- [ ] **Data durability** — Test design recovery after browser storage is cleared and track backup and restore under the server-side storage work below.
+- [ ] **Data durability (rest)** — The server backup of the design (done, see Done) does not cover note photos, the sky photo (IndexedDB) or user-added GLB models, and a backup is only written from a `localhost` tab; cover them under the server-side storage work below.
 - [ ] **Distribution** — Revalidate Windows and Linux startup and packaging on `platform/windows-linux` before advertising support.
 
 ## Later (v0.3+)

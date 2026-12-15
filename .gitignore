@@ -6,6 +6,8 @@ node_modules/
 # your notes, requests and photos, mirrored by the app (personal data)
 notlar/
 projects/*/renders/
+# the user's design backup (personal data)
+projects/*/design-backup.json*
 # throwaway test projects of agents (ids start with zz-)
 projects/zz-*/
 __pycache__/
