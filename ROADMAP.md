@@ -71,6 +71,9 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - **Project gallery and catalog** — Preview and browse saved renders from each project card. Catalog sections
   fold individually. The batch dialog supports photo drops, named cards, pasted lists and a queue count.
 
+- **Settings** — Every option in Ayarlar has a one-line explanation linked with `aria-describedby`. Gez gained walking
+  speed and eye height.
+
 ## In progress
 
 - **AI runners**: jobs API, Claude Code, Codex and Gemini headless runners (subscriptions), model API runner (Anthropic,
@@ -123,7 +126,6 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - [ ] **Guided tutorial** — Add a step-by-step walkthrough of the main workflows inside the app. (Image 12)
 - [ ] **Help reference** — Keep the existing help topics as a reference. Add screenshots and GIFs, and shorten the copy
   with the Humanizer skill so it reads naturally. (Image 13)
-- [ ] **Settings** — Expand the available settings and explain what each option controls. (Image 14)
 - [ ] **Ready-made catalog** — Research suitable 3D model libraries and redistribution licenses to grow the bundled catalog
   to around 2,000 models. (Image 15)
 
