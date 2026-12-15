@@ -65,6 +65,12 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   shopping list cards, menu positioning and modal keyboard handling. Checked in desktop and phone Chrome layouts.
 - **DXF layers** — Mixed centre-line and paired layers, concentric arcs, curved HATCH boundaries and SOLID/TRACE outlines.
 
+- **AI drawing requests** — Choose the catalog category, runner and model for a request. Saved requests retain
+  these choices. Job history distinguishes empty results from filter misses, and settings group the four runners.
+
+- **Project gallery and catalog** — Preview and browse saved renders from each project card. Catalog sections
+  fold individually. The batch dialog supports photo drops, named cards, pasted lists and a queue count.
+
 ## In progress
 
 - **AI runners**: jobs API, Claude Code, Codex and Gemini headless runners (subscriptions), model API runner (Anthropic,

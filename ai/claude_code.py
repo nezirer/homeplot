@@ -85,7 +85,7 @@ def _kill_all():
         kill(p)
 
 
-def run(prompt, cwd, cancelled, log, limit=1800, started=None, activity=None):
+def run(prompt, cwd, cancelled, log, limit=1800, started=None, activity=None, model=None):
     """Runs `claude -p` in the folder `cwd` (the job's throwaway work folder) with the prompt on stdin.
     Returns the final result text. Raises RuntimeError on failure. `cancelled()` is polled; a cancel kills the process.
     `activity(tool, target)` hears each tool call (e.g. 'Read', 'photo-1.jpg'); usage limits are kept (last_limit())."""
@@ -96,6 +96,8 @@ def run(prompt, cwd, cancelled, log, limit=1800, started=None, activity=None):
     if missing:
         raise RuntimeError('this Claude Code is too old to run jobs safely (no ' + ', '.join(missing) + '); update it with `claude update`')
     a = args(exe, optional)
+    if model:
+        a.extend(('--model', model))
     log('claude -p in a work folder (tools: ' + ', '.join(TOOLS) + '; no Bash, web or MCP)')
     p = subprocess.Popen(a, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=sandbox.claude_env(),
                          text=True, encoding='utf-8', errors='replace')

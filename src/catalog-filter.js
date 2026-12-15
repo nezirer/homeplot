@@ -1,6 +1,7 @@
 // Pure helpers for the start screen catalog (catalog-studio.js): search, grouping and batch model requests; tested in Node.
 import { parseSize } from './reqparse.js';
 
+export const CATS = ['Salon', 'Hol', 'Yatak odası', 'Mutfak', 'Banyo']; // = models/meta.mjs CATS
 export const normalize = (text) => String(text ?? '').toLocaleLowerCase('tr').normalize('NFD').replace(/\p{M}/gu, '').replaceAll('ı', 'i');
 export const compare = (a, b) => a.localeCompare(b, 'tr', { numeric: true });
 
@@ -39,7 +40,8 @@ export function batchRequest({ name, cat, details, w, d, h }) {
   name = String(name ?? '').trim();
   details = String(details ?? '').trim();
   const typed = { w: +w || null, d: +d || null, h: +h || null }, found = parseSize(`${name}\n${details}`);
-  const r = { name, text: [details, cat ? `Kategori: ${cat}` : ''].filter(Boolean).join('\n') };
+  const r = { name, text: details };
+  if (cat) r.category = cat;
   for (const k of ['w', 'd', 'h']) { const v = typed[k] || found[k]; if (v > 0) r[k] = v; }
   return r;
 }

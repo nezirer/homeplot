@@ -75,6 +75,8 @@ if (gemini) {
     prompt = msg.message.content;
   } catch { done(false, 'bad stream-json input'); }
 }
+const expectedModel = prompt.match(/fake:expect=([a-z0-9.-]+)/)?.[1];
+if (expectedModel && arg('--model') !== expectedModel) done(false, 'wrong drawing model');
 if (prompt.includes('fake:slow')) await new Promise((r) => setTimeout(r, 30000));
 if (prompt.includes('fake:sleep2')) await new Promise((r) => setTimeout(r, 2000));
 const report = { cwd, env: Object.keys(process.env).sort(), args: argv, files: fs.readdirSync(cwd).sort() };

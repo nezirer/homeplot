@@ -96,6 +96,8 @@
   .req-ph img { width: 44px; height: 44px; object-fit: cover; border-radius: 6px; cursor: zoom-in; }
   #reqOpen, #umOpen { box-sizing: border-box; width: 100%; list-style: none; cursor: pointer; text-align: center; padding: 7px; border: 1px dashed var(--line); border-radius: 8px; color: var(--mute); }
   .reqf { display: grid; gap: 6px; margin-top: 8px; }
+  .req-category { display: flex; align-items: center; justify-content: space-between; gap: 8px; grid-column: 1 / -1; font-size: 13px; color: var(--mute); }
+  .req-category select { min-width: 0; font: inherit; color: var(--ink); padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
   .reqf textarea { width: 100%; min-width: 0; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
   #reqThumbs { display: flex; flex-wrap: wrap; gap: 6px; } #reqThumbs figure { position: relative; margin: 0; } #reqThumbs img { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; display: block; }
   #reqThumbs button { position: absolute; top: -4px; right: -4px; padding: 0 5px; border-radius: 50%; }
@@ -249,37 +251,56 @@
   #startCatGrid .card .aib { position: absolute; top: 14px; left: auto; right: 14px; background: #59429c; color: white; }
   .cat-empty { display: grid; justify-items: center; gap: 10px; padding: 40px 10px; color: var(--mute); text-align: center; }
   .catalog-dialog.batch-dialog { width: min(820px, calc(100% - 32px)); }
-  .batch-dialog .sub { color: var(--mute); }
-  .batch-drop { position: relative; display: grid !important; justify-items: center; gap: 2px !important; padding: 18px; border: 2px dashed var(--line); border-radius: 12px; background: var(--bg); cursor: pointer; text-align: center; }
-  .batch-drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .batch-dialog .catalog-head { flex-wrap: nowrap; align-items: flex-start; }
+  .batch-dialog .sub { color: var(--mute); font-size: 13px; }
+  #catalogBatchForm, .batch-list { grid-template-columns: minmax(0, 1fr); }
+  .batch-dialog :is(textarea, select):focus-visible, .batch-pics .add:focus-within, .batch-drop:focus-within { outline: 2px solid var(--acc); outline-offset: 2px; }
+  .batch-drop { position: relative; justify-items: center; padding: 18px; border: 2px dashed var(--line); border-radius: 12px; background: var(--bg); cursor: pointer; text-align: center; }
+  .batch-drop input, .batch-pics .add input { position: absolute; inset: 0; height: 100%; opacity: 0; cursor: pointer; }
   .batch-drop small { color: var(--mute); font-weight: 400; }
   .batch-drop:focus-within, .batch-drop.over, .batch-item.over { border-color: var(--acc); background: color-mix(in srgb, var(--acc) 8%, var(--bg)); }
   .batch-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; counter-reset: bi; }
-  .batch-item { position: relative; display: grid; grid-template-columns: 200px 1fr; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); counter-increment: bi; }
-  .batch-item::before { content: counter(bi); position: absolute; top: -8px; left: -8px; width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: var(--panel); font: 600 12px/22px inherit; text-align: center; }
+  .batch-item { position: relative; display: grid; grid-template-columns: 180px minmax(0, 1fr); scroll-margin-block: 16px 100px; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); counter-increment: bi; }
+  .batch-item::before { content: counter(bi); position: absolute; top: -8px; left: -8px; width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: var(--panel); font-size: 12px; line-height: 22px; font-weight: 600; text-align: center; }
   .batch-item.done { opacity: .6; } .batch-item.done::before { content: '✓'; background: #2e7d32; }
   .batch-item.bad { border-color: #b3261e; }
-  .batch-pics { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; align-content: start; }
-  .batch-pics figure { position: relative; margin: 0; aspect-ratio: 1; }
+  .batch-pics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; align-content: start; }
+  .batch-pics figure { min-width: 0; position: relative; margin: 0; aspect-ratio: 1; }
   .batch-pics figure:first-child { grid-column: 1 / -1; aspect-ratio: 4 / 3; }
-  .batch-pics img { width: 100%; height: 100%; object-fit: cover; border-radius: 8px; background: var(--soft); }
+  .batch-pics img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 8px; background: var(--soft); }
   .batch-pics figure button { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; padding: 0; border-radius: 50%; font-size: 11px; }
   .batch-pics .add { position: relative; display: grid; place-items: center; aspect-ratio: 1; border: 1px dashed var(--line); border-radius: 8px; color: var(--mute); font-size: 12px; font-weight: 400; cursor: pointer; text-align: center; }
   .batch-pics .add:only-child { grid-column: 1 / -1; aspect-ratio: 4 / 3; }
-  .batch-pics .add input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
-  .batch-fields { display: grid; grid-template-columns: 1fr 160px; gap: 8px; align-content: start; padding-right: 30px; }
-  .batch-fields .wide { grid-column: 1 / -1; }
-  .batch-fields .dims { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .batch-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 160px); gap: 8px; align-content: start; padding-right: 30px; }
+  .batch-fields > * { min-width: 0; }
+  .batch-fields .wide { grid-column: 1 / -1; display: grid; gap: 4px; font-weight: 600; }
+  .batch-fields .dims { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 102px), 1fr)); gap: 6px; }
+  .batch-fields .dims label { min-width: 0; font-size: 12px; color: var(--mute); font-weight: 500; }
+  .batch-fields .dims input { min-width: 0; width: 100%; }
   .batch-fields small.opt { color: var(--mute); font-weight: 400; }
   .batch-fields textarea { resize: vertical; min-height: 54px; }
   .batch-item .rm { position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; padding: 0; border-radius: 50%; }
-  .batch-item .msg { grid-column: 1 / -1; font-size: 13px; color: #b3261e; } .batch-item .msg:empty { display: none; }
+  .batch-item .msg { overflow-wrap: anywhere; grid-column: 1 / -1; font-size: 13px; color: #b3261e; } .batch-item .msg:empty { display: none; }
   .batch-item.done .msg { color: #2e7d32; }
-  .batch-more { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; }
-  .batch-more details { flex: 1; } .batch-more summary { cursor: pointer; padding: 6px 0; color: var(--mute); }
-  .batch-more details[open] { display: grid; gap: 6px; }
-  .batch-foot { position: sticky; bottom: -18px; display: flex; align-items: center; gap: 10px; margin: 0 -18px -18px; padding: 12px 18px; border-top: 1px solid var(--line); background: var(--panel); }
-  .batch-foot small { flex: 1; color: var(--mute); }
+  .batch-more { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 8px; }
+  .batch-more button { min-height: 38px; }
+  .batch-more [aria-expanded=true] { border-color: var(--acc); color: var(--acc); }
+  #catalogBatchPastePanel:not([hidden]) { display: grid; gap: 6px; }
+  #catalogBatchPasteAdd { justify-self: end; }
+  .batch-list:empty { display: none; }
+  .batch-list:not(:empty) { margin-top: 6px; }
+  .batch-foot button { flex: none; min-height: 36px; }
+  .batch-foot { position: sticky; z-index: 1; bottom: -18px; display: flex; align-items: center; gap: 10px; margin: 0 -18px -18px; padding: 12px 18px; border-top: 1px solid var(--line); background: var(--panel); }
+  .batch-foot small { flex: 1; color: var(--mute); font-size: 13px; overflow-wrap: anywhere; }
+  @media (max-width: 640px) {
+    #catalogBatch .batch-item { grid-template-columns: minmax(0, 1fr); padding-top: 42px; }
+    #catalogBatch .batch-fields { grid-template-columns: minmax(0, 1fr); padding-right: 0; }
+    #catalogBatch .batch-pics .add:only-child { aspect-ratio: auto; min-height: 44px; }
+    #catalogBatch .batch-fields .dims { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .batch-item .rm, .batch-pics figure button { width: 32px; height: 32px; }
+    .batch-foot { flex-direction: column; align-items: stretch; gap: 6px; }
+    .batch-foot small:empty { display: none; }
+  }
   .catalog-dialog { width: min(560px, calc(100% - 32px)); max-height: calc(100% - 32px); box-sizing: border-box; padding: 18px; border: 1px solid var(--line); border-radius: 16px; color: var(--ink); background: var(--panel); }
   .catalog-dialog::backdrop { background: #22262a88; }
   .catalog-dialog .catalog-head { margin-bottom: 12px; }
@@ -296,7 +317,7 @@
   .req-state { display: block; }
   .req-state:empty { display: none; }
   .req .req-select { display: flex; gap: 6px; align-items: center; }
-  @media (max-width: 640px) { .sc-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 130px), 1fr)); } .batch-item { grid-template-columns: 1fr; } .batch-fields { grid-template-columns: 1fr; } .cat-chips { flex-wrap: nowrap; overflow-x: auto; } .cat-chips button { flex: none; } }
+  @media (max-width: 640px) { .sc-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 130px), 1fr)); } .cat-chips { flex-wrap: nowrap; overflow-x: auto; } .cat-chips button { flex: none; } }
   .proj { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
   .proj svg { width: 100%; aspect-ratio: 4 / 3; background: var(--soft); border-radius: 8px; cursor: pointer; }
   .proj svg .wall { stroke: var(--ink); stroke-linecap: square; fill: none; } .proj svg .room { fill: #e9e2d6; }
@@ -579,12 +600,17 @@
   .aifs { border: 0; margin: 0; padding: 0; min-width: 0; } .aifs:disabled { opacity: .5; }
   .aioff { margin: 0 0 8px; padding: 8px 10px; border-radius: 8px; background: #fdf0e6; color: #7a3a10; font-weight: 500; } .aioff[hidden] { display: none; }
   .aioff small { display: block; font-weight: 400; color: var(--mute); margin-top: 2px; }
-  #aiRunner, .ai-pick { max-width: 100%; flex-wrap: wrap; } #aiRunner button[aria-checked=true], .ai-pick button[aria-checked=true] { background: var(--acc); color: var(--acc-ink); box-shadow: 0 1px 3px rgba(0,0,0,.15); } /* the chosen runner must stand out */
+  #aiRunner { display: grid; flex: 1 1 100%; min-width: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; }
+  #aiRunner button { min-width: 0; padding-inline: 6px; overflow-wrap: anywhere; }
+  .ai-pick { max-width: 100%; flex-wrap: wrap; }
+  #aiRunner button[aria-checked=true], .ai-pick button[aria-checked=true] { background: var(--acc); color: var(--acc-ink); box-shadow: 0 1px 3px rgba(0,0,0,.15); } /* the chosen runner must stand out */
   .aifs:enabled #aiRunner button:disabled, .ai-pick button:disabled { text-decoration: line-through; opacity: .5; }
   .ai-pick { display: flex; gap: 2px; margin: 0 0 8px; } .ai-pick[hidden] { display: none; }
   .ai-pick button { flex: 1; padding: 4px 6px; font-size: 12px; white-space: nowrap; }
   .req-run { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
   .req-run[hidden] { display: none; }
+  #reqModel, #reqModelCustom { font: inherit; font-size: 13px; min-width: 0; width: min(100%, 260px); padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; color: inherit; background-color: var(--panel); }
+  #reqModelCustom { margin-left: auto; }
   .req-run > span { font-size: 13px; color: var(--mute); font-weight: 500; }
   .req-run .ai-pick { margin: 0; flex: 0 1 auto; }
   .req-actions { display: flex; gap: 8px; } .req-actions button { flex: 1; }
@@ -606,7 +632,11 @@
   #tabAi p, #tabAi small { color: var(--mute); line-height: 1.45; margin: 6px 0 10px; }
   #tabAi > details small:not([hidden]) { display: block; }
   #tabAi button, #tabAi select { font-size: 12px; padding: 5px 8px; }
-  #tabAi select { min-width: 0; flex: 1; margin-top: 10px; }
+  #tabAi h2 small { font-size: 12px; font-weight: 400; margin-left: 4px; white-space: nowrap; }
+  #tabAi .ai-filters { flex-wrap: wrap; margin-top: 10px; }
+  #tabAi select { flex: 1 0 auto; font-family: inherit; line-height: 1.4; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background-color: var(--bg); }
+  #tabAi select:hover { border-color: #c9c5bd; }
+  #tabAi select:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
   #tabAi > details { background: var(--soft); border-radius: 10px; padding: 12px; margin-bottom: 18px; }
   #tabAi > details > summary { cursor: pointer; font-weight: 600; }
   #tabAi #aiJump { width: 100%; margin-top: 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; color: var(--acc); }
@@ -698,6 +728,17 @@
   .np-area { margin: 6px 0 0; font-weight: 600; } .np-help, .np-how { margin: 8px 0; color: var(--mute); }
   .drop.big { padding: 22px 12px; } .drop.big b { display: block; } .np-up { width: 32px; height: 32px; color: var(--acc); }
   #newBox .foot .err { margin-right: auto; align-self: center; }
+  .proj-renders { display: flex; align-items: center; gap: 10px; padding: 5px 10px 5px 5px; font-size: 13px; }
+  .proj-renders img { width: 80px; height: 48px; object-fit: cover; border-radius: 5px; }
+  .proj-renders::after { content: "›"; margin-left: auto; color: var(--mute); font-size: 20px; }
+  #projectGallery { box-sizing: border-box; width: min(1440px, calc(100vw - 24px)); height: min(960px, calc(100vh - 24px)); height: min(960px, calc(100dvh - 24px), calc(100vw + 112px)); max-width: none; max-height: none; padding: 0; border: 0; border-radius: 12px; color: var(--ink); background: var(--panel); }
+  #projectGallery::backdrop { background: #111b; }
+  #projectGallery[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); }
+  #projectGallery > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; }
+  #projectGalleryTitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; margin: 0; }
+  #projectGallery img { width: 100%; height: 100%; object-fit: contain; background: #1b1d21; color: #fff; }
+  #projectGallery button { min-width: 44px; min-height: 40px; font-size: 18px; }
+  #projectGalleryInfo { text-align: center; font-variant-numeric: tabular-nums; font-size: 13px; }
   .proj.ghost { border-style: dashed; } .proj.ghost .np-wait { aspect-ratio: 4 / 3; border-radius: 8px; background: var(--soft); display: grid; place-items: center; color: var(--mute); animation: np-pulse 1.6s ease-in-out infinite; }
   .proj.ghost .np-wait svg { width: 40%; height: auto; aspect-ratio: auto; background: none; cursor: default; }
   @keyframes np-pulse { 50% { opacity: .45; } } @media (prefers-reduced-motion: reduce) { .proj.ghost .np-wait { animation: none; } }
@@ -710,7 +751,7 @@
   .err { display: block; color: #b3261e; } .err:empty { display: none; }
   @media (max-width: 760px) { #aiJobs, body.noside #aiJobs { left: 8px; bottom: 8px; z-index: 5; } /* under the bottom sheets (6) */
     #aiJobPanel { width: calc(100vw - 16px); } #aiJobs ul { max-height: 30vh; }
-    #setp-ai .set > input, #setp-ai .set > select, #setp-ai .set > .row, #aiRunner { flex: 1 1 100%; } #setp-ai .set .row input, #setp-ai .set > input { width: auto; flex: 1; } #aiRunner button { flex: 1; } #setBox .set input[type=url], #setBox .set input[type=text], #setBox .set input[type=password] { width: 150px; } }
+    #setp-ai .set > input, #setp-ai .set > select, #setp-ai .set > .row { flex: 1 1 100%; } #setp-ai .set .row input, #setp-ai .set > input { width: auto; flex: 1; } #setBox .set input[type=url], #setBox .set input[type=text], #setBox .set input[type=password] { width: 150px; } }
   /* start.js: shown when this tab has no access token (serve.py answered 401) */
   #authBanner { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 100; width: max-content; max-width: calc(100% - 32px);
     display: flex; gap: 10px; align-items: center; padding: 10px 12px 10px 14px; border-radius: 8px; background: #8a2b17; color: #fff;
@@ -889,7 +930,7 @@
         <small id="aiProbeMsg" role="status"></small>
       </details>
       <div class="ai-row"><h2>İş geçmişi <small>Son 50</small></h2><button id="aiRefresh">Yenile</button></div>
-      <div class="ai-row">
+      <div class="ai-row ai-filters" role="group" aria-label="İş geçmişi filtreleri">
         <select id="aiScope" aria-label="Proje filtresi"><option value="all">Tüm projeler</option><option value="mine">Bu proje</option></select>
         <select id="aiState" aria-label="İş durumu"><option value="">Tüm durumlar</option><option value="running">Çalışıyor</option><option value="queued">Sırada</option><option value="done">Bitti</option><option value="failed">Başarısız</option><option value="cancelled">İptal edildi</option></select>
       </div>
@@ -916,8 +957,13 @@
           <textarea id="reqText" rows="5" placeholder="Ne çizilsin? Örn: 3 kapaklı beyaz TV ünitesi veya ürün linki…" aria-label="İstek"></textarea>
           <label class="btn photo-add">Fotoğraf ekle <small>ya da yapıştır / sürükle</small><input type="file" id="reqFiles" accept="image/*" multiple hidden></label>
           <div id="reqThumbs"></div>
+          <label class="req-category">Katalog kategorisi<select id="reqCategory"></select></label>
           <small>Modelin boyutlarını yerleştirdikten sonra düzenleyebilirsin.</small>
           <div class="req-run" id="reqRunRow" hidden><span>Çalıştırıcı</span><div class="pill ai-pick" id="reqRunner" role="radiogroup" aria-label="Yapay zekâ çalıştırıcısı"><button type="button" role="radio" aria-checked="false" data-runner="claude-code">Claude</button><button type="button" role="radio" aria-checked="false" data-runner="codex">Codex</button><button type="button" role="radio" aria-checked="false" data-runner="gemini">Gemini</button><button type="button" role="radio" aria-checked="false" data-runner="api">API</button></div></div>
+          <label class="req-run" id="reqModelRow" hidden><span>Model</span>
+            <select id="reqModel"></select>
+          </label>
+          <input id="reqModelCustom" type="text" aria-label="Model kimliği" placeholder="Model kimliği" maxlength="200" autocomplete="off" hidden>
           <small id="reqErr" role="alert" hidden></small>
           <div class="req-actions"><button id="reqAdd" type="button">Listeye ekle</button><button id="reqDraw" type="button" class="on" hidden>Yapay zekâ ile çiz <small data-kbd="↵">⌘↵</small></button></div>
         </div>
@@ -1124,23 +1170,37 @@
   <header><h1 class="brand">Homeplot · Projeler</h1><button type="button" data-help title="Nasıl kullanılır?" aria-keyshortcuts="?">Yardım</button><button id="startSet" title="Yapay zekâ ayarları">Ayarlar</button><button id="restoreProject">Yedekten aç</button><input id="restoreFile" type="file" accept=".json,application/json" hidden><button id="newProj" class="on">Yeni proje</button></header>
   <p id="startMsg" role="alert"></p>
   <div id="projGrid" aria-label="Projeler"></div>
+  <dialog id="projectGallery" aria-labelledby="projectGalleryTitle">
+    <div><h2 id="projectGalleryTitle"></h2><button type="button" id="projectGalleryClose" aria-label="Kapat" autofocus>✕</button></div>
+    <img alt="">
+    <div>
+      <button type="button" id="projectPrev" aria-label="Önceki render" aria-keyshortcuts="ArrowLeft">←</button>
+      <span id="projectGalleryInfo" role="status"></span>
+      <button type="button" id="projectNext" aria-label="Sonraki render" aria-keyshortcuts="ArrowRight">→</button>
+    </div>
+  </dialog>
   <section id="startCatalog" aria-labelledby="startCatTitle">
     <div class="catalog-head"><div><h2 id="startCatTitle">Katalog</h2><small id="startCatCount" role="status">Katalog yükleniyor…</small></div><button id="catalogBatchOpen" class="on" type="button" hidden>Toplu model üret</button></div>
     <div class="cat-bar">
       <label class="cat-search"><span class="sr">Model ara</span><input id="startCatSearch" type="search" placeholder="Ad, kategori veya marka ara" autocomplete="off"><kbd aria-hidden="true">/</kbd></label>
       <div id="startCatSource" class="cat-seg" role="radiogroup" aria-label="Kaynak"></div>
-      <button id="startCatFold" type="button" class="linkb" hidden>Tümünü daralt</button>
     </div>
     <div id="startCatCategory" class="cat-chips" role="radiogroup" aria-label="Kategori"></div>
     <div id="startCatGrid"></div>
     <dialog id="catalogBatch" class="catalog-dialog batch-dialog" aria-labelledby="catalogBatchTitle">
-      <div class="catalog-head"><div><h2 id="catalogBatchTitle">Toplu model üret</h2><small class="sub">Her model için fotoğraf ekle; ölçü, kategori ve not isteğe bağlı. Yapay zekâ sırayla çizer.</small></div><form method="dialog"><button aria-label="Kapat">✕</button></form></div>
+      <div class="catalog-head"><div><h2 id="catalogBatchTitle">Toplu model üret</h2><small class="sub">Her modele bir ad ver. Fotoğraf, kategori, ölçü ve ayrıntılar isteğe bağlı.</small></div><form method="dialog"><button aria-label="Kapat">✕</button></form></div>
       <form id="catalogBatchForm" class="catalog-form" novalidate>
-        <label id="catalogBatchDrop" class="batch-drop"><input id="catalogBatchFiles" type="file" accept="image/*" multiple><b>Fotoğrafları buraya bırak</b><small>Her fotoğraf yeni bir model olur · tıkla ve seç</small></label>
-        <ol id="catalogBatchList" class="batch-list"></ol>
-        <div class="batch-more"><button type="button" id="catalogBatchAdd">+ Fotoğrafsız model ekle</button>
-          <details><summary>Listeden yapıştır</summary><textarea id="catalogBatchPaste" rows="4" placeholder="Meşe TV ünitesi, 180 × 40 × 50 cm&#10;Siyah kitaplık, 80 × 30 × 190 cm"></textarea><button type="button" id="catalogBatchPasteAdd">Satırları ekle</button></details></div>
-        <div class="batch-foot"><small id="catalogBatchStatus" role="status"></small><button type="submit" class="on">Sıraya al</button></div>
+        <label id="catalogBatchDrop" class="batch-drop"><input id="catalogBatchFiles" type="file" accept="image/*" multiple><b>Fotoğraf seç veya buraya sürükle</b><small>Her fotoğraf için ayrı bir model eklenir.</small></label>
+        <div class="batch-more">
+          <button type="button" id="catalogBatchAdd">Fotoğrafsız model ekle</button>
+          <button type="button" id="catalogBatchPasteToggle" aria-expanded="false" aria-controls="catalogBatchPastePanel">Listeden yapıştır</button>
+        </div>
+        <div id="catalogBatchPastePanel" hidden>
+          <label>Her satıra bir model yaz veya yapıştır<textarea id="catalogBatchPaste" rows="4" placeholder="Meşe TV ünitesi, 180 × 40 × 50 cm&#10;Siyah kitaplık, 80 × 30 × 190 cm"></textarea></label>
+          <button type="button" id="catalogBatchPasteAdd" disabled>Satırları ekle</button>
+        </div>
+        <ol id="catalogBatchList" class="batch-list" aria-label="Üretilecek modeller"></ol>
+        <div class="batch-foot"><small id="catalogBatchStatus" role="status"></small><button type="submit" class="on" disabled>Sıraya al (0)</button></div>
       </form>
     </dialog>
   </section>

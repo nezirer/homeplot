@@ -41,13 +41,15 @@ def status():
     return _probe(exe, int(time.monotonic() // 60)) if exe else {'available': False, 'version': None}
 
 
-def args(exe, images):
+def args(exe, images, model=None):
     # The Codex filesystem helper executes the CLI binary from within the profile.
     fs = '{":minimal"="read",":workspace_roots"="write",' + json.dumps(exe, ensure_ascii=False) + '="read"}'
     command = [exe, '-a', 'never', 'exec', *_FLAGS, '--disable', 'hooks',
                '-c', 'approval_policy="never"', '-c', 'web_search="disabled"', '-c', 'mcp_servers={}',
                '-c', 'default_permissions="homeplot"', '-c', 'permissions.homeplot.filesystem=' + fs,
                '-c', 'permissions.homeplot.network.enabled=false']
+    if model:
+        command.extend(('--model', model))
     for name in images:
         command.extend(('--image', name))
     return [*command, '-']
@@ -66,12 +68,12 @@ def _kill_all():
         kill(p)
 
 
-def run(prompt, cwd, cancelled, log, images=(), limit=1800):
+def run(prompt, cwd, cancelled, log, images=(), limit=1800, model=None):
     exe = executable()
     if not exe or not _probe(exe, int(time.monotonic() // 60))['available']:
         raise RuntimeError('Codex CLI is not installed or does not support the required flags')
     log('codex exec in an isolated work folder')
-    p = subprocess.Popen(args(exe, images), cwd=cwd, start_new_session=True, stdin=subprocess.PIPE,
+    p = subprocess.Popen(args(exe, images, model), cwd=cwd, start_new_session=True, stdin=subprocess.PIPE,
                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=sandbox.env(_ENV),
                          text=True, encoding='utf-8', errors='replace')
     _live.add(p)

@@ -116,6 +116,8 @@ test('image fit never upscales', () => {
 test('request input: cm to metres, unknown sizes left out, photos capped', () => {
   const r = { id: 3, name: 'TV ünitesi', text: 'beyaz', w: 180, d: 40, h: null };
   assert.deepEqual(requestInput(r), { request: 3, text: 'TV ünitesi\nbeyaz', w: 1.8, d: 0.4 });
+  assert.equal(requestInput({ ...r, cat: 'Salon' }).category, undefined);
+  assert.equal(requestInput({ ...r, cat: 'Salon', category: 'Hol' }).category, 'Hol');
   assert.equal(requestInput(r, ['a', null, 'b', 'c', 'd', 'e']).photos.length, 4);
 });
 
@@ -245,6 +247,16 @@ test('history includes old records, orders the queue and filters by project and 
   assert.deepEqual(jobHistory(jobs).map(j => j.created), [3, 1, 4, 2, 0]);
   assert.deepEqual(jobHistory(jobs, 'cd'), [jobs[0]]);
   assert.deepEqual(jobHistory(jobs, 'ab', 'failed'), [jobs[2]]);
+});
+
+test('history distinguishes an empty server, unmatched filters and refresh errors', async () => {
+  const { jobHistory, historySummary } = await import('../src/ai-ui-logic.js');
+  const jobs = [{ project: 'ev', state: 'done' }, { project: 'ab', state: 'cancelled' }];
+  assert.match(historySummary([], 0), /Henüz iş yok/);
+  assert.equal(historySummary(jobHistory(jobs, 'ev', 'running'), jobs.length), 'Bu filtrelere uyan iş yok.');
+  assert.equal(historySummary(jobHistory(jobs, 'ab'), jobs.length), '1 iptal edildi');
+  assert.equal(historySummary([], 0, true), 'İş geçmişi alınamadı.');
+  assert.equal(historySummary(jobs, jobs.length, true), 'İş geçmişi alınamadı. 1 bitti · 1 iptal edildi');
 });
 
 test('quota windows distinguish zero, missing, rejected and expired usage', async () => {
