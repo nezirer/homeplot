@@ -5,14 +5,13 @@ import { isHttpUrl } from './shoplist.js';
 import { aiInfo, startJob, shrinkFile } from './ai-ui.js';
 import { requestInput, RUNNERS, runnerStatus, MAX_IMAGES } from './ai-ui-logic.js';
 import { parseRequest } from './reqparse.js';
-import { matchRange, groupModels, batchRequest } from './catalog-filter.js';
+import { CATS, matchRange, groupModels, batchRequest } from './catalog-filter.js';
 
 const $ = (selector) => document.querySelector(selector);
 const el = (tag, text, attrs) => Object.assign(document.createElement(tag), { textContent: text }, attrs);
 const sources = { ai: 'Yapay zekâ', user: 'Modellerim', glb: 'GLB', builtin: 'Yerleşik' };
 const source = (model) => model.ai ? 'ai' : model.user ? 'user' : model.glb ? 'glb' : 'builtin';
 const dimensions = ({ w, d, h }) => [w, d, h].map((size) => Math.round(size * 100)).join(' × ') + ' cm';
-const CATS = ['Salon', 'Hol', 'Yatak odası', 'Mutfak', 'Banyo']; // = models/meta.mjs CATS
 const preview = async (id, model) => {
   if (model.glb) await loadGlb(model.glb);
   return thumb(id);
@@ -109,7 +108,7 @@ function nameNode(name, query) {
 
 export async function initCatalogStudio() {
   const grid = $('#startCatGrid'), search = $('#startCatSearch'), chips = $('#startCatCategory');
-  const seg = $('#startCatSource'), count = $('#startCatCount'), fold = $('#startCatFold');
+  const seg = $('#startCatSource'), count = $('#startCatCount');
   const f = { cat: '', source: '' }, folded = new Set();
   const radios = (box, options, value, pick) => {
     box.replaceChildren(...options.map(([v, label, n]) => {
@@ -168,7 +167,6 @@ export async function initCatalogStudio() {
         head.setAttribute('aria-expanded', String(now));
         list.hidden = !now;
         if (now) folded.delete(cat); else folded.add(cat);
-        syncFold();
       };
       sec.append(el('h3', ''), list);
       sec.firstChild.append(head);
@@ -201,18 +199,8 @@ export async function initCatalogStudio() {
       grid.append(empty);
     }
     count.textContent = shown === all.length ? `${all.length} model · ${byCat.length} kategori` : `${shown} / ${all.length} model gösteriliyor`;
-    syncFold();
   }
   const normalizeId = (cat) => [...cat].map((c) => c.codePointAt(0).toString(36)).join('');
-  function syncFold() {
-    const heads = [...grid.querySelectorAll('.cat-sec > h3 button')];
-    fold.hidden = heads.length < 2;
-    fold.textContent = heads.some((h) => h.getAttribute('aria-expanded') === 'true') ? 'Tümünü daralt' : 'Tümünü aç';
-  }
-  fold.onclick = () => {
-    const close = fold.textContent === 'Tümünü daralt';
-    for (const h of grid.querySelectorAll('.cat-sec > h3 button')) if ((h.getAttribute('aria-expanded') === 'true') === close) h.click();
-  };
   addEventListener('keydown', (e) => {
     if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey || !document.body.classList.contains('start')) return;
     if (document.querySelector('dialog[open], #newModal:not([hidden]), #setModal:not([hidden])')) return;
@@ -243,7 +231,8 @@ function initBatch() {
   const open = $('#catalogBatchOpen'), dialog = $('#catalogBatch'), form = $('#catalogBatchForm');
   const list = $('#catalogBatchList'), drop = $('#catalogBatchDrop'), files = $('#catalogBatchFiles');
   const submit = form.querySelector('[type="submit"]'), status = $('#catalogBatchStatus');
-  const paste = $('#catalogBatchPaste');
+  const paste = $('#catalogBatchPaste'), pasteAdd = $('#catalogBatchPasteAdd');
+  const pastePanel = $('#catalogBatchPastePanel'), pasteToggle = $('#catalogBatchPasteToggle');
   const items = new Set();
   const images = (fileList) => [...fileList].filter((file) => file.type.startsWith('image/'));
   const field = (label, control, cls) => {
@@ -253,27 +242,30 @@ function initBatch() {
   };
   const sync = () => {
     const open = [...items].filter((it) => !it.done);
-    submit.textContent = open.length > 1 ? `${open.length} modeli sıraya al` : 'Sıraya al';
+    submit.textContent = `Sıraya al (${open.length})`;
+    if (!items.size) status.textContent = 'Henüz model eklemedin.';
     submit.disabled = !open.length || window.evCatalogSubmitting;
   };
 
   function addItem({ name = '', details = '', w = '', d = '', h = '', photos = [] } = {}) {
+    status.textContent = '';
     const li = el('li', '', { className: 'batch-item' });
     const it = { li, photos: [], busy: 0, done: false };
     const pics = el('div', '', { className: 'batch-pics' });
-    const nameIn = el('input', '', { value: name, maxLength: 120, placeholder: 'ör. Meşe TV ünitesi', autocomplete: 'off' });
+    const nameIn = el('input', '', { value: name, maxLength: 120, placeholder: 'Ör. Meşe TV ünitesi', autocomplete: 'off', required: true });
     const cat = el('select', '');
     cat.append(new Option('Belirtilmedi', ''), ...CATS.map((c) => new Option(c, c)));
-    const num = (v, label) => Object.assign(el('input', '', { type: 'number', min: 1, max: 600, step: 1, inputMode: 'numeric', placeholder: label, value: v }), { ariaLabel: `${label} (cm)` });
+    const num = (v, label) => Object.assign(el('input', '', { type: 'number', min: 1, max: 600, step: 1, inputMode: 'numeric', value: v }), { ariaLabel: `${label} (cm)` });
     const w_ = num(w, 'En'), d_ = num(d, 'Derinlik'), h_ = num(h, 'Yükseklik');
     const dims = el('div', '', { className: 'dims' });
-    dims.append(w_, d_, h_);
-    const det = el('textarea', '', { value: details, rows: 2, maxLength: 3000, placeholder: 'Malzeme, renk, kulp, bacak, kumaş… ne kadar ayrıntı o kadar iyi' });
+    dims.append(field('En', w_), field('Derinlik', d_), field('Yükseklik', h_));
+    const det = el('textarea', '', { value: details, rows: 2, maxLength: 3000, placeholder: 'Ör. Krem keten döşeme, meşe ayaklar' });
     const msg = el('small', '', { className: 'msg', role: 'status' });
     const fields = el('div', '', { className: 'batch-fields' });
     const opt = () => el('small', ' · isteğe bağlı', { className: 'opt' });
     const optLabel = (text, control) => {
-      const l = el('label', '', { className: 'wide' }), t = el('span', text);
+      const l = el(control === dims ? 'div' : 'label', '', { className: 'wide' }), t = el('span', text);
+      if (control === dims) { l.setAttribute('role', 'group'); l.setAttribute('aria-label', text); }
       t.append(opt());
       l.append(t, control);
       return l;
@@ -284,8 +276,8 @@ function initBatch() {
     rm.ariaLabel = 'Bu modeli çıkar';
     rm.onclick = () => {
       const next = li.nextElementSibling || li.previousElementSibling;
-      items.delete(it); li.remove(); sync();
-      (next?.querySelector('input') || $('#catalogBatchAdd')).focus();
+      items.delete(it); li.remove(); status.textContent = ''; sync();
+      (next?.querySelector('input[required]:enabled') || $('#catalogBatchAdd')).focus();
     };
     li.append(pics, fields, rm, msg);
     it.read = () => batchRequest({ name: nameIn.value, cat: cat.value, details: det.value, w: w_.value, d: d_.value, h: h_.value });
@@ -350,14 +342,26 @@ function initBatch() {
   dialog.addEventListener('dragover', (e) => e.preventDefault()); // a photo dropped beside a card must not open as a page
   dialog.addEventListener('drop', (e) => e.preventDefault());
   $('#catalogBatchAdd').onclick = () => addItem().name.focus();
-  $('#catalogBatchPasteAdd').onclick = () => {
+  const showPaste = (show) => {
+    pastePanel.hidden = !show;
+    pasteToggle.setAttribute('aria-expanded', String(show));
+    if (show) paste.focus();
+  };
+  pasteToggle.onclick = () => showPaste(pastePanel.hidden);
+  paste.oninput = () => { pasteAdd.disabled = !paste.value.trim(); };
+  pasteAdd.onclick = () => {
     const lines = [...new Set(paste.value.split('\n').map((line) => line.trim()).filter(Boolean))];
+    if (!lines.length) return;
+    const first = list.children.length;
     for (const line of lines) {
       const r = parseRequest(line);
       addItem({ name: r.name.replace(/[,;]?\s*\d+(?:[.,]\d+)?\s*[x×*]\s*\d+(?:[.,]\d+)?(?:\s*[x×*]\s*\d+(?:[.,]\d+)?)?\s*(?:mm|cm|m)?\s*$/iu, '').trim() || r.name, details: r.text, w: r.w ?? '', d: r.d ?? '', h: r.h ?? '' });
     }
     paste.value = '';
-    if (lines.length) status.textContent = `${lines.length} model eklendi. Fotoğraflarını sürükleyebilirsin.`;
+    pasteAdd.disabled = true;
+    showPaste(false);
+    status.textContent = `${lines.length} model eklendi.`;
+    list.children[first].querySelector('input[required]').focus();
   };
   aiInfo().then((info) => { open.hidden = !info; });
   open.onclick = () => { status.textContent = ''; sync(); dialog.showModal(); };
@@ -388,6 +392,7 @@ function initBatch() {
           await startJob('model-from-request', requestInput(it.read(), it.photos), { project: null, runner: st.runner, showJobs: false });
           accepted++;
           it.done = true;
+          sync();
           it.li.classList.add('done');
           it.li.classList.remove('bad');
           it.msg.textContent = 'Sıraya alındı';

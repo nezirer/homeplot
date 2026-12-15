@@ -158,6 +158,8 @@ export function fitSize(w, h, max = MAX_SIDE) {
 export function requestInput(r, photos = []) {
   const input = { request: r.id, text: [r.name, r.text].filter((s) => s && s.trim()).join('\n').slice(0, 4000) };
   if (r.requestKey) input.requestKey = r.requestKey;
+  // Legacy r.cat identifies the selected item's room, not a catalog choice.
+  if (r.category) input.category = r.category;
   for (const k of ['w', 'd', 'h']) if (r[k] > 0) input[k] = Math.round(r[k]) / 100;
   photos = photos.filter(Boolean);
   if (photos.length) input.photos = photos.slice(0, MAX_IMAGES);
@@ -263,6 +265,16 @@ export function jobHistory(jobs, project, state) {
   const rank = (j) => j.state === 'running' ? 0 : j.state === 'queued' ? 1 : 2;
   return jobs.filter((j) => (!project || j.project === project || j.result?.project === project) && (!state || j.state === state))
     .sort((a, b) => rank(a) - rank(b) || (a.state === 'queued' ? a.created - b.created : b.created - a.created));
+}
+
+export function historySummary(list, total, failed = false) {
+  const error = failed ? 'İş geçmişi alınamadı.' : '';
+  if (!list.length) return error || (total ? 'Bu filtrelere uyan iş yok.' : 'Henüz iş yok. Başlattığın yapay zekâ işleri burada görünür.');
+  const counts = Object.entries(STATES).map(([state, name]) => {
+    const n = list.filter((j) => j.state === state).length;
+    return n ? n + ' ' + name.toLocaleLowerCase('tr') : '';
+  }).filter(Boolean);
+  return [error, counts.join(' · ')].filter(Boolean).join(' ');
 }
 
 export function quotaWindows(limit, now = Date.now()) {

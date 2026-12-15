@@ -25,7 +25,7 @@ test('groupModels filters and groups by category, sorted', () => {
 
 test('batchRequest uses typed sizes first, then sizes in the text, and adds the category', () => {
   assert.deepEqual(batchRequest({ name: ' TV ünitesi ', cat: 'Salon', details: 'meşe', w: '180', d: '', h: '' }),
-    { name: 'TV ünitesi', text: 'meşe\nKategori: Salon', w: 180 });
+    { name: 'TV ünitesi', text: 'meşe', category: 'Salon', w: 180 });
   assert.deepEqual(batchRequest({ name: 'Kitaplık 80 × 30 × 190', details: '', w: '', d: '35', h: '' }),
     { name: 'Kitaplık 80 × 30 × 190', text: '', w: 80, d: 35, h: 190 });
 });

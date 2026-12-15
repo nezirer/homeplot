@@ -22,7 +22,7 @@ import { writeFileSync, readFileSync, existsSync, mkdtempSync, mkdirSync, rmSync
 import { closeSync, openSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { metaErrors } from './meta.mjs';
+import { CATS, metaErrors } from './meta.mjs';
 import * as nodeModule from 'node:module'; // the sandboxed child needs registerHooks before any source runs (lockdown)
 
 const here = path.dirname(fileURLToPath(import.meta.url)); // already the real path (node resolves the main module)
@@ -102,6 +102,8 @@ async function exportId(id) {
     // --ai (the glb workflow) marks an AI-drawn model for the catalog card; a re-export keeps the mark
     const provenance = Object.fromEntries(['referencePhotos', 'requestProject', 'requestKey', 'referenceModel']
       .filter((key) => Object.hasOwn(manifest[id] || {}, key)).map((key) => [key, manifest[id][key]]));
+    const category = manifest[id]?.requestCategory;
+    if (CATS.includes(category)) provenance.cat = provenance.requestCategory = category;
     manifest[id] = { ...entry.meta, ...provenance, glb: `models/${id}.glb`, ...(process.argv.includes('--ai') || manifest[id]?.ai ? { ai: true } : {}) };
     writeFileSync(manifestPath + '.tmp', JSON.stringify(manifest, null, 2) + '\n');
     renameSync(manifestPath + '.tmp', manifestPath);

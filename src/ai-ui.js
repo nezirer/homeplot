@@ -2,7 +2,7 @@
 // fields and the small app hooks (catalog request → model, notes → fix). Talks to serve.py's /api/ai and /api/jobs
 // (docs/API.md); the AI settings live on the server (~/.homeplot/config.json), not in this browser.
 // Without /api/ai (older server, static file) everything here stays off and says so.
-import { jobHistory, quotaWindows, KINDS, STATES, RUNNERS, BASE_HINT, MAX_IMAGES, isActive, runnerStatus, jobLine, jobProgress, limitText, jobResult, dockJobs, dockLabel, jobTitle, canRetry, errorText,
+import { jobHistory, historySummary, quotaWindows, KINDS, STATES, RUNNERS, BASE_HINT, MAX_IMAGES, isActive, runnerStatus, jobLine, jobProgress, limitText, jobResult, dockJobs, dockLabel, jobTitle, canRetry, errorText,
   fitSize, requestInput, postError,
   SCALE_MAX, SCALE_MIN_PX, segPx, mpp, toImage, toScreen, fitView, zoomAt, pinchView, clampPt, parseLength, trNum, mppText, pctText,
   scaleReport, scaleWarning, scaleInput, dropImage } from './ai-ui-logic.js';
@@ -153,11 +153,12 @@ function renderSettings(i) {
 
 // ---------- jobs ----------
 // POST /api/jobs; resolves with the job id, rejects with a readable Turkish message.
-export async function startJob(kind, input, { project: p = project, runner, showJobs = true } = {}) {
+export async function startJob(kind, input, { project: p = project, runner, model, showJobs = true } = {}) {
   const i = await aiInfo(), st = runnerStatus(i, kind, runner);
   if (!st.usable) throw new Error(st.reason);
   const body = { kind, input, runner: st.runner };
   if (p) body.project = p;
+  if (model) body.model = model;
   const r = await fetch('/api/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
   if (!r?.ok) throw new Error(postError(r?.status, r && await r.text().catch(() => '')));
   const { id } = (await json(r)) || {};
@@ -174,7 +175,7 @@ export async function startJob(kind, input, { project: p = project, runner, show
   return id;
 }
 
-let historyError = '', loading = false;
+let historyFailed = false, loading = false;
 async function loadJobs() {
   if (loading) return;
   loading = true;
@@ -182,7 +183,7 @@ async function loadJobs() {
   const r = await fetch('/api/jobs').catch(() => null);
   const x = r?.ok ? await json(r) : null, list = Array.isArray(x) ? x : x?.jobs || [];
   loading = false;
-  historyError = !x ? 'İş geçmişi alınamadı. ' : '';
+  historyFailed = !x;
   if (x) {
     const ids = new Set(list.map((j) => j.id));
     for (const [id, old] of previous) if (!ids.has(id) && jobs.get(id) === old && !isActive(old)) jobs.delete(id);
@@ -314,11 +315,7 @@ function renderDock() {
     $('#aiToggle span').textContent = active || '✦';
     $('#aiToggle').setAttribute('aria-label', active ? 'Yapay zekâ · ' + active + ' etkin iş' : 'Yapay zekâ');
     $('#aiToggle').title = active ? active + ' etkin iş' : 'Yapay zekâ işleri ve limitler';
-    const counts = Object.entries(STATES).map(([state, name]) => {
-      const n = list.filter((j) => j.state === state).length;
-      return n ? n + ' ' + name.toLocaleLowerCase('tr') : '';
-    }).filter(Boolean);
-    const summary = historyError + (list.length ? counts.join(' · ') : historyError ? '' : 'Gösterilecek iş yok.');
+    const summary = historySummary(list, all.length, historyFailed);
     if ($('#aiCount').textContent !== summary) $('#aiCount').textContent = summary;
     renderCards($('#aiHistory'), list);
     return;
@@ -391,6 +388,7 @@ function renderCards(ul, list) {
     const detail = () => page === 'app' ? [
       'İş · ' + j.id, 'Proje · ' + (j.project || j.result?.project || 'Yeni proje'),
       j.started && 'Başlangıç · ' + stamp(j.started), j.finished && 'Bitiş · ' + stamp(j.finished),
+      j.model && 'Yapay zekâ modeli · ' + j.model,
       j.result?.model && 'Model · ' + j.result.model, j.undone && 'Geri alındı · ' + stamp(j.undone),
       raw || j.error, ...(j.log || [])
     ].filter(Boolean).join('\n') : raw;
@@ -451,6 +449,30 @@ async function undoJob(j, btn) {
 }
 
 // ---------- app hooks (app.js) ----------
+// The drawing dialog can override the runner and model without changing settings.
+const DRAW_MODELS = {
+  'claude-code': [['opus', 'Opus'], ['sonnet', 'Sonnet'], ['fable', 'Fable']],
+  codex: [['gpt-6.3-astra', 'GPT-6.3 Astra'], ['gpt-6.2-sol', 'GPT-6.2 Sol'], ['gpt-6.2-astra', 'GPT-6.2 Astra'], ['gpt-6.1-terra', 'GPT-6.1 Terra']],
+  gemini: ['Neon', 'Carbon', 'Hydrogen'].flatMap((name) =>
+    (name === 'Carbon' ? ['Medium', 'High', 'Low'] : ['High', 'XHigh', 'Medium', 'Low'])
+      .map((effort) => [`gemini-4-${name}-${effort}`.toLowerCase(), `Gemini 4 ${name} · ${effort}`])),
+};
+let drawingRunner = null;
+const invalidModel = 'Geçerli bir model kimliği gir.';
+function clearModelError() {
+  const error = $('#reqErr');
+  if (error.textContent === invalidModel) { error.textContent = ''; error.hidden = true; }
+}
+export function drawingOptions() {
+  if ($('#reqModelRow').hidden) return {};
+  const select = $('#reqModel');
+  const model = select.value === 'custom' ? $('#reqModelCustom').value.trim() : select.value;
+  if (select.value === 'custom' && !/^[A-Za-z0-9][A-Za-z0-9._:/+@-]{0,199}$/.test(model)) {
+    $('#reqModelCustom').focus();
+    throw new Error(invalidModel);
+  }
+  return model || drawingRunner ? { aiRunner: select.dataset.runner, ...(model ? { aiModel: model } : {}) } : {};
+}
 function initAppHooks() {
   const fix = $('#noteFix');
   if (fix) fix.onclick = async () => {
@@ -512,6 +534,13 @@ function initAppHooks() {
     flash(`Çalıştırıcı: ${RUNNERS[runner] || runner}`);
     return true;
   };
+  const model = $('#reqModel'), custom = $('#reqModelCustom');
+  custom.oninput = clearModelError;
+  model.onchange = () => {
+    clearModelError();
+    custom.hidden = model.value !== 'custom';
+    if (!custom.hidden) custom.focus();
+  };
   const syncPicks = (i) => {
     const run = runnerStatus(i, 'model-from-request').runner;
     const bar = $('#reqBarRunner'), row = $('#reqRunRow'), draw = $('#reqDraw');
@@ -519,21 +548,46 @@ function initAppHooks() {
     if ($('#reqBatch')) $('#reqBatch').hidden = !i;
     if (row) row.hidden = !i;
     if (draw) draw.hidden = !i;
+    const picked = drawingRunner || run;
+    $('#reqModelRow').hidden = !i;
+    if (i && model.dataset.runner !== picked) {
+      clearModelError();
+      model.dataset.runner = picked;
+      model.replaceChildren(new Option('Varsayılan', ''),
+        ...(DRAW_MODELS[picked] || []).map(([id, label]) => new Option(label, id)), new Option('Özel model…', 'custom'));
+      custom.value = '';
+    }
+    custom.hidden = !i || model.value !== 'custom';
+    if (i && picked === 'api') model.options[0].textContent = 'Varsayılan · ' + i.config.model;
     document.querySelectorAll('.ai-pick').forEach((g) => {
+      const selected = g.id === 'reqRunner' ? picked : run;
       g.querySelectorAll('[data-runner]').forEach((b) => {
         const id = b.dataset.runner;
         const ok = id === 'api' ? !!i?.runners?.api?.configured : !!i?.runners?.[id]?.available;
-        b.setAttribute('aria-checked', String(id === run));
-        b.tabIndex = id === (run || 'claude-code') ? 0 : -1;
-        b.disabled = !!runnerChange || (!!i && !ok && id !== run);
+        b.setAttribute('aria-checked', String(id === selected));
+        b.tabIndex = id === (selected || 'claude-code') ? 0 : -1;
+        b.disabled = !!runnerChange || (!!i && !ok && id !== selected);
       });
     });
   };
+  // Keep unfinished drafts when dismissed, reset overrides after a saved request.
+  $('#reqOpen').addEventListener('click', () => {
+    if (!$('#reqText').value && info) {
+      drawingRunner = null;
+      model.value = ''; custom.value = '';
+      syncPicks(info);
+    }
+  });
   document.querySelectorAll('.ai-pick').forEach((g) => {
     const btns = [...g.querySelectorAll('[data-runner]')];
     btns.forEach((b) => {
       b.onclick = async () => {
         if (runnerChange || b.getAttribute('aria-checked') === 'true') return;
+        if (g.id === 'reqRunner') {
+          drawingRunner = b.dataset.runner;
+          syncPicks(info);
+          return;
+        }
         runnerChange = saveRunner(b.dataset.runner);
         syncPicks(info);
         try { await runnerChange; }
@@ -555,15 +609,15 @@ function initAppHooks() {
     document.querySelectorAll('.req .ai').forEach((b) => { b.hidden = !i; });
   });
 }
-export async function requestRunner() {
+export async function requestRunner(preferred) {
   if (runnerChange && !await runnerChange) throw new Error('Çalıştırıcı değiştirilemedi. Çizimi yeniden başlat.');
-  const st = runnerStatus(await aiInfo(), 'model-from-request');
+  const st = runnerStatus(await aiInfo(), 'model-from-request', preferred);
   if (!st.usable) throw new Error(st.reason);
   return st.runner;
 }
 export async function drawRequest(r, photos, runner, showJobs = true) {
   const pics = await photos().catch(() => []);
-  await startJob('model-from-request', requestInput(r, await Promise.all(pics.filter(Boolean).slice(0, MAX_IMAGES).map(shrinkData))), { runner, showJobs });
+  await startJob('model-from-request', requestInput(r, await Promise.all(pics.filter(Boolean).slice(0, MAX_IMAGES).map(shrinkData))), { runner, model: r.aiRunner === runner ? r.aiModel : undefined, showJobs });
   if (showJobs) flash(`Model çizimi başladı (${RUNNERS[runner] || runner}): ${r.name}`);
 }
 // "Yapay zekâ ile çiz" / "Yeniden çiz" for one catalog request row; photos() resolves to the request's photos as data URLs.
@@ -574,7 +628,7 @@ export function reqButton(r, photos, ensureKey, isDrawn = false) {
   b.onclick = async () => {
     b.disabled = true;
     try {
-      const runner = await requestRunner();
+      const runner = await requestRunner(r.aiRunner);
       ensureKey();
       await drawRequest(r, photos, runner);
     }

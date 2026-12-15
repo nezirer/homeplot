@@ -130,6 +130,7 @@ test('bad job bodies are 400; Claude Code missing is 409', async () => {
   assert.equal((await job({ kind: 'plan-from-image', runner: 'gpu', input: { name: 'x', images: [PNG] } })).status, 400);
   assert.equal((await job({ kind: 'plan-from-image', project: '../x', input: { name: 'x', images: [PNG] } })).status, 400);
   assert.equal((await job({ kind: 'model-from-request', input: {} })).status, 400);
+  assert.equal((await job({ kind: 'model-from-request', input: { text: 'Masa', category: 'Oda 1' } })).status, 400);
   assert.equal((await job({ kind: 'model-from-request', input: { text: 'a', w: -1 } })).status, 400);
   assert.equal((await job({ kind: 'model-from-request', input: { request: 999 } })).status, 400); // not in istekler.md, no text
   assert.equal((await job({ kind: 'model-from-request', runner: 'claude-code', input: { request: 999, text: 'Sehpa 90 × 50 × 45' } })).status, 409); // the text is enough (then: no claude)
@@ -194,6 +195,18 @@ test('cancel: a running job is abandoned and its result discarded', async () => 
   const mine = (l) => l.filter((n) => n.startsWith('zz-ai-cancel'));
   assert.deepEqual(mine(projectDirs()), mine(before));
   assert.equal((await json('POST', `/api/jobs/${id}/cancel`)).status, 204); // idempotent
+});
+
+test('drawing models are validated and override the API model for one job only', async () => {
+  const input = { text: 'fake:evil-model zz override', w: 1, d: 1, h: 1 };
+  const draw = (model) => job({ kind: 'model-from-request', runner: 'api', model, input });
+  for (const model of ['--model', '', 'x y', 'x'.repeat(201), 1]) assert.equal((await draw(model)).status, 400);
+  const current = async () => (await (await json('GET', '/api/ai')).json()).config.model;
+  const before = await current(), model = 'provider/model:version';
+  const j = await until((await draw(model)).id);
+  assert.equal(j.model, model);
+  assert.ok(j.log.some((line) => line.includes('model ' + model)));
+  assert.equal(await current(), before);
 });
 
 test('model-from-request: a source that reaches outside three.js is refused before node runs it', async () => {
@@ -502,7 +515,7 @@ test('codex: runs photo, catalog and notes jobs through their existing validator
   assert.ok(!report.cwd.startsWith(fs.realpathSync(ROOT)));
   assert.equal((await call(`/api/jobs/${notes.id}/undo`, 'POST')).status, 204);
   if (sandboxed) {
-    const model = await run({ kind: 'model-from-request', input: { text: 'zz test codex model fake:model=bypass-import', w: 1, d: 1, h: 1 } });
+    const model = await run({ kind: 'model-from-request', runner: 'codex', model: 'gpt-6.3-astra', input: { text: 'zz test codex model fake:expect=gpt-6.3-astra fake:model=bypass-import', w: 1, d: 1, h: 1 } });
     assert.equal(model.state, 'failed', JSON.stringify(model));
     assert.match(model.error, /ERR_ACCESS_DENIED|restricted/);
   }
@@ -537,7 +550,7 @@ test('gemini: runs photo, catalog and notes jobs through their existing validato
   assert.ok(!report.cwd.startsWith(fs.realpathSync(ROOT)));
   assert.equal((await call(`/api/jobs/${notes.id}/undo`, 'POST')).status, 204);
   if (sandboxed) {
-    const model = await run({ kind: 'model-from-request', input: { text: 'zz test gemini model fake:model=bypass-import', w: 1, d: 1, h: 1 } });
+    const model = await run({ kind: 'model-from-request', runner: 'gemini', model: 'gemini-4-neon-high', input: { text: 'zz test gemini model fake:expect=gemini-4-neon-high fake:model=bypass-import', w: 1, d: 1, h: 1 } });
     assert.equal(model.state, 'failed', JSON.stringify(model));
     assert.match(model.error, /ERR_ACCESS_DENIED|restricted/);
   }
@@ -548,7 +561,7 @@ test('model-from-request (claude-code): the source Claude writes is built in the
     fs.chmodSync(FAKE_CLAUDE, 0o755);
     const s = await start(FAKE_CLAUDE, path.join(TMP, 'jobs-ccmodel'), SECRETS);
     const snap = repoSnapshot(), marker = path.join(TMP, 'marker-cc');
-    const r = await fetch(s.base + '/api/jobs', { method: 'POST', body: JSON.stringify({ kind: 'model-from-request', runner: 'claude-code', input: { text: `zz kötü fake:model=bypass-import marker=${marker}`, w: 1, d: 1, h: 1 } }) });
+    const r = await fetch(s.base + '/api/jobs', { method: 'POST', body: JSON.stringify({ kind: 'model-from-request', runner: 'claude-code', model: 'sonnet', input: { text: `zz kötü fake:expect=sonnet fake:model=bypass-import marker=${marker}`, w: 1, d: 1, h: 1 } }) });
     const j = await until((await r.json()).id, undefined, s.base);
     assert.equal(j.state, 'failed', JSON.stringify(j));
     assert.match(j.error, /ERR_ACCESS_DENIED|restricted/);
@@ -569,7 +582,7 @@ test('model-from-request (claude-code): render + review rounds, then installed u
       const requestKey = 'c6a639a8-a39e-4330-832f-270da1f12a88';
       const r = await fetch(s.base + '/api/jobs', { method: 'POST', body: JSON.stringify({
         kind: 'model-from-request', runner: 'claude-code', project: 'ev',
-        input: { request: 1, requestKey, text: 'Yüksek doğrulukta istiyorum fake:review', photos: [PNG], w: 0.8, d: 0.4, h: 0.5 },
+        input: { request: 1, requestKey, category: 'Mutfak', text: 'Yüksek doğrulukta istiyorum fake:review', photos: [PNG], w: 0.8, d: 0.4, h: 0.5 },
       }) });
       assert.equal(r.status, 202);
       const j = await until((await r.json()).id, undefined, s.base);
@@ -584,6 +597,8 @@ test('model-from-request (claude-code): render + review rounds, then installed u
       assert.equal(entry.ai, true);
       assert.equal(entry.requestProject, 'ev');
       assert.equal(entry.requestKey, requestKey);
+      assert.equal(entry.cat, 'Mutfak');
+      assert.equal(entry.requestCategory, 'Mutfak');
       assert.equal(j.requestKey, requestKey);
       assert.equal(entry.req, 1);
       assert.equal(j.progress, undefined); // the dock's progress is only kept while the job runs
@@ -607,6 +622,7 @@ test('model-from-request (claude-code): render + review rounds, then installed u
       assert.equal(redrawnEntry.referenceModel, mid);
       assert.equal(redrawnEntry.referencePhotos, 1);
       assert.equal(redrawnEntry.w, 0.8);
+      assert.equal(redrawnEntry.cat, 'Mutfak');
       assert.equal(redrawnEntry.requestKey, undefined);
       // the usage limit: probed on demand, then part of GET /api/ai (numbers and known words only)
       const p = await fetch(s.base + '/api/ai/claude-limit', { method: 'POST' });

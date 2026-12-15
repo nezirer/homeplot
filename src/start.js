@@ -107,6 +107,61 @@ function thumb(plan) {
   return svg;
 }
 
+// Keep plan access independent of the render list. Only the latest image loads on the card.
+async function projectRenders(card, project) {
+  const base = `projects/${encodeURIComponent(project.id)}/renders/`;
+  let list;
+  try {
+    const response = await fetch(base);
+    if (!response.ok) throw new Error(response.status);
+    list = await response.json();
+    if (!Array.isArray(list)) throw new Error('Invalid render list');
+  } catch {
+    const retry = document.createElement('button');
+    retry.textContent = 'Renderlar yüklenemedi · Tekrar dene';
+    retry.onclick = () => { retry.remove(); projectRenders(card, project); };
+    card.querySelector('.row').before(retry);
+    return;
+  }
+  if (!list.length || !card.isConnected) return;
+  const url = (r) => base + encodeURIComponent(r.file);
+  const open = document.createElement('button'), preview = document.createElement('img');
+  open.className = 'proj-renders';
+  open.setAttribute('aria-haspopup', 'dialog');
+  open.setAttribute('aria-label', `${project.name} · ${list.length} render görüntüle`);
+  preview.alt = ''; preview.loading = 'lazy'; preview.onerror = () => preview.remove();
+  preview.src = url(list[0]);
+  open.append(preview, `${list.length} render`);
+  card.querySelector('.row').before(open);
+  open.onclick = () => {
+    const dialog = $('#projectGallery'), image = dialog.querySelector('img');
+    const close = $('#projectGalleryClose'), prev = $('#projectPrev'), next = $('#projectNext');
+    $('#projectGalleryTitle').textContent = `${project.name} · Renderlar`;
+    let index = 0;
+    function show(i) {
+      const r = list[i];
+      if (!r) return;
+      index = i;
+      image.alt = `${project.name} · Render ${i + 1}`;
+      image.src = url(r);
+      $('#projectGalleryInfo').textContent = `${i + 1} / ${list.length} · ${r.w} × ${r.h} px`;
+      prev.disabled = i === 0; next.disabled = i === list.length - 1;
+      if (document.activeElement?.disabled) close.focus();
+    }
+    image.onerror = () => { image.alt = 'Render görüntülenemedi.'; };
+    prev.onclick = () => show(index - 1);
+    next.onclick = () => show(index + 1);
+    close.onclick = () => dialog.close();
+    dialog.onkeydown = (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault(); show(index + (e.key === 'ArrowLeft' ? -1 : 1));
+    };
+    dialog.onclose = () => { image.removeAttribute('src'); open.focus({ preventScroll: true }); };
+    show(0);
+    dialog.showModal();
+  };
+}
+
 async function showStart(msg = '') {
   if (!photo) {
     initAI({ page: 'start' });
@@ -182,6 +237,7 @@ async function showStart(msg = '') {
       indexedDB.deleteDatabase(keys(p.id).photos);
     });
     grid.append(card);
+    projectRenders(card, p);
   }
   ghosts();
 }

@@ -1,5 +1,5 @@
 // Snap a wall fitting to the closest face, keeping its width inside the wall and away from openings.
-import { frame, local, freeAlong, itemsOnWall } from './structure-geo.js';
+import { frame, local, hostWall, freeAlong, itemsOnWall } from './structure-geo.js';
 export function snapElectrical(plan, item, width, depth, bottom = 0, height = 0) {
   let best = null;
   plan.faceWalls.forEach((wall, wi) => {
@@ -18,20 +18,21 @@ export function snapElectrical(plan, item, width, depth, bottom = 0, height = 0)
 
 // Choose one actual host by matching the fitting's facing normal as well as proximity.
 export function hostedElectrical(plan, wi, polys) {
-  return polys.filter((item) => {
-    let best = null;
-    for (let i = 0; i < plan.faceWalls.length; i++) {
-      const f = frame(plan.faceWalls[i]);
-      if (!itemsOnWall(plan, i, [item]).length) continue;
-      const r = (item.rot || 0) * Math.PI / 180, fx = Math.sin(r), fy = -Math.cos(r);
-      const off = item.poly.reduce((sum, [x, y]) => sum + local(f, x, y).off, 0) / item.poly.length;
-      const side = off > f.t / 2 ? 1 : -1;
-      if ((fx * f.nx + fy * f.ny) * side < 0.95) continue;
-      const gap = Math.abs(off - (side > 0 ? f.t : 0));
-      if (!best || gap < best.gap) best = { i, gap };
-    }
-    return best?.i === wi;
-  }).map(({ uid }) => uid);
+  return polys.filter((item) => fittingHost(plan, item) === wi).map(({ uid }) => uid);
+}
+export function fittingHost(plan, item) {
+  let best = null;
+  for (let i = 0; i < plan.faceWalls.length; i++) {
+    const f = frame(plan.faceWalls[i]);
+    if (!itemsOnWall(plan, i, [item]).length) continue;
+    const r = (item.rot || 0) * Math.PI / 180, fx = Math.sin(r), fy = -Math.cos(r);
+    const off = item.poly.reduce((sum, [x, y]) => sum + local(f, x, y).off, 0) / item.poly.length;
+    const side = off > f.t / 2 ? 1 : -1;
+    if ((fx * f.nx + fy * f.ny) * side < 0.95) continue;
+    const gap = Math.abs(off - (side > 0 ? f.t : 0));
+    if (!best || gap < best.gap) best = { i, gap };
+  }
+  return best?.i ?? -1;
 }
 
 // Only the far face moves when thickness changes; return reversible three-coordinate deltas.
@@ -57,4 +58,32 @@ export function eligibleElectrical(meta, moves, items, sign) {
     if (item?.type === old.type && Math.abs(item.x - x) < 0.002 && Math.abs(item.z - z) < 0.002) out.add(uid);
   }
   return out;
+}
+
+// Match the physical face across a translation or thickness edit. Changes in
+// length alone must never slide a socket along its wall. z = -planY.
+export function fittingChanges(before, after, fittings) {
+  const moves = [];
+  if (!fittings.length) return moves;
+  const openings = after.openings.map((o) => ({ o, wall: hostWall(after, o) }));
+  for (const item of fittings) {
+    const wi = fittingHost(before, item);
+    if (wi < 0) continue;
+    const a = frame(before.faceWalls[wi]), b = after.faceWalls[wi] && frame(after.faceWalls[wi]);
+    if (!b || !(b.L > 0)) return null;
+    const far = local(a, ...item.poly[0]).off > a.t / 2;
+    const shift = local(a, b.x1, b.y1).off + (far ? b.t - a.t : 0);
+    const dx = a.nx * shift, dz = -a.ny * shift;
+    const poly = item.poly.map(([x, y]) => [x + dx, y - dz]);
+    const along = poly.map(([x, y]) => local(b, x, y).along);
+    const lo = Math.min(...along), hi = Math.max(...along);
+    if (lo < -0.002 || hi > b.L + 0.002 || fittingHost(after, { ...item, poly }) !== wi) return null;
+    for (const { o, wall } of openings) {
+      if (wall !== wi || item.y + item.h <= o[3] || item.y >= o[3] + o[5]) continue;
+      const mid = local(b, o[1], o[2]).along;
+      if (hi > mid - o[4] / 2 - 0.049 && lo < mid + o[4] / 2 + 0.049) return null;
+    }
+    if (Math.abs(shift) >= 0.0005) moves.push({ variant: item.variant, uid: item.uid, dx, dz });
+  }
+  return moves;
 }

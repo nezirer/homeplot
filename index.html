@@ -6,7 +6,7 @@
 <title>Homeplot</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23b0551a' d='M8 1 1 8h2v7h4v-4h2v4h4V8h2z'/%3E%3C/svg%3E">
 <style>
-  :root { --bg: #f6f5f2; --panel: #ffffff; --ink: #22262a; --mute: #62686f; --line: #e3e1dc; --soft: #f1efea; --acc: #b0551a; --acc-ink: #fff; --sel: #ffb020; }
+  :root { --bg: #f6f5f2; --panel: #ffffff; --ink: #22262a; --mute: #62686f; --line: #e3e1dc; --soft: #f1efea; --acc: #b0551a; --acc-ink: #fff; --sel: #ffb020; --panel-shadow: 0 2px 8px rgba(20,22,25,.10); }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
   body { display: grid; grid-template-rows: auto 1fr; }
@@ -30,6 +30,8 @@
   #fileBtn { padding: 6px 8px; } #fileBtn svg { display: block; }
   #fileMenu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 25; min-width: 200px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 4px; box-shadow: 0 6px 24px rgba(0,0,0,.14); display: flex; flex-direction: column; }
   #fileMenu[hidden] { display: none; }
+  #fileMenu, #varMenu { max-width: calc(100vw - 16px); max-height: calc(100vh - 70px); max-height: calc(100dvh - 70px); overflow-y: auto; box-sizing: border-box; }
+  @media (max-width: 760px) { body > header { position: relative; } #fileWrap { position: static; } #fileMenu { right: 8px; } }
   #fileMenu button { border: 0; text-align: left; padding: 7px 10px; display: flex; justify-content: space-between; gap: 12px; }
   #fileMenu button:hover, #fileMenu button:focus-visible { background: var(--soft); outline-offset: -2px; }
   #fileMenu small { color: var(--mute); } #fileMenu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; width: 100%; }
@@ -94,6 +96,8 @@
   .req-ph img { width: 44px; height: 44px; object-fit: cover; border-radius: 6px; cursor: zoom-in; }
   #reqOpen, #umOpen { box-sizing: border-box; width: 100%; list-style: none; cursor: pointer; text-align: center; padding: 7px; border: 1px dashed var(--line); border-radius: 8px; color: var(--mute); }
   .reqf { display: grid; gap: 6px; margin-top: 8px; }
+  .req-category { display: flex; align-items: center; justify-content: space-between; gap: 8px; grid-column: 1 / -1; font-size: 13px; color: var(--mute); }
+  .req-category select { min-width: 0; font: inherit; color: var(--ink); padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
   .reqf textarea { width: 100%; min-width: 0; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
   #reqThumbs { display: flex; flex-wrap: wrap; gap: 6px; } #reqThumbs figure { position: relative; margin: 0; } #reqThumbs img { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; display: block; }
   #reqThumbs button { position: absolute; top: -4px; right: -4px; padding: 0 5px; border-radius: 50%; }
@@ -198,23 +202,31 @@
   body.start > :not(#start, #newModal, #setModal, #aiJobs, #catalogDetail, .ask-dialog, script) { display: none !important; }
   body.start { display: block; overflow: auto; }
   #start[hidden] { display: none; }
-  #start > header .brand { flex: 1; }
+  #start > header { padding: 12px 18px; gap: 8px; }
+  #start > header .brand { flex: 1 0 185px; }
+  @media (max-width: 600px) {
+    #start > header { padding: 10px 12px; gap: 6px; }
+    #start > header .brand { flex-basis: 100%; }
+    #start > header button { flex: auto; min-height: 36px; padding: 5px 7px; }
+  }
   #startMsg { margin: 14px 18px 0; color: #b3261e; } #startMsg:empty { display: none; }
-  #projGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; padding: 18px; }
-  #startCatalog { margin: 12px 18px 28px; padding: clamp(14px, 2.5vw, 28px); background: var(--panel); border: 1px solid var(--line); border-radius: 16px; }
+  #projGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 282px), 1fr)); gap: 14px; padding: 18px; }
+  #startCatalog { margin: 0 18px 24px; padding: 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
   .catalog-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 18px; }
-  .catalog-head h2 { margin: 0; font-size: 23px; }
+  .catalog-head h2 { margin: 0; font-size: 18px; }
+  #startCatalog > .catalog-head { margin-bottom: 4px; }
   .catalog-head > div { display: grid; gap: 2px; }
   .catalog-form label { display: grid; gap: 4px; font-weight: 600; }
   .catalog-form :is(input,textarea,select) { box-sizing: border-box; width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; font-weight: 400; }
   #startCatCount { color: var(--mute); }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .cat-bar { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 calc(-1 * clamp(14px, 2.5vw, 28px)); padding: 10px clamp(14px, 2.5vw, 28px); background: var(--panel); }
+  .cat-bar { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 -16px; padding: 10px 16px; background: var(--panel); }
   .cat-search { position: relative; flex: 1 1 280px; max-width: 520px; }
   .cat-search input { box-sizing: border-box; width: 100%; padding: 10px 36px 10px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: var(--ink); font: inherit; }
   .cat-search input:focus { outline: 2px solid var(--acc); outline-offset: 1px; }
   .cat-search kbd { position: absolute; right: 12px; top: 50%; translate: 0 -50%; padding: 0 6px; border: 1px solid var(--line); border-radius: 4px; color: var(--mute); font: 12px/18px inherit; }
   .cat-search input:focus + kbd, .cat-search input:not(:placeholder-shown) + kbd { display: none; }
+  .cat-seg:empty, .cat-seg[hidden] { display: none; }
   .cat-seg { display: flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--soft); }
   .cat-seg button { padding: 5px 12px; border: 0; border-radius: 999px; background: none; color: var(--mute); font-size: 13px; }
   .cat-seg button[aria-checked="true"] { background: var(--panel); color: var(--ink); box-shadow: 0 1px 2px #0002; }
@@ -239,37 +251,56 @@
   #startCatGrid .card .aib { position: absolute; top: 14px; left: auto; right: 14px; background: #59429c; color: white; }
   .cat-empty { display: grid; justify-items: center; gap: 10px; padding: 40px 10px; color: var(--mute); text-align: center; }
   .catalog-dialog.batch-dialog { width: min(820px, calc(100% - 32px)); }
-  .batch-dialog .sub { color: var(--mute); }
-  .batch-drop { position: relative; display: grid !important; justify-items: center; gap: 2px !important; padding: 18px; border: 2px dashed var(--line); border-radius: 12px; background: var(--bg); cursor: pointer; text-align: center; }
-  .batch-drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .batch-dialog .catalog-head { flex-wrap: nowrap; align-items: flex-start; }
+  .batch-dialog .sub { color: var(--mute); font-size: 13px; }
+  #catalogBatchForm, .batch-list { grid-template-columns: minmax(0, 1fr); }
+  .batch-dialog :is(textarea, select):focus-visible, .batch-pics .add:focus-within, .batch-drop:focus-within { outline: 2px solid var(--acc); outline-offset: 2px; }
+  .batch-drop { position: relative; justify-items: center; padding: 18px; border: 2px dashed var(--line); border-radius: 12px; background: var(--bg); cursor: pointer; text-align: center; }
+  .batch-drop input, .batch-pics .add input { position: absolute; inset: 0; height: 100%; opacity: 0; cursor: pointer; }
   .batch-drop small { color: var(--mute); font-weight: 400; }
   .batch-drop:focus-within, .batch-drop.over, .batch-item.over { border-color: var(--acc); background: color-mix(in srgb, var(--acc) 8%, var(--bg)); }
   .batch-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; counter-reset: bi; }
-  .batch-item { position: relative; display: grid; grid-template-columns: 200px 1fr; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); counter-increment: bi; }
-  .batch-item::before { content: counter(bi); position: absolute; top: -8px; left: -8px; width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: var(--panel); font: 600 12px/22px inherit; text-align: center; }
+  .batch-item { position: relative; display: grid; grid-template-columns: 180px minmax(0, 1fr); scroll-margin-block: 16px 100px; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); counter-increment: bi; }
+  .batch-item::before { content: counter(bi); position: absolute; top: -8px; left: -8px; width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: var(--panel); font-size: 12px; line-height: 22px; font-weight: 600; text-align: center; }
   .batch-item.done { opacity: .6; } .batch-item.done::before { content: '✓'; background: #2e7d32; }
   .batch-item.bad { border-color: #b3261e; }
-  .batch-pics { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; align-content: start; }
-  .batch-pics figure { position: relative; margin: 0; aspect-ratio: 1; }
+  .batch-pics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; align-content: start; }
+  .batch-pics figure { min-width: 0; position: relative; margin: 0; aspect-ratio: 1; }
   .batch-pics figure:first-child { grid-column: 1 / -1; aspect-ratio: 4 / 3; }
-  .batch-pics img { width: 100%; height: 100%; object-fit: cover; border-radius: 8px; background: var(--soft); }
+  .batch-pics img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 8px; background: var(--soft); }
   .batch-pics figure button { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; padding: 0; border-radius: 50%; font-size: 11px; }
   .batch-pics .add { position: relative; display: grid; place-items: center; aspect-ratio: 1; border: 1px dashed var(--line); border-radius: 8px; color: var(--mute); font-size: 12px; font-weight: 400; cursor: pointer; text-align: center; }
   .batch-pics .add:only-child { grid-column: 1 / -1; aspect-ratio: 4 / 3; }
-  .batch-pics .add input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
-  .batch-fields { display: grid; grid-template-columns: 1fr 160px; gap: 8px; align-content: start; padding-right: 30px; }
-  .batch-fields .wide { grid-column: 1 / -1; }
-  .batch-fields .dims { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .batch-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 160px); gap: 8px; align-content: start; padding-right: 30px; }
+  .batch-fields > * { min-width: 0; }
+  .batch-fields .wide { grid-column: 1 / -1; display: grid; gap: 4px; font-weight: 600; }
+  .batch-fields .dims { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 102px), 1fr)); gap: 6px; }
+  .batch-fields .dims label { min-width: 0; font-size: 12px; color: var(--mute); font-weight: 500; }
+  .batch-fields .dims input { min-width: 0; width: 100%; }
   .batch-fields small.opt { color: var(--mute); font-weight: 400; }
   .batch-fields textarea { resize: vertical; min-height: 54px; }
   .batch-item .rm { position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; padding: 0; border-radius: 50%; }
-  .batch-item .msg { grid-column: 1 / -1; font-size: 13px; color: #b3261e; } .batch-item .msg:empty { display: none; }
+  .batch-item .msg { overflow-wrap: anywhere; grid-column: 1 / -1; font-size: 13px; color: #b3261e; } .batch-item .msg:empty { display: none; }
   .batch-item.done .msg { color: #2e7d32; }
-  .batch-more { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; }
-  .batch-more details { flex: 1; } .batch-more summary { cursor: pointer; padding: 6px 0; color: var(--mute); }
-  .batch-more details[open] { display: grid; gap: 6px; }
-  .batch-foot { position: sticky; bottom: -18px; display: flex; align-items: center; gap: 10px; margin: 0 -18px -18px; padding: 12px 18px; border-top: 1px solid var(--line); background: var(--panel); }
-  .batch-foot small { flex: 1; color: var(--mute); }
+  .batch-more { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 8px; }
+  .batch-more button { min-height: 38px; }
+  .batch-more [aria-expanded=true] { border-color: var(--acc); color: var(--acc); }
+  #catalogBatchPastePanel:not([hidden]) { display: grid; gap: 6px; }
+  #catalogBatchPasteAdd { justify-self: end; }
+  .batch-list:empty { display: none; }
+  .batch-list:not(:empty) { margin-top: 6px; }
+  .batch-foot button { flex: none; min-height: 36px; }
+  .batch-foot { position: sticky; z-index: 1; bottom: -18px; display: flex; align-items: center; gap: 10px; margin: 0 -18px -18px; padding: 12px 18px; border-top: 1px solid var(--line); background: var(--panel); }
+  .batch-foot small { flex: 1; color: var(--mute); font-size: 13px; overflow-wrap: anywhere; }
+  @media (max-width: 640px) {
+    #catalogBatch .batch-item { grid-template-columns: minmax(0, 1fr); padding-top: 42px; }
+    #catalogBatch .batch-fields { grid-template-columns: minmax(0, 1fr); padding-right: 0; }
+    #catalogBatch .batch-pics .add:only-child { aspect-ratio: auto; min-height: 44px; }
+    #catalogBatch .batch-fields .dims { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .batch-item .rm, .batch-pics figure button { width: 32px; height: 32px; }
+    .batch-foot { flex-direction: column; align-items: stretch; gap: 6px; }
+    .batch-foot small:empty { display: none; }
+  }
   .catalog-dialog { width: min(560px, calc(100% - 32px)); max-height: calc(100% - 32px); box-sizing: border-box; padding: 18px; border: 1px solid var(--line); border-radius: 16px; color: var(--ink); background: var(--panel); }
   .catalog-dialog::backdrop { background: #22262a88; }
   .catalog-dialog .catalog-head { margin-bottom: 12px; }
@@ -286,12 +317,13 @@
   .req-state { display: block; }
   .req-state:empty { display: none; }
   .req .req-select { display: flex; gap: 6px; align-items: center; }
-  @media (max-width: 640px) { .sc-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 130px), 1fr)); } .batch-item { grid-template-columns: 1fr; } .batch-fields { grid-template-columns: 1fr; } .cat-chips { flex-wrap: nowrap; overflow-x: auto; } .cat-chips button { flex: none; } }
+  @media (max-width: 640px) { .sc-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 130px), 1fr)); } .cat-chips { flex-wrap: nowrap; overflow-x: auto; } .cat-chips button { flex: none; } }
   .proj { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
   .proj svg { width: 100%; aspect-ratio: 4 / 3; background: var(--soft); border-radius: 8px; cursor: pointer; }
   .proj svg .wall { stroke: var(--ink); stroke-linecap: square; fill: none; } .proj svg .room { fill: #e9e2d6; }
-  .proj b { font-size: 14px; } .proj small { color: var(--mute); }
-  .proj .row { flex-wrap: wrap; } .proj .row button { padding: 4px 8px; font-size: 13px; }
+  .proj b { font-size: 14px; overflow-wrap: anywhere; } .proj small { color: var(--mute); }
+  .proj .row { flex-wrap: wrap; margin-top: auto; gap: 4px; } .proj .row button { padding: 5px 7px; font-size: 13px; }
+  .proj .row .danger { margin-left: auto; }
   #newBox .set input[type=text], #newBox .set input[type=number] { font: inherit; width: 140px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
   #newBox .set small { display: block; color: var(--mute); }
   #newBox .foot { display: flex; justify-content: flex-end; gap: 6px; position: sticky; bottom: -16px; z-index: 1; margin: 12px -16px -16px; padding: 10px 16px 16px; background: var(--panel); border-top: 1px solid var(--line); } /* Oluştur stays in sight in a long dialog (DXF) */
@@ -352,7 +384,7 @@
   #listTable .sw { display: inline-block; width: .8em; height: .8em; margin-left: .45em; border: 1px solid #888; border-radius: 50%; vertical-align: -1px; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   #listTable input { width: 100%; min-width: 0; font: inherit; color: var(--ink); padding: 4px 6px; border: 1px solid transparent; border-radius: 6px; background: var(--soft, #f3f3f1); }
   #listTable input:hover { border-color: var(--line); } #listTable input:focus { background: #fff; border-color: var(--acc); outline: none; }
-  #listTable input::placeholder { color: #aaa; } #listTable input.bad { border-color: #b3261e; background: #fdecea; }
+  #listTable input::placeholder { color: var(--mute); } #listTable input.bad { border-color: #b3261e; background: #fdecea; }
   #listTable .c-price input { width: 96px; text-align: right; }
   #listTable .c-brand { min-width: 150px; } #listTable .c-link { width: 24%; }
   #listTable .lk { display: flex; gap: 4px; align-items: center; } #listTable .lk input { flex: 1; }
@@ -433,7 +465,7 @@
   body.nolabels .room-label { display: none; }
   body.noarea .room-label span, body.nopins .pin { display: none; }
   body.nohint #hint:not(.flash) { display: none; }
-  #hint { position: absolute; left: 16px; bottom: 16px; z-index: 2; pointer-events: none; color: #fff; background: rgba(20,22,25,.72); padding: 3px 8px; font-size: 13px; line-height: 1.3; border-radius: 6px; width: fit-content; max-width: min(720px, calc(100% - 144px)); transition: opacity .3s; }
+  #hint { position: absolute; left: 16px; bottom: 16px; z-index: 2; pointer-events: none; color: #fff; background: rgba(20,22,25,.72); padding: 3px 8px; font-size: 13px; line-height: 1.3; border-radius: 6px; width: fit-content; max-width: min(720px, calc(100% - 144px)); transition: opacity .3s; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
   #hint.dim { opacity: .35; }
   /* Gez on touch screens (app.js): drag the view to look, hold these to walk (collisions as in ⚙ Gez) */
   #walkPad { position: absolute; right: 16px; bottom: 60px; z-index: 3; display: grid; grid-template-columns: repeat(3, 52px); grid-template-rows: repeat(2, 52px); gap: 6px; touch-action: none; user-select: none; -webkit-user-select: none; }
@@ -559,7 +591,8 @@
     #selPanel, #noteBox, #notesPanel, #structPanel, #toolOpts { position: fixed; left: 0; right: 0; bottom: 0; top: auto; transform: none; width: auto; max-width: none; overflow-y: auto; z-index: 6; border-radius: 12px 12px 0 0; }
     #selPanel, #noteBox, #notesPanel, #structPanel, #toolOpts { max-height: 40%; }
     #selPanel.left { left: 0; right: 0; }
-    #view:has(#structPanel:not([hidden])) #hint { top: 58px; bottom: auto; max-width: calc(100% - 132px); }
+    #hint { left: 46px; max-width: calc(100% - 46px - 112px); } /* clear the edge tabs (left) and the two-column rail (right) */
+    #view:has(#structPanel:not([hidden])) #hint { top: 58px; bottom: auto; }
     body > header { padding: 8px 10px; gap: 8px; } .actions { gap: 4px; } #varBtn { max-width: 104px; }
     .tabs button { padding: 6px 9px; }
   }
@@ -567,12 +600,17 @@
   .aifs { border: 0; margin: 0; padding: 0; min-width: 0; } .aifs:disabled { opacity: .5; }
   .aioff { margin: 0 0 8px; padding: 8px 10px; border-radius: 8px; background: #fdf0e6; color: #7a3a10; font-weight: 500; } .aioff[hidden] { display: none; }
   .aioff small { display: block; font-weight: 400; color: var(--mute); margin-top: 2px; }
-  #aiRunner, .ai-pick { max-width: 100%; flex-wrap: wrap; } #aiRunner button[aria-checked=true], .ai-pick button[aria-checked=true] { background: var(--acc); color: var(--acc-ink); box-shadow: 0 1px 3px rgba(0,0,0,.15); } /* the chosen runner must stand out */
+  #aiRunner { display: grid; flex: 1 1 100%; min-width: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; }
+  #aiRunner button { min-width: 0; padding-inline: 6px; overflow-wrap: anywhere; }
+  .ai-pick { max-width: 100%; flex-wrap: wrap; }
+  #aiRunner button[aria-checked=true], .ai-pick button[aria-checked=true] { background: var(--acc); color: var(--acc-ink); box-shadow: 0 1px 3px rgba(0,0,0,.15); } /* the chosen runner must stand out */
   .aifs:enabled #aiRunner button:disabled, .ai-pick button:disabled { text-decoration: line-through; opacity: .5; }
   .ai-pick { display: flex; gap: 2px; margin: 0 0 8px; } .ai-pick[hidden] { display: none; }
   .ai-pick button { flex: 1; padding: 4px 6px; font-size: 12px; white-space: nowrap; }
   .req-run { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
   .req-run[hidden] { display: none; }
+  #reqModel, #reqModelCustom { font: inherit; font-size: 13px; min-width: 0; width: min(100%, 260px); padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; color: inherit; background-color: var(--panel); }
+  #reqModelCustom { margin-left: auto; }
   .req-run > span { font-size: 13px; color: var(--mute); font-weight: 500; }
   .req-run .ai-pick { margin: 0; flex: 0 1 auto; }
   .req-actions { display: flex; gap: 8px; } .req-actions button { flex: 1; }
@@ -594,7 +632,11 @@
   #tabAi p, #tabAi small { color: var(--mute); line-height: 1.45; margin: 6px 0 10px; }
   #tabAi > details small:not([hidden]) { display: block; }
   #tabAi button, #tabAi select { font-size: 12px; padding: 5px 8px; }
-  #tabAi select { min-width: 0; flex: 1; margin-top: 10px; }
+  #tabAi h2 small { font-size: 12px; font-weight: 400; margin-left: 4px; white-space: nowrap; }
+  #tabAi .ai-filters { flex-wrap: wrap; margin-top: 10px; }
+  #tabAi select { flex: 1 0 auto; font-family: inherit; line-height: 1.4; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background-color: var(--bg); }
+  #tabAi select:hover { border-color: #c9c5bd; }
+  #tabAi select:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
   #tabAi > details { background: var(--soft); border-radius: 10px; padding: 12px; margin-bottom: 18px; }
   #tabAi > details > summary { cursor: pointer; font-weight: 600; }
   #tabAi #aiJump { width: 100%; margin-top: 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; color: var(--acc); }
@@ -614,12 +656,16 @@
   #aiToggle.has-jobs span:first-child { background: var(--acc); color: white; border-radius: 10px; min-width: 18px; font-size: 12px; }
   @media (max-height: 640px), (max-width: 760px) {
     #edgeTabs { max-height: 85%; overflow-y: auto; gap: 3px; }
+    /* short view (phone with the sidebar open, short desktop): tools and map controls side by side; scrolls if still too tall; stays clear of Render/Notlar (+ Yarım duvar) at the bottom */
+    #viewCtl { flex-direction: row; align-items: flex-start; gap: 6px; max-height: calc(100% - 12px - 96px); overflow-y: auto; overscroll-behavior: contain; }
+    #tools button::after, #mapCtl button::after { display: none; }
     #edgeTabs button { min-width: 34px; padding: 5px; font-size: 11px; flex-shrink: 0; }
     #edgeTabs button > :first-child { display: none; }
     #edgeTabs #aiToggle.has-jobs span:first-child { display: inline; }
     #tabAi button, #tabAi select { min-height: 36px; font-size: 13px; }
     #aiHistory .job summary { padding: 6px 0; }
   }
+  @media (max-height: 640px) and (min-width: 761px) { #selPanel, #toolOpts, #structPanel { right: 116px; } #selPanel { max-width: calc(100% - 120px); } } /* beside the two-column rail */
   #aiJobs { position: fixed; z-index: 15; left: 312px; bottom: 44px; width: max-content; max-width: calc(100vw - 24px); }
   body.noside #aiJobs, body.start #aiJobs { left: 12px; } body.start #aiJobs { bottom: 12px; }
   #aiJobs[hidden], #aiJobPanel[hidden] { display: none; }
@@ -682,6 +728,17 @@
   .np-area { margin: 6px 0 0; font-weight: 600; } .np-help, .np-how { margin: 8px 0; color: var(--mute); }
   .drop.big { padding: 22px 12px; } .drop.big b { display: block; } .np-up { width: 32px; height: 32px; color: var(--acc); }
   #newBox .foot .err { margin-right: auto; align-self: center; }
+  .proj-renders { display: flex; align-items: center; gap: 10px; padding: 5px 10px 5px 5px; font-size: 13px; }
+  .proj-renders img { width: 80px; height: 48px; object-fit: cover; border-radius: 5px; }
+  .proj-renders::after { content: "›"; margin-left: auto; color: var(--mute); font-size: 20px; }
+  #projectGallery { box-sizing: border-box; width: min(1440px, calc(100vw - 24px)); height: min(960px, calc(100vh - 24px)); height: min(960px, calc(100dvh - 24px), calc(100vw + 112px)); max-width: none; max-height: none; padding: 0; border: 0; border-radius: 12px; color: var(--ink); background: var(--panel); }
+  #projectGallery::backdrop { background: #111b; }
+  #projectGallery[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); }
+  #projectGallery > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; }
+  #projectGalleryTitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; margin: 0; }
+  #projectGallery img { width: 100%; height: 100%; object-fit: contain; background: #1b1d21; color: #fff; }
+  #projectGallery button { min-width: 44px; min-height: 40px; font-size: 18px; }
+  #projectGalleryInfo { text-align: center; font-variant-numeric: tabular-nums; font-size: 13px; }
   .proj.ghost { border-style: dashed; } .proj.ghost .np-wait { aspect-ratio: 4 / 3; border-radius: 8px; background: var(--soft); display: grid; place-items: center; color: var(--mute); animation: np-pulse 1.6s ease-in-out infinite; }
   .proj.ghost .np-wait svg { width: 40%; height: auto; aspect-ratio: auto; background: none; cursor: default; }
   @keyframes np-pulse { 50% { opacity: .45; } } @media (prefers-reduced-motion: reduce) { .proj.ghost .np-wait { animation: none; } }
@@ -694,7 +751,7 @@
   .err { display: block; color: #b3261e; } .err:empty { display: none; }
   @media (max-width: 760px) { #aiJobs, body.noside #aiJobs { left: 8px; bottom: 8px; z-index: 5; } /* under the bottom sheets (6) */
     #aiJobPanel { width: calc(100vw - 16px); } #aiJobs ul { max-height: 30vh; }
-    #setp-ai .set > input, #setp-ai .set > select, #setp-ai .set > .row, #aiRunner { flex: 1 1 100%; } #setp-ai .set .row input, #setp-ai .set > input { width: auto; flex: 1; } #aiRunner button { flex: 1; } #setBox .set input[type=url], #setBox .set input[type=text], #setBox .set input[type=password] { width: 150px; } }
+    #setp-ai .set > input, #setp-ai .set > select, #setp-ai .set > .row { flex: 1 1 100%; } #setp-ai .set .row input, #setp-ai .set > input { width: auto; flex: 1; } #setBox .set input[type=url], #setBox .set input[type=text], #setBox .set input[type=password] { width: 150px; } }
   /* start.js: shown when this tab has no access token (serve.py answered 401) */
   #authBanner { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 100; width: max-content; max-width: calc(100% - 32px);
     display: flex; gap: 10px; align-items: center; padding: 10px 12px 10px 14px; border-radius: 8px; background: #8a2b17; color: #fff;
@@ -703,14 +760,107 @@
   #catalogRequests { margin-bottom: 12px; }
   #catalogRequests summary { cursor: pointer; color: var(--mute); }
   #catalogRequests #reqOpen { margin-top: 8px; }
-  .desktop-length { display: none; }
   #clearDetails { position: absolute; z-index: 4; top: 54px; left: 12px; margin: 0; padding: 10px 12px 10px 31px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; max-width: 280px; max-height: 36%; overflow: auto; }
   #measureRoute[aria-pressed="true"] { background: var(--ink); color: #fff; }
   @media (min-width: 761px) {
-    #structPanel:has(.draw-types) { max-width: min(500px, calc(100% - 200px)); }
-    #structPanel .desktop-length { display: inline; }
+    #structPanel:has(.draw-types) { max-width: min(380px, calc(100% - 120px)); }
+    #structPanel input[data-a=angle] { width: 80px; }
+    #structPanel [data-a=apply] { min-width: 74px; }
     #structPanel input[data-a=lengthInput] { width: 65px; }
     #structPanel select { max-width: 150px; }
+  }
+  /* Nasıl kullanılır (help.js) */
+  .help-dialog { width: min(640px, calc(100vw - 24px)); max-width: none; max-height: calc(100vh - 32px); padding: 0; display: none; flex-direction: column; overflow: hidden; }
+  .help-dialog[open] { display: flex; }
+  .help-head { display: flex; align-items: center; gap: 8px; padding: 14px 16px 10px; border-bottom: 1px solid var(--line); } .help-head h2 { margin: 0; flex: 1; font-size: 17px; }
+  .help-body { overflow-y: auto; padding: 4px 16px 14px; overscroll-behavior: contain; }
+  .help-body details { border-bottom: 1px solid var(--line); padding: 2px 0; } .help-body details:last-child { border-bottom: 0; }
+  .help-body summary { cursor: pointer; font-weight: 600; padding: 10px 0; min-height: 24px; } .help-body summary:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: 4px; }
+  .help-body summary::marker { color: var(--acc); }
+  .help-body p { margin: 0 12px 10px; line-height: 1.55; color: #41474c; white-space: normal; }
+  /* Yapı / Duvar çiz panel: compact, beside the rail at its top edge; wraps only when needed */
+  #structPanel { gap: 6px; padding: 8px; }
+  #structPanel input:where(:not([type=color])), #structPanel select {
+    border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; font: inherit; background: var(--bg); color: var(--ink);
+  }
+  #structPanel [data-a=length] { flex: 1; color: var(--mute); }
+  #structPanel [data-a=stop]:has(kbd) { margin-left: auto; }
+  #structPanel [data-a=apply] { margin-left: auto; background: var(--ink); color: #fff; border-color: var(--ink); }
+  #structPanel [data-a=rooms] { flex: 1 0 100%; }
+  #structPanel [data-a=draw], #structPanel [data-a=addD], #structPanel [data-a=addW], #structPanel [data-a=manual] { flex: auto; }
+  #structPanel kbd { font: inherit; color: var(--mute); margin-left: 2px; }
+  #structPanel input:disabled { opacity: .6; }
+  #structPanel, #selPanel, #toolOpts, #tools, #mapCtl, #viewBR button, #lowBtn, #edgeTabs button, #clearBadge { box-shadow: var(--panel-shadow); }
+  #structPanel button, #structPanel select, #structPanel input { min-height: 30px; }
+  #structPanel .draw-types button { white-space: nowrap; }
+  #structPanel .draw-types button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  #structPanel button:focus-visible, #structPanel input:focus-visible, #structPanel select:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+  @media screen and (min-width: 761px) and (max-width: 960px) {
+    #brand .pid { display: none; }
+    /* With the catalog open, the top of a narrow view only fits one overlay. */
+    body:not(.noside)[data-tool=struct] #clearBadge { top: auto; bottom: 12px; left: 42px; }
+    body:not(.noside)[data-tool=struct] #clearDetails { top: auto; bottom: 52px; left: 42px; }
+    body:not(.noside)[data-tool=struct] #view:has(#clearBadge:not([hidden])) #hint { left: 192px; max-width: calc(100% - 320px); }
+    #structPanel [data-a=apply] { min-width: 0; }
+    #structPanel input[data-a=lengthInput] { width: 60px; }
+  }
+  @media screen and (max-width: 760px) {
+    .help-dialog { max-height: calc(100dvh - 16px); } .help-head button { min-width: 40px; min-height: 40px; }
+    #structPanel, #toolOpts { padding: 8px 12px max(10px, env(safe-area-inset-bottom)); gap: 8px; }
+    #structPanel button, #structPanel select, #structPanel input { min-height: 40px; font-size: 16px; }
+    #structPanel .draw-types { flex: auto; } #structPanel .draw-types button { flex: 1; }
+    #structPanel kbd { display: none; }
+    #structPanel:has(.draw-types) label { font-size: 14px; }
+    #structPanel [data-a=apply] { flex: auto; }
+    #structPanel [data-a=length] { flex: none; }
+    #structPanel .br { display: none; }
+    #structPanel input[type=number], #structPanel input[data-a=lengthInput] { width: 72px; }
+    #structPanel select { max-width: none; }
+    #listBox { max-height: calc(100dvh - 16px); width: calc(100vw - 16px); }
+    #listBox header { position: sticky; z-index: 1; top: -12px; margin: -12px -12px 12px; padding: 10px 12px; }
+    #listBox header h2 { flex-basis: auto; }
+    #listBox header button { min-height: 40px; }
+    #listTable, #listTable tbody, #listTable tfoot { display: block; }
+    #listTable tr { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 6px 12px; padding: 12px 0; }
+    #listTable td, #listTable th { min-width: 0; overflow-wrap: anywhere; }
+    #listTable tr.room, #listTable tr.room th { padding-top: 6px; }
+    #listTable tbody td:nth-child(2) { font-size: 14px; }
+    #listTable td.c-link .lk { min-width: 0; }
+    #listTable .lk a { flex: none; }
+    #listBox header .x { margin-left: auto; min-width: 40px; }
+    #listTable input { min-height: 40px; font-size: 16px; padding: 6px 8px; background: #fff; border-color: var(--line); }
+    #listTable a.go { padding: 8px; }
+    #listTable .lk { gap: 6px; }
+    #catChips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
+    #catChips button { flex: none; }
+    #catalogRequests { margin-bottom: 8px; }
+    #viewCtl { max-height: calc(100% - 68px); }
+    body[data-mode="2"] #viewCtl { max-height: calc(100% - 106px); }
+    body[data-tool="floor"] #floorOpts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #clearBadge { left: 42px; }
+    .actions { gap: 3px; width: 100%; justify-content: flex-end; }
+    #varBtn { max-width: min(130px, calc(100vw - 246px)); }
+    body > header { gap: 5px; }
+    .tabs { flex: 1 0 220px; } .tabs button { flex: auto; }
+    #startCatalog { margin-inline: 10px; } #projGrid { padding: 10px; }
+  }
+  @media screen and (max-width: 400px) {
+    #listBox header h2 { flex-basis: 100%; }
+    #structPanel [data-a=apply] { flex-basis: 100%; }
+    #structPanel:has(.draw-types) button { font-size: 14px; }
+    #structPanel .draw-types button { padding-inline: 7px; }
+    #start > header .brand { flex-basis: 150px; font-size: 15px; }
+    .actions .ib, #fileBtn { padding-inline: 6px; }
+    #varBtn { max-width: calc(100vw - 222px); }
+  }
+  @media screen and (max-width: 760px) and (max-height: 700px) {
+    body:not(.noside) #tools button, body:not(.noside) #mapCtl button { height: 30px; }
+    body:not(.noside) #tools, body:not(.noside) #mapCtl { gap: 1px; }
+  }
+  @media screen and (max-width: 760px) and (max-height: 600px) {
+    body:not(.noside) #tools button, body:not(.noside) #mapCtl button { height: 25px; }
+    body:not(.noside) #tools { gap: 0; }
+    body:not(.noside)[data-mode="1"] #viewCtl { max-height: calc(100% - 64px); }
   }
 </style>
 <script type="importmap">
@@ -738,6 +888,7 @@
     <button id="undo" class="ib" title="Geri al (Cmd/Ctrl+Z)" aria-label="Geri al"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg><span class="lbl">Geri al</span></button>
     <button id="redo" class="ib" title="İleri al (Cmd/Ctrl+Shift+Z)" aria-label="İleri al"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg><span class="lbl">İleri al</span></button>
     <button id="listBtn" class="ib" title="Yerleştirilen ürünlerin listesi: ölçü, fiyat, link; CSV ya da PDF" aria-label="Liste"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg><span class="lbl">Liste</span></button>
+    <button id="helpBtn" class="ib" data-help title="Nasıl kullanılır?" aria-label="Nasıl kullanılır?" aria-keyshortcuts="?"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01"/></svg><span class="lbl">Yardım</span></button>
     <button id="setBtn" class="ib" title="Uygulama ayarları" aria-label="Ayarlar"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="lbl">Ayarlar</span></button>
     <div id="fileWrap">
       <button id="fileBtn" title="Dosya: dışa / içe aktar, sıfırla" aria-label="Dosya menüsü" aria-haspopup="menu" aria-expanded="false" aria-controls="fileMenu"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></svg></button>
@@ -779,7 +930,7 @@
         <small id="aiProbeMsg" role="status"></small>
       </details>
       <div class="ai-row"><h2>İş geçmişi <small>Son 50</small></h2><button id="aiRefresh">Yenile</button></div>
-      <div class="ai-row">
+      <div class="ai-row ai-filters" role="group" aria-label="İş geçmişi filtreleri">
         <select id="aiScope" aria-label="Proje filtresi"><option value="all">Tüm projeler</option><option value="mine">Bu proje</option></select>
         <select id="aiState" aria-label="İş durumu"><option value="">Tüm durumlar</option><option value="running">Çalışıyor</option><option value="queued">Sırada</option><option value="done">Bitti</option><option value="failed">Başarısız</option><option value="cancelled">İptal edildi</option></select>
       </div>
@@ -806,8 +957,13 @@
           <textarea id="reqText" rows="5" placeholder="Ne çizilsin? Örn: 3 kapaklı beyaz TV ünitesi veya ürün linki…" aria-label="İstek"></textarea>
           <label class="btn photo-add">Fotoğraf ekle <small>ya da yapıştır / sürükle</small><input type="file" id="reqFiles" accept="image/*" multiple hidden></label>
           <div id="reqThumbs"></div>
+          <label class="req-category">Katalog kategorisi<select id="reqCategory"></select></label>
           <small>Modelin boyutlarını yerleştirdikten sonra düzenleyebilirsin.</small>
           <div class="req-run" id="reqRunRow" hidden><span>Çalıştırıcı</span><div class="pill ai-pick" id="reqRunner" role="radiogroup" aria-label="Yapay zekâ çalıştırıcısı"><button type="button" role="radio" aria-checked="false" data-runner="claude-code">Claude</button><button type="button" role="radio" aria-checked="false" data-runner="codex">Codex</button><button type="button" role="radio" aria-checked="false" data-runner="gemini">Gemini</button><button type="button" role="radio" aria-checked="false" data-runner="api">API</button></div></div>
+          <label class="req-run" id="reqModelRow" hidden><span>Model</span>
+            <select id="reqModel"></select>
+          </label>
+          <input id="reqModelCustom" type="text" aria-label="Model kimliği" placeholder="Model kimliği" maxlength="200" autocomplete="off" hidden>
           <small id="reqErr" role="alert" hidden></small>
           <div class="req-actions"><button id="reqAdd" type="button">Listeye ekle</button><button id="reqDraw" type="button" class="on" hidden>Yapay zekâ ile çiz <small data-kbd="↵">⌘↵</small></button></div>
         </div>
@@ -906,7 +1062,7 @@
     <div id="noteBox" hidden>
       <h2><span id="noteNum"></span><button id="noteClose" title="Kapat (Esc)" aria-label="Kapat">✕</button></h2>
       <div class="pill" style="margin-bottom:8px"><button data-kind="todo">Yapılacak</button><button data-kind="bug">Hata</button></div>
-      <textarea id="noteText" rows="4" placeholder="Ne yapılsın / ne yanlış? Örn: buraya 240 cm kanepe, duvar burada taşıyor…"></textarea>
+      <textarea id="noteText" rows="4" placeholder="Örn. Buraya 240 cm kanepe yerleştir."></textarea>
       <div id="notePhotos"></div>
       <label class="btn photo-add">Fotoğraf ekle <small>ya da yapıştır / sürükle</small><input type="file" id="notePhotoIn" accept="image/*" multiple hidden></label>
       <div class="row" style="margin-top:8px"><label class="chk" style="margin:0;flex:1"><input type="checkbox" id="noteDone"> Yapıldı</label><button id="noteDel" class="danger">Sil</button></div>
@@ -1005,32 +1161,46 @@
   <div class="setpanes"><section id="setp-gorunum" class="setpane" role="tabpanel" aria-labelledby="sett-gorunum" tabindex="0" hidden><h3>Görünüm</h3><div class="set" role="group" aria-labelledby="qLbl"><span class="lbl"><b id="qLbl">Detay</b><small>Basit: hızlı, düz boyama. Gerçekçi: gölge ve doku.</small></span><span class="pill" data-def="hq"><button data-q="low">Basit</button><button data-q="hq">Gerçekçi</button></span></div><div class="set"><label for="setShadows"><b>Gölgeler</b><small>Yalnızca Gerçekçi detayda ve plan dışı görünümlerde etkili.</small></label><input type="checkbox" role="switch" id="setShadows" data-def="1" checked></div><div class="set"><label for="lowWalls"><b>3D'de duvarları alçalt</b><small>3D görünümde duvarlar alçak çizilir, içerisi görünür.</small></label><input type="checkbox" role="switch" id="lowWalls" data-def="1" checked></div><div class="set"><label for="setLabels"><b>Oda etiketleri</b><small>Odaların adını planda ve 3D'de yazar.</small></label><input type="checkbox" role="switch" id="setLabels" data-def="1" checked></div><div class="set"><label for="setArea"><b>Oda alanı (m²)</b><small>Oda etiketinin yanında metrekareyi gösterir.</small></label><input type="checkbox" role="switch" id="setArea" data-def="1" checked></div><div class="set"><label for="setPins"><b>Not iğneleri</b><small>Bıraktığın notların iğnelerini gösterir.</small></label><input type="checkbox" role="switch" id="setPins" data-def="1" checked></div><div class="set"><label for="setHint"><b>İpucu çubuğu</b><small>Altta, seçili araca göre kısa kullanım ipucu çıkar.</small></label><input type="checkbox" role="switch" id="setHint" data-def="1" checked></div><button type="button" class="setreset">Varsayılanlara dön</button></section><section id="setp-duzenleme" class="setpane" role="tabpanel" aria-labelledby="sett-duzenleme" tabindex="0" hidden><h3>Düzenleme</h3><div class="set"><label for="snapStep"><b>Yakalama adımı</b><small>Eşyayı sürüklerken bu adımın katlarına oturur.</small></label><select id="snapStep" data-def="0.02"><option value="0.01">1 cm</option><option value="0.02">2 cm</option><option value="0.05">5 cm</option><option value="0.1">10 cm</option></select></div><div class="set"><label for="clearance"><b>Geçiş kontrolü</b><small>Kapı ve eşya çakışmalarını, seçili eşyanın önünde 80 cm’den az boşluk kaldığını gösterir.</small></label><input type="checkbox" role="switch" id="clearance" data-def="1" checked></div><button type="button" class="setreset">Varsayılanlara dön</button></section><section id="setp-gez" class="setpane" role="tabpanel" aria-labelledby="sett-gez" tabindex="0" hidden><h3>Gez</h3><div class="set"><label for="fov"><b>Görüş açısı</b><small>Gez kamerasının açısı (geniş açı için artır).</small></label><input type="range" id="fov" data-def="72" min="50" max="110" step="1"> <output id="fovVal"></output>°</div><div class="set"><label for="setCollide"><b>Duvar ve eşyalara çarp</b><small>Açıkken Gez modunda duvarların ve eşyaların içinden geçemezsin.</small></label><input type="checkbox" role="switch" id="setCollide" data-def="1" checked></div><div class="set"><label for="setMouse"><b>Fare hassasiyeti</b><small>Gez modunda bakış dönüşünün hızı.</small></label><select id="setMouse" data-def="normal"><option value="low">Düşük</option><option value="normal" selected>Normal</option><option value="high">Yüksek</option></select></div><button type="button" class="setreset">Varsayılanlara dön</button></section><section id="setp-render" class="setpane" role="tabpanel" aria-labelledby="sett-render" tabindex="0" hidden><h3>Render</h3><div class="set"><label for="ptMax"><b>Örnek sayısı</b><small>Fazlası daha temiz, daha yavaş. Yeni renderlar için.</small></label><select id="ptMax" data-def="400"><option>100</option><option>200</option><option>400</option><option>800</option><option>1500</option></select></div><div class="set"><label for="ptScale"><b>Çözünürlük</b><small>Düşük çözünürlük çok daha hızlı.</small></label><select id="ptScale" data-def="1"><option value="0.5">%50</option><option value="0.75">%75</option><option value="1">%100</option></select></div><div class="set"><label for="ptBounces"><b>Işık sekmesi</b><small>Işığın kaç kez seksin; az = hızlı, köşeler daha karanlık.</small></label><select id="ptBounces" data-def="10"><option>3</option><option>5</option><option>10</option></select></div><button type="button" class="setreset">Varsayılanlara dön</button></section><section id="setp-genel" class="setpane" role="tabpanel" aria-labelledby="sett-genel" tabindex="0" hidden><h3>Genel</h3><div class="set"><label for="liveReload"><b>Güncellemede otomatik yenile</b><small>Kod değişince sayfa kendini yeniler. Yenileme Geri al geçmişini sıfırlar.</small></label><input type="checkbox" role="switch" id="liveReload" data-def="1" checked></div><div class="set"><label for="lang"><b>Arayüz dili</b><small>Henüz etkisi yok: arayüz çevirisi açık kaynak sürümü için hazırlanıyor.</small></label><select id="lang" data-def="tr"><option value="tr">Türkçe</option><option value="en">English</option></select></div><button type="button" class="setreset">Varsayılanlara dön</button></section><section id="setp-ai" class="setpane" role="tabpanel" aria-labelledby="sett-ai" tabindex="0" hidden><h3>Yapay zekâ</h3><p id="aiOff" class="aioff" role="status" hidden>Yapay zekâ için sunucuyu yeniden başlat. <small>Bu sunucu yapay zekâ işlerini bilmiyor (eski sürüm ya da sayfa dosyadan açıldı). Homeplot'u kapatıp yeniden aç.</small></p><fieldset id="aiFields" class="aifs"><div class="set" role="group" aria-labelledby="aiRunLbl"><span class="lbl"><b id="aiRunLbl">Çalıştırıcı</b><small id="aiCcInfo"></small><small id="aiCodexInfo"></small><small id="aiGeminiInfo"></small><small id="aiApiInfo"></small></span><span class="pill" id="aiRunner" role="radiogroup" aria-labelledby="aiRunLbl" data-def=""><button type="button" role="radio" aria-checked="false" data-runner="claude-code">Claude Code (abonelik)</button><button type="button" role="radio" aria-checked="false" data-runner="codex">Codex (abonelik)</button><button type="button" role="radio" aria-checked="false" data-runner="gemini">Gemini (abonelik)</button><button type="button" role="radio" aria-checked="false" data-runner="api">API anahtarı</button></span></div><div class="set"><label for="aiProvider"><b>Sağlayıcı</b><small>API anahtarıyla çalışırken hangi servis kullanılsın.</small></label><select id="aiProvider" data-def="anthropic"><option value="anthropic">Anthropic</option><option value="openai">OpenAI uyumlu</option></select></div><div class="set"><label for="aiBase"><b>Adres</b><small>Boş = sağlayıcının kendi adresi. OpenRouter, Gemini, Ollama ve LM Studio "OpenAI uyumlu" ile çalışır.</small></label><input type="url" id="aiBase" data-def="" spellcheck="false" autocomplete="off"></div><div class="set"><label for="aiModel"><b>Model</b><small>Boş bırakılırsa sağlayıcının varsayılan modeli.</small></label><input type="text" id="aiModel" data-def="" spellcheck="false" autocomplete="off" placeholder="varsayılan"></div><div class="set"><label for="aiKey"><b>API anahtarı <span id="aiKeySet" class="badge" hidden>kayıtlı</span></b><small>Anahtar yalnızca bu bilgisayarda, ~/.homeplot/config.json içinde durur; tarayıcıya geri gönderilmez.</small></label><span class="row"><input type="password" id="aiKey" autocomplete="new-password" spellcheck="false" placeholder="yapıştır, Enter"><button type="button" id="aiKeyDel" hidden>Kaldır</button></span></div></fieldset><small id="aiMsg" class="aimsg" role="status"></small><button type="button" class="setreset" id="aiReset" title="Çalıştırıcı, sağlayıcı, adres ve model varsayılana döner; kayıtlı anahtar silinmez">Varsayılanlara dön</button></section></div></div>
 </div></div>
 <div id="listModal" hidden><div id="listBox" role="dialog" aria-label="Ürün listesi"><header><h2>Ürün listesi</h2><button id="listCsv">CSV indir</button><button id="listPrint">Yazdır / PDF</button><button class="x" aria-label="Kapat">✕</button></header>
-  <p class="list-intro">Marka, fiyat ve linki doğrudan buraya yaz; aynı satırdaki tüm eşyalara uygulanır. Boş bırakılan alan katalog değerine döner.</p>
+  <p class="list-intro">Marka, fiyat ve bağlantı aynı satırdaki tüm ürünler için geçerlidir. Alanı boş bırakırsan katalogdaki değer kullanılır.</p>
   <h2 class="print-title" id="listTitle"></h2><p class="print-sub"><span id="listSummary"></span><span id="listSub"></span></p>
   <table id="listTable"><thead></thead><tfoot></tfoot></table>
-  <p class="print-hint">Yazdırırken "Üstbilgi ve altbilgi" seçeneğini kapatırsan sayfa daha temiz çıkar.</p>
+  <p class="print-hint">Çıktıda adres ve tarih görünmesin diye yazdırma penceresinde üstbilgi ve altbilgiyi kapatabilirsin.</p>
 </div></div>
 <div id="start" hidden>
-  <header><h1 class="brand">Homeplot · Projeler</h1><button id="startSet" title="Yapay zekâ ayarları">Ayarlar</button><button id="restoreProject">Yedekten aç</button><input id="restoreFile" type="file" accept=".json,application/json" hidden><button id="newProj" class="on">Yeni proje</button></header>
+  <header><h1 class="brand">Homeplot · Projeler</h1><button type="button" data-help title="Nasıl kullanılır?" aria-keyshortcuts="?">Yardım</button><button id="startSet" title="Yapay zekâ ayarları">Ayarlar</button><button id="restoreProject">Yedekten aç</button><input id="restoreFile" type="file" accept=".json,application/json" hidden><button id="newProj" class="on">Yeni proje</button></header>
   <p id="startMsg" role="alert"></p>
   <div id="projGrid" aria-label="Projeler"></div>
+  <dialog id="projectGallery" aria-labelledby="projectGalleryTitle">
+    <div><h2 id="projectGalleryTitle"></h2><button type="button" id="projectGalleryClose" aria-label="Kapat" autofocus>✕</button></div>
+    <img alt="">
+    <div>
+      <button type="button" id="projectPrev" aria-label="Önceki render" aria-keyshortcuts="ArrowLeft">←</button>
+      <span id="projectGalleryInfo" role="status"></span>
+      <button type="button" id="projectNext" aria-label="Sonraki render" aria-keyshortcuts="ArrowRight">→</button>
+    </div>
+  </dialog>
   <section id="startCatalog" aria-labelledby="startCatTitle">
     <div class="catalog-head"><div><h2 id="startCatTitle">Katalog</h2><small id="startCatCount" role="status">Katalog yükleniyor…</small></div><button id="catalogBatchOpen" class="on" type="button" hidden>Toplu model üret</button></div>
     <div class="cat-bar">
-      <label class="cat-search"><span class="sr">Model ara</span><input id="startCatSearch" type="search" placeholder="Model ara: ad, kategori veya marka" autocomplete="off"><kbd aria-hidden="true">/</kbd></label>
+      <label class="cat-search"><span class="sr">Model ara</span><input id="startCatSearch" type="search" placeholder="Ad, kategori veya marka ara" autocomplete="off"><kbd aria-hidden="true">/</kbd></label>
       <div id="startCatSource" class="cat-seg" role="radiogroup" aria-label="Kaynak"></div>
-      <button id="startCatFold" type="button" class="linkb" hidden>Tümünü daralt</button>
     </div>
     <div id="startCatCategory" class="cat-chips" role="radiogroup" aria-label="Kategori"></div>
     <div id="startCatGrid"></div>
     <dialog id="catalogBatch" class="catalog-dialog batch-dialog" aria-labelledby="catalogBatchTitle">
-      <div class="catalog-head"><div><h2 id="catalogBatchTitle">Toplu model üret</h2><small class="sub">Her model için fotoğraf ekle; ölçü, kategori ve not isteğe bağlı. Yapay zekâ sırayla çizer.</small></div><form method="dialog"><button aria-label="Kapat">✕</button></form></div>
+      <div class="catalog-head"><div><h2 id="catalogBatchTitle">Toplu model üret</h2><small class="sub">Her modele bir ad ver. Fotoğraf, kategori, ölçü ve ayrıntılar isteğe bağlı.</small></div><form method="dialog"><button aria-label="Kapat">✕</button></form></div>
       <form id="catalogBatchForm" class="catalog-form" novalidate>
-        <label id="catalogBatchDrop" class="batch-drop"><input id="catalogBatchFiles" type="file" accept="image/*" multiple><b>Fotoğrafları buraya bırak</b><small>Her fotoğraf yeni bir model olur · tıkla ve seç</small></label>
-        <ol id="catalogBatchList" class="batch-list"></ol>
-        <div class="batch-more"><button type="button" id="catalogBatchAdd">+ Fotoğrafsız model ekle</button>
-          <details><summary>Listeden yapıştır</summary><textarea id="catalogBatchPaste" rows="4" placeholder="Meşe TV ünitesi, 180 × 40 × 50 cm&#10;Siyah kitaplık, 80 × 30 × 190 cm"></textarea><button type="button" id="catalogBatchPasteAdd">Satırları ekle</button></details></div>
-        <div class="batch-foot"><small id="catalogBatchStatus" role="status"></small><button type="submit" class="on">Sıraya al</button></div>
+        <label id="catalogBatchDrop" class="batch-drop"><input id="catalogBatchFiles" type="file" accept="image/*" multiple><b>Fotoğraf seç veya buraya sürükle</b><small>Her fotoğraf için ayrı bir model eklenir.</small></label>
+        <div class="batch-more">
+          <button type="button" id="catalogBatchAdd">Fotoğrafsız model ekle</button>
+          <button type="button" id="catalogBatchPasteToggle" aria-expanded="false" aria-controls="catalogBatchPastePanel">Listeden yapıştır</button>
+        </div>
+        <div id="catalogBatchPastePanel" hidden>
+          <label>Her satıra bir model yaz veya yapıştır<textarea id="catalogBatchPaste" rows="4" placeholder="Meşe TV ünitesi, 180 × 40 × 50 cm&#10;Siyah kitaplık, 80 × 30 × 190 cm"></textarea></label>
+          <button type="button" id="catalogBatchPasteAdd" disabled>Satırları ekle</button>
+        </div>
+        <ol id="catalogBatchList" class="batch-list" aria-label="Üretilecek modeller"></ol>
+        <div class="batch-foot"><small id="catalogBatchStatus" role="status"></small><button type="submit" class="on" disabled>Sıraya al (0)</button></div>
       </form>
     </dialog>
   </section>
@@ -1055,20 +1225,20 @@
 <div id="newModal" hidden><form id="newBox" role="dialog" aria-modal="true" aria-labelledby="newTitle" data-step="1" data-kind="rect">
   <header><button type="button" class="linkb" id="newBack" hidden>← Geri</button><h2 id="newTitle">Yeni proje</h2><button type="button" class="x" aria-label="Kapat">✕</button></header>
   <div id="newStep1">
-    <p class="np-lead">Evini nasıl çizmeye başlamak istersin?</p>
+    <p class="np-lead">Başlangıç yöntemini seç</p>
     <div class="np-kinds" role="radiogroup" aria-label="Başlangıç yolu">
       <label class="np-kind"><input type="radio" name="kind" value="photo" id="kindPhoto">
         <svg class="np-ill" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="6" y="14" width="34" height="38" rx="3"/><path d="M12 28h8v-8h14M12 40h12v12" /><circle cx="46" cy="22" r="2" stroke="var(--acc)"/><path d="M50 36l2.5 6 6 2.5-6 2.5-2.5 6-2.5-6-6-2.5 6-2.5z" stroke="var(--acc)" fill="var(--acc)" fill-opacity=".2"/></svg>
-        <span class="np-t">Kat planı fotoğrafından</span><small id="photoWhy">Fotoğraf ya da ekran görüntüsü yükle; yapay zekâ duvarları, kapıları ve odaları çıkarır.</small><span class="np-tag">Yapay zekâ · birkaç dakika</span></label>
+        <span class="np-t">Kat planı fotoğrafından</span><small id="photoWhy">Yapay zekâ fotoğraftaki duvarları, kapıları ve odaları belirler.</small><span class="np-tag">Yapay zekâ · birkaç dakika</span></label>
       <label class="np-kind"><input type="radio" name="kind" value="dxf">
         <svg class="np-ill" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 6h26l12 12v40H14z"/><path d="M40 6v12h12"/><path d="M22 30h20v18H22zM22 39h20" stroke="var(--acc)"/></svg>
-        <span class="np-t">CAD dosyasından (DXF)</span><small>AutoCAD, LibreCAD, ArchiCAD çizimin varsa: duvarlar katmanlardan okunur.</small></label>
+        <span class="np-t">CAD dosyasından (DXF)</span><small>DXF dosyasından duvar, kapı ve pencere katmanlarını seç.</small></label>
       <label class="np-kind"><input type="radio" name="kind" value="draw">
         <svg class="np-ill" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10 54V12h30" stroke-width="5" stroke-linecap="square"/><path d="M40 12h14v42H10" stroke="var(--acc)" stroke-width="5" stroke-dasharray="3 6" stroke-linecap="square"/><path d="M46 46l10-10 4 4-10 10-6 2z" fill="var(--panel)"/></svg>
-        <span class="np-t">Duvarları kendin çiz</span><small>Boş planda dış duvarları tıklayarak çiz; odalar kendiliğinden oluşur.</small></label>
+        <span class="np-t">Duvarları kendin çiz</span><small>Dış duvarları köşe köşe çiz. Alan kapanınca oda oluşur.</small></label>
       <label class="np-kind"><input type="radio" name="kind" value="rect" checked>
         <svg class="np-ill" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="8" y="14" width="48" height="36" stroke-width="5"/><path d="M26 50h14" stroke="var(--panel)" stroke-width="5"/><path d="M8 58h48M8 55v6M56 55v6" stroke="var(--acc)"/></svg>
-        <span class="np-t">Boş dikdörtgen</span><small>Tek oda, ölçüsünü sen ver. En hızlı başlangıç.</small></label>
+        <span class="np-t">Boş dikdörtgen</span><small>Tek bir odanın enini ve derinliğini gir.</small></label>
     </div>
     <div class="foot"><button type="button" class="x">İptal</button></div>
   </div>
@@ -1080,9 +1250,9 @@
       <p class="np-area" id="rectArea" aria-live="polite"></p>
       <p class="np-help">20 cm duvarlar, ön duvarda 90 cm bir kapı. Sonra Yapı aracıyla değiştirebilirsin.</p>
     </div>
-    <div id="drawFields" hidden><p class="np-help">Plan boş açılır ve Duvar çiz hazır olur: köşelere tıkla, uzunluğu yazıp Enter'a bas, başlangıç noktasına tıklayınca dış duvar kapanır. İç duvarları sonra çizersin.</p></div>
+    <div id="drawFields" hidden><p class="np-help">İlk köşeyi seçip dış duvarları çiz. Ölçüyle çizmek için uzunluk ve açı girip Uygula’ya bas. Odayı kapatmak için ilk köşeye dön.</p></div>
     <div id="photoFields" hidden>
-      <p class="np-how">Planın fotoğrafını ya da ekran görüntüsünü ekle. Yapay zekâ duvarları, kapıları, pencereleri ve odaları çıkarır; proje birkaç dakika içinde listede belirir.</p>
+      <p class="np-how">Kat planını ekle. Bir duvarın gerçek uzunluğunu biliyorsan görsel üzerinde işaretleyerek ölçeği ayarlayabilirsin.</p>
       <label class="drop big" id="planDrop" tabindex="0"><svg class="np-up" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M16 22V6M9 13l7-7 7 7M5 26h22"/></svg><b>Kat planı görseli ekle</b><small>Tıkla, sürükle ya da yapıştır (<span data-kbd="V">⌘V</span>) · en çok 4 görsel</small><input type="file" id="planFiles" accept="image/*" multiple hidden></label>
       <div id="planThumbs" class="pthumbs" aria-label="Seçilen görseller"></div>
       <details id="planMore"><summary>Yapay zekâya not ekle <small>(isteğe bağlı)</small></summary>
@@ -1097,6 +1267,7 @@
 </form></div>
 <div id="aiJobs" hidden></div>
 <script type="module" src="./src/start.js"></script>
+<script type="module" src="./src/help.js"></script>
 <script>
 // Live reload with serve.py: reload when a code file changes; wait while the user is typing so a note draft is not lost.
 (() => {

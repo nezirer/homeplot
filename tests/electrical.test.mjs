@@ -55,3 +55,25 @@ test('a fitting near a corner has only the wall matching its facing direction as
   assert.deepEqual(hostedElectrical(corner, 0, polys), [3]);
   assert.deepEqual(hostedElectrical(corner, 1, polys), []);
 });
+
+import { fittingChanges } from '../src/electrical.js';
+import { moveWall, setOpening, addOpening, moveOpening } from '../src/structure-geo.js';
+const socket = (variant, x = 1, y = 0.3) => ({ variant, uid: 1, y, h: 0.08, rot: 0,
+  poly: [[x - 0.04, -0.02], [x + 0.04, -0.02], [x + 0.04, -0.005], [x - 0.04, -0.005]] });
+test('one wall move carries same-id fittings independently and can be reversed', () => {
+  const source = { ...plan, rooms: [] }, next = moveWall(source, 0, 0.4);
+  const items = [socket('main'), socket('second', 3), socket(null)];
+  const deltas = fittingChanges(source, next, items);
+  assert.deepEqual(deltas.map((d) => d.variant), ['main', 'second', null]);
+  assert.ok(deltas.every(({ dx, dz }) => dx === 0 && dz === -0.4));
+  const shifted = items.map((p) => ({ ...p, poly: p.poly.map(([x, y]) => [x, y + 0.4]) }));
+  assert.ok(fittingChanges(next, source, shifted).every(({ dz }) => dz === 0.4));
+});
+test('opening placement, enlargement and dragging protect fittings, including the inactive design', () => {
+  const source = { ...plan, rooms: [], wallH: 2.8 }, items = [socket('second')];
+  for (const next of [setOpening(source, 0, { w: 2.2 }), moveOpening(source, 0, 1, 0.1),
+    addOpening(source, 'D', 1, 0.1, {}).plan]) assert.equal(fittingChanges(source, next, items), null);
+  const window = { ...source, openings: [['W', 1, 0.1, 0.9, 1, 1.4, 0]] };
+  assert.deepEqual(fittingChanges(source, window, items), []);
+  assert.equal(fittingChanges(source, window, [socket('main', 1, 1)]), null);
+});

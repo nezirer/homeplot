@@ -46,11 +46,11 @@ export function pointInPoly(x, y, pts) {
 export const signedArea = (pts) => { let a = 0; for (let i = 0; i < pts.length; i += 2) { const j = (i + 2) % pts.length; a += pts[i] * pts[j + 1] - pts[j] * pts[i + 1]; } return a / 2; };
 // Interior point farthest from the room's edges (grid search): a label that stays inside thin or L-shaped rooms.
 // shortcut: 5 cm grid, not an exact pole of inaccessibility; refine if labels ever look off-centre.
-export function labelPoint(pts, step = 0.05) {
-  const xs = pts.filter((_, i) => i % 2 === 0), ys = pts.filter((_, i) => i % 2), segs = edgesOf([Array.from({ length: pts.length / 2 }, (_, i) => [pts[2 * i], pts[2 * i + 1]])]);
+export function labelPoint(pts, step = 0.05, holes = []) {
+  const xs = pts.filter((_, i) => i % 2 === 0), ys = pts.filter((_, i) => i % 2), segs = edgesOf([pts, ...holes].map((p) => Array.from({ length: p.length / 2 }, (_, i) => [p[2 * i], p[2 * i + 1]])));
   let best = [xs[0], ys[0]], bd = -1;
   for (let x = Math.min(...xs); x <= Math.max(...xs); x += step) for (let y = Math.min(...ys); y <= Math.max(...ys); y += step) {
-    if (!pointInPoly(x, y, pts)) continue;
+    if (!pointInPoly(x, y, pts) || holes.some((h) => pointInPoly(x, y, h))) continue;
     const d = Math.min(...segs.map(([[ax, ay], [bx, by]]) => { const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2 || 1))); return Math.hypot(x - ax - t * (bx - ax), y - ay - t * (by - ay)); }));
     if (d > bd) { bd = d; best = [x, y]; }
   }

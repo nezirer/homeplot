@@ -120,3 +120,27 @@ test('addOpening keeps a card style (not on a passage)', () => {
   assert.notEqual(o[7], style); // copied, so the card's object is never shared with the plan
   assert.equal(addOpening(plan(), 'P', -0.04, 1.5, { style }).plan.openings[1].length, 7);
 });
+
+import { pocketLayout, sashLayout, validOpeningStyle } from '../src/opening-style.js';
+test('pocket leaves reserve a cavity on the available side and never share one', () => {
+  const door = (s) => ({ kind: 'D', s, e: s + 0.9, style: { door: 'pocket' } });
+  const [first, second] = pocketLayout([door(0.1), door(2)], 3, 0.1);
+  assert.equal(first.side, 1);
+  assert.ok(first.depth > 0.04 && first.depth < 0.1);
+  assert.ok(first.end < second.start);
+  assert.ok(first.recess + second.recess <= 1);
+  const [single] = pocketLayout([door(2)], 3, 0.1);
+  assert.equal(single.side, -1);
+  near(single.end, 2.075);
+  assert.ok(single.start >= 2 - single.recess);
+});
+test('sliding panels occupy separate tracks and tilt-and-turn chooses just one axis', () => {
+  const [fixed, open] = sashLayout(0, 1.2, 'sliding', 'open');
+  near(fixed.a, open.a); near(fixed.b, open.b);
+  assert.notEqual(fixed.track, open.track);
+  const [tilted] = sashLayout(0, 1, 'tilt', 'tilt');
+  assert.ok(tilted.tilt && !tilted.turn);
+  assert.ok(sashLayout(0, 1, 'tilt', 'open')[0].turn);
+  assert.ok(validOpeningStyle({ window: 'tilt', sash: 'tilt' }));
+  assert.ok(!validOpeningStyle({ sash: 'invalid' }));
+});

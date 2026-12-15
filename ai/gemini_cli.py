@@ -54,10 +54,10 @@ def status():
     return _probe(exe, int(time.monotonic() // 60)) if exe else {'available': False, 'version': None}
 
 
-def args(exe):
+def args(exe, model=None):
     return [exe, '--input-format', 'stream-json', '--output-format', 'stream-json',
             '--mode', 'accept-edits', '--sandbox', '--disable-slash-commands',
-            '--settings', _SETTINGS]
+            '--settings', _SETTINGS] + (['--model', model] if model else [])
 
 
 def kill(p):
@@ -73,13 +73,13 @@ def _kill_all():
         kill(p)
 
 
-def run(prompt, cwd, cancelled, log, limit=1800):
+def run(prompt, cwd, cancelled, log, limit=1800, model=None):
     exe = executable()
     if not exe or not _probe(exe, int(time.monotonic() // 60))['available']:
         raise RuntimeError('Gemini CLI is not installed or does not support the required flags')
     log('agy headless in an isolated work folder (file tools only; no shell, web or MCP)')
     payload = json.dumps({'event': 'user', 'message': {'content': prompt}}, ensure_ascii=False) + '\n'
-    p = subprocess.Popen(args(exe), cwd=cwd, start_new_session=True, stdin=subprocess.PIPE,
+    p = subprocess.Popen(args(exe, model), cwd=cwd, start_new_session=True, stdin=subprocess.PIPE,
                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=sandbox.env(_ENV),
                          text=True, encoding='utf-8', errors='replace')
     _live.add(p)

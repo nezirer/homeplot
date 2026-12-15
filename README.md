@@ -52,6 +52,10 @@ change anything, and says so: open Homeplot from the launcher or the link in the
   balcony doors, open passages and walls (outer 25 cm / inner 10 cm). Click a card and then a wall, or drag the card
   onto a wall: it lands at a standard size you can adjust, along with exact offsets, hinge/swing direction, and
   per-opening styles (single, double, sliding, pocket, tilt-and-turn; frame colour, handle and glass options).
+  Pocket doors slide into the available wall space. Use *Kanat* to open sliding windows or to open or tilt
+  tilt-and-turn windows.
+- **Room boundaries** — Enclosed shafts cut through the surrounding floor and ceiling. A partition at least
+  80 cm long can divide a room across a gap of up to 3 m without adding a physical wall.
 - **Three views**: 2D plan (`1`), 3D dollhouse (`2`), first-person walk (`3`). In 3D, `H` (or *Yarım duvar*) switches
   between half-height walls that show the rooms and full-height walls.
 - **Several homes**: a start screen with projects (open, rename, copy, delete) and a searchable **catalog studio**
@@ -59,12 +63,13 @@ change anything, and says so: open Homeplot from the launcher or the link in the
   start, with four cards: from a floor-plan photo (AI), from a CAD file (DXF), draw the walls yourself, or an empty
   rectangle.
 - **Import a CAD plan (DXF)**: pick a `.dxf` from AutoCAD, LibreCAD, ArchiCAD…; walls (double lines, opt-in
-  single-line walls with uniform thickness, or straight `HATCH` boundaries), doors, windows and rooms are extracted from
+  single-line layers with uniform thickness, concentric arcs, closed `HATCH` paths and `SOLID` or `TRACE` outlines), doors, windows and rooms are extracted from
   the layers you mark, shown over the drawing, and become a new project. DWG: convert to DXF first (free ODA File
   Converter or LibreDWG `dwg2dxf`). Poor drawings can go to the AI with their exact scale.
 - **Furniture catalog & electrical fittings**: search, filter by room, drag in; resize with handles or exact
   centimetres; rotate, duplicate. Lock any item (`L` or the padlock) so it cannot be moved, resized or deleted by
-  accident. Place wall-mounted sockets, switches and thermostats at their real height (counted per room in *Liste*). Add
+  accident. Wall edits carry connected fittings across variants. Openings that would overlap fittings are blocked.
+  Place wall-mounted sockets, switches and thermostats at their real height (counted per room in *Liste*). Add
   any `.glb` model of your own.
 - **Walls, floors & stone surfaces**: paint each wall face (in plan or 3D), pick a floor per room (CC0 textures from
   Poly Haven), or apply five CC0 stone presets (Calacatta, Carrara, Emperador, Nero Marquina, Travertine) to walls and

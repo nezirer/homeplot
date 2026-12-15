@@ -57,6 +57,20 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - **Single-line DXF walls**: opt in to interpreting a wall layer as centre lines with a chosen uniform thickness.
 - **Straight DXF hatch boundaries**: closed straight polyline and line-edge HATCH boundaries on wall layers feed paired-wall extraction.
 
+- **Room geometry** — Shaft outlines cut floors and ceilings. Short gaps at the end of partitions can divide
+  open plans. Regression tests cover wall intersections, room boundaries and hosted openings.
+- **Openings and fittings** — Plan glazing lines, recessed pocket doors, sliding and tilt-and-turn sash positions,
+  cross-variant electrical moves and checks for collisions with openings.
+- **Editor review** — In-app help, shorter labels, compact wall controls, phone length and angle entry,
+  shopping list cards, menu positioning and modal keyboard handling. Checked in desktop and phone Chrome layouts.
+- **DXF layers** — Mixed centre-line and paired layers, concentric arcs, curved HATCH boundaries and SOLID/TRACE outlines.
+
+- **AI drawing requests** — Choose the catalog category, runner and model for a request. Saved requests retain
+  these choices. Job history distinguishes empty results from filter misses, and settings group the four runners.
+
+- **Project gallery and catalog** — Preview and browse saved renders from each project card. Catalog sections
+  fold individually. The batch dialog supports photo drops, named cards, pasted lists and a queue count.
+
 ## In progress
 
 - **AI runners**: jobs API, Claude Code, Codex and Gemini headless runners (subscriptions), model API runner (Anthropic,
@@ -75,49 +89,21 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - English interface (i18n), switched by Ayarlar → Arayüz dili; then README screenshots (furnished sample flat, 2x:
   plan, 3D, walk, Yapı drawing, a render, AI settings) and a short demo video.
 - GitHub Pages landing page (`docs/`) and a v0.1 release zip.
-- DXF import gaps: double-line curved walls (arcs on the wall layer) are not paired; opt-in single-line arcs are approximated by straight chords (chords under 10 cm are dropped; door-swing arcs must use a separate door layer). HATCH paths with bulges, arcs, ellipses or splines, open/malformed boundaries, hatch fill strokes and SOLID entities are not extracted; no multi-storey /
-  layout (paper space) handling; DWG only through an external converter. Single centre-line walls require the explicit
-  single-line option and one thickness for all selected wall layers; mixed single- and double-line walls are not supported together. A line
+- DXF import gaps include unmatched arc spans, HATCH spline edges, open or malformed boundaries, fill strokes,
+  paper space and multi-storey drawings. Convert DWG externally. Centre-line layers share one thickness.
+  Keep door swings on a separate layer. Single-line chords under 10 cm are dropped. A line
   running the whole length of a wall within 40 cm of it (shelf, slab edge on the wall layer) is read as part of a
   thicker wall (the same rule keeps insulated sandwich walls whole); a window gap whose only extra line runs past it
   along a face is joined silently (no W). Mirrored (OCS) texts preview rotated, not mirrored.
-- Duvar çiz gaps: rooms with an island wall inside (a shaft) get no hole; no automatic "Oda" for an open-plan region a wall only half closes (trace a room by hand instead).
 - Split `src/app.js` (about 2000 lines: scene, walls, items, catalog UI, notes, settings) into modules by topic, e.g.
   `walls.js`, `items.js`, `catalog-ui.js`, `notes.js`, with `app.js` keeping only setup and wiring; parallel changes
   then stop colliding in one file. Shared state goes through a small context object, as `render.js` and `measure.js`
   already do; needs a browser pass of every mode after each step.
-- Windows in the plan view: a window or balcony door is invisible in plan mode once it is not selected (parapet and
-  lintel cover the gap seen from above), so after placing one it looks as if it was never added. Draw them like doors:
-  a gap in the wall with the usual glazing lines.
-- Yapı panel position: with the Yapı tool on, its panel (Duvar çiz, Kapı ekle, Pencere ekle, Odaları duvarlardan
-  oluştur) opens off to the right of the toolbar instead of centred under it; it should line up with `#tools`.
-- Duvar çiz panel UX: the popover under the toolbar (hint line + Dış duvar 25 cm / İç duvar 10 cm / Bitir) is weak:
-  off-centre, wide, text-heavy, and covers the top of the plan. Redesign it as a compact bar centred under `#tools`
-  (wall type as a segmented control, typed length and the live segment length visible, Bitir / Esc), hints in the
-  hint bar only.
-- Full UI/UX scan: a detailed pass over every screen and mode (start screen, new project dialog, plan / 3D / Gez,
-  Yapı, catalog, render studio, Ayarlar, Liste, AI dock; desktop and phone widths) in a real browser through real UI
-  paths, findings ranked by severity, then fixed in small PRs.
-- Anti-slop pass: remove generic, templated "AI-made" look and copy across the UI: filler text, redundant labels,
-  inconsistent spacing / radii / shadows, decorative noise; one consistent visual language.
-- No browser prompt/confirm boxes: the variant menu (Yeni varyant, Yeniden adlandır, Sil) and the start screen
-  (Yeniden adlandır, Kopyala, Sil) still use the browser's own "localhost:8780 web sitesinin mesajı" boxes. Replace
-  every `prompt`/`confirm` with the app's own modal (`dialogs.js`), same look as the rest.
-- Rooms by hand: select a room in the plan and name it, and add the next room yourself; today a room only comes from
-  closed walls (Duvar çiz / "Odaları duvarlardan oluştur"), so after one manual room there is no way to add another.
-- UI polish: dialogs instead of `prompt`/`confirm`, keyboard access to file pickers, phone layout of Liste.
-- Anti-slop pass: remove generic, templated "AI-made" look and copy across the UI: filler text, redundant labels,
-  inconsistent spacing / radii / shadows, decorative noise; one consistent visual language.
-- Finish opening geometry: model the recessed cavity for pocket doors and refine the moving sashes on sliding
-  and tilt-and-turn windows.
-- Electrical attachments: support cross-variant wall moves and protect fittings when changing nearby openings.
-  Wall deletion currently requires moving its fittings first.
-- UI polish: keyboard access to file pickers, phone layout of Liste.
-- **How to use (Nasıl kullanılır)**: an in-app info/help section explaining how to get started, switch views, draw/edit walls, place furniture, take renders, and use shortcuts.
+- UI polish: keyboard access to file pickers.
+- Electrical fittings must be moved before their wall can be deleted. Show which variant contains each fitting.
 
 ## Technical risk TODOs
 
-- [ ] **Geometry** — Add regression cases for complex wall intersections and check wall joins, room boundaries and hosted openings.
 - [ ] **3D performance** — Profile GPU frame time and memory use on large projects in dollhouse and walk modes.
 - [ ] **AI plan generation** — Compare generated plans with their source images to catch visually incorrect layouts that pass structural validation.
 - [ ] **DXF compatibility** — Test drawings from different CAD tools and layer conventions, then document unsupported cases and improve import feedback.

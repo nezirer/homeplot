@@ -423,6 +423,10 @@ class Manager:
             raise BadInput('no such project')
         if body.get('runner') not in (None, *config.RUNNERS):
             raise BadInput('runner must be "api", "claude-code", "codex" or "gemini"')
+        model = body.get('model')
+        if model is not None and (kind != 'model-from-request' or not body.get('runner')
+                                  or not isinstance(model, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:/+@-]{0,199}', model)):
+            raise BadInput('model requires a drawing runner and a valid model identifier')
         files, clean = getattr(self, 'check_' + kind.replace('-', '_'))(project, inp)
         status, c = self.runners()
         runner = body.get('runner') or c.get('runner')
@@ -444,6 +448,8 @@ class Manager:
         jid = time.strftime('%Y%m%d-%H%M%S-') + ''.join(secrets.choice(string.ascii_lowercase + string.digits) for _ in range(6))
         j = {'id': jid, 'kind': kind, 'project': project, 'runner': runner, 'state': 'queued', 'created': now_ms(), 'log': []}
         if kind == 'model-from-request':
+            if model:
+                j['model'] = model
             for key in ('request', 'requestKey', 'referenceModel'):
                 if key in clean:
                     j[key] = clean[key]
@@ -586,6 +592,8 @@ class Manager:
             mid = inp['referenceModel']
             folder, original, names = self.read_reference(mid)
             clean = {k: original[k] for k in ('text', 'requestText', 'w', 'd', 'h') if k in original}
+            if original.get('category') in sandbox.CATS:
+                clean['category'] = original['category']
             clean['referenceModel'] = mid
             files = []
             try:
@@ -610,6 +618,10 @@ class Manager:
                     raise BadInput(f'{k} must be metres ({sandbox.SIZE[0]:g}-{sandbox.SIZE[1]:g})')
                 size[k] = v
         clean = {'text': text.strip(), **size}
+        if 'category' in inp:
+            if inp['category'] not in sandbox.CATS:
+                raise BadInput('category must be one of ' + ', '.join(sandbox.CATS))
+            clean['category'] = inp['category']
         files = self.images(inp.get('photos', []), 0, 4, 'photo')
         key = inp.get('requestKey')
         if key is not None:
@@ -722,6 +734,8 @@ class Manager:
     def ask_api(self, j, priv, prompt, images, fixture, check, tag=''):
         """Model API: one call, validated by `check(text)` -> (value, errors); one retry with the errors sent back."""
         c = config.load()
+        if j.get('model'):
+            c = {**c, 'model': j['model']}
         jid = j['id']
         msgs = [{'role': 'user', 'text': prompt, 'images': images}]
         for attempt in (1, 2):
@@ -769,16 +783,16 @@ class Manager:
             if priv['cancel'].is_set():
                 claude_code.kill(p)
         try:
-            return claude_code.run(prompt, work, priv['cancel'].is_set, lambda s: self.log(j['id'], s), started=started,
+            return claude_code.run(prompt, work, priv['cancel'].is_set, lambda s: self.log(j['id'], s), started=started, model=j.get('model'),
                                    activity=lambda tool, target: self.progress(j['id'], activity={'tool': tool, 'target': target}))
         finally:
             priv.pop('proc', None)
 
     def run_cli(self, j, priv, prompt, work, images=()):
         if j['runner'] == 'codex':
-            return codex_cli.run(prompt, work, priv['cancel'].is_set, lambda s: self.log(j['id'], s), images)
+            return codex_cli.run(prompt, work, priv['cancel'].is_set, lambda s: self.log(j['id'], s), images, model=j.get('model'))
         if j['runner'] == 'gemini':
-            return gemini_cli.run(prompt, work, priv['cancel'].is_set, lambda s: self.log(j['id'], s))
+            return gemini_cli.run(prompt, work, priv['cancel'].is_set, lambda s: self.log(j['id'], s), model=j.get('model'))
         return self.run_claude(j, priv, prompt, work)
 
     def keep(self, jid, work, name, as_name=None):
@@ -1026,6 +1040,9 @@ class Manager:
         try:
             self.archive_reference(jid, mid, inp, photos)
             extra = {'referencePhotos': len(photos)}
+            if 'category' in inp:
+                # The user's choice takes precedence over the generated model's suggestion.
+                extra.update(cat=inp['category'], requestCategory=inp['category'])
             if 'requestKey' in inp:
                 extra.update(requestProject=job['project'], requestKey=inp['requestKey'])
             if 'referenceModel' in inp:
@@ -1068,6 +1085,8 @@ class Manager:
             ' × '.join(f'{inp[k]:g}' if k in inp else '?' for k in ('w', 'd', 'h')) + ' (partly missing)' if any(k in inp for k in ('w', 'd', 'h')) else 'unknown'
         photos = [n for n in priv['files'] if n.startswith(('photo-', 'request-'))]
         req = '\n\n'.join(x for x in (inp.get('requestText'), inp.get('text')) if x)
+        if 'category' in inp:
+            req += f'\n\nSet meta.cat to "{inp["category"]}".'
         if inp.get('request') is not None:
             req = f'istek {inp["request"]} (set meta.req: {inp["request"]})\n\n' + req
         cli = j['runner'] in config.CLI_RUNNERS
