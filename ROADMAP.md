@@ -70,6 +70,8 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 
 - **Project gallery and catalog** — Preview and browse saved renders from each project card. Catalog sections
   fold individually. The batch dialog supports photo drops, named cards, pasted lists and a queue count.
+- **Keyboard access to file pickers**: every label around a hidden file input (notes/request photos, Model ekle / içe aktar,
+  sky photo) is a focusable button (Enter / Space opens the picker, focus ring); chosen files are announced ("2 fotoğraf seçildi").
 
 ## In progress
 
@@ -99,7 +101,6 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   `walls.js`, `items.js`, `catalog-ui.js`, `notes.js`, with `app.js` keeping only setup and wiring; parallel changes
   then stop colliding in one file. Shared state goes through a small context object, as `render.js` and `measure.js`
   already do; needs a browser pass of every mode after each step.
-- UI polish: keyboard access to file pickers.
 - Electrical fittings must be moved before their wall can be deleted. Show which variant contains each fitting.
 
 ### UI review and follow-up

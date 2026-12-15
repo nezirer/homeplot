@@ -13,6 +13,8 @@
   button, .btn { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
   button:hover, .btn:hover { border-color: #c9c5bd; }
   button:focus-visible, input:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+  label[data-fp]:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
   button:disabled, button[aria-disabled=true] { opacity: .4; cursor: default; }
   .skip { position: fixed; left: 8px; top: -60px; z-index: 200; padding: 8px 12px; border-radius: 8px; background: var(--ink); color: #fff; } .skip:focus { top: 8px; } /* keyboard: Tab once, Enter */
