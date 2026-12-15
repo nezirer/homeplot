@@ -5,7 +5,7 @@
 // "Yapay zekâya gönder" rasterises the visible layers to a PNG and starts a plan-from-image job with the exact scale.
 // Parsing and extraction are pure: dxf.js, dxf-plan.js. Styles live here so index.html only carries the hook.
 import { parseDXF, UNITS } from './dxf.js';
-import { extractPlan, guessRoles, poorResult } from './dxf-plan.js';
+import { extractPlan, guessRoles, poorResult, importNotes } from './dxf-plan.js';
 import { slug } from './projects.js';
 import { checkPlan } from '../tools/check-plan.mjs';
 import { startJob } from './ai-ui.js';
@@ -131,13 +131,7 @@ export function initNewDxf(form, { list, put, go }) {
       err(ERRORS[e.code] || 'DXF okunamadı: ' + e.message); drop.classList.add('bad'); return false; // DWG / binary: said at the drop zone
     }
     if (!dxf.segments.length) { err('Çizimde okunabilen çizgi yok (yalnız model alanı okunur).'); }
-    const messages = dxf.notes.slice(0, 6).map((n) => {
-      if (n.code === 'paper') return `${n.n} pafta öğesi atlandı. Yalnızca model alanı okunur.`;
-      if (n.code === 'xref') return `Dış referans dosyası yüklenmedi (${n.name}).`;
-      if (n.code === 'missing-block') return `Blok bulunamadı (${n.name}).`;
-      if (n.type === 'HATCH boundary') return `${n.n} açık, bozuk veya desteklenmeyen HATCH sınırı atlandı.`;
-      return `${n.n} adet ${n.type} öğesi atlandı.`;
-    });
+    const messages = importNotes(dxf);
     $('#dxfHatchWarning').textContent = messages.join(' ');
     if (fresh) {
       const g = guessRoles(dxf);

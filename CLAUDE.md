@@ -256,6 +256,7 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
   thickness. `guessRoles` picks layers by name (duvar/wall/A-WALL, kapı/door, pencere/window/glaz) or, for walls,
   by paired length; window/door layers also from block names. Every fixture plan passes `checkPlan` with no warnings
   (`tests/dxf-plan.test.mjs`); fixtures `tests/fixtures/dxf/` are written by `make.mjs` there.
+- Skipped or guessed input (3DFACE / 3D solids, paper space, guessed unit, everything on one layer) is listed in plain Turkish by `importNotes()` (dxf-plan.js); supported vs unsupported table: `docs/DXF-COMPAT.md`. A file with no SECTION is read as bare entities.
 - UI: radio `kind=dxf` + `#dxfFields` in `#newBox` (markup and styles built by `dxf-ui.js`), canvas preview (wheel zoom,
   drag pan, Sığdır), layer rows (show, role), "Duvarları çıkar" overlays walls / openings / rooms and lists
   `checkPlan` errors / warnings in `#dxfCheck` (Turkish heading, the validator's English messages). Oluştur runs `checkPlan` on the exact plan

@@ -604,3 +604,24 @@ export function poorResult(stats) {
   if (stats.wallLen > 0 && stats.paired * 2 < stats.wallLen * 0.5) return 'Duvar katmanının çoğu çift çizgi olarak eşleşmedi.';
   return '';
 }
+
+// What the reader skipped or had to guess, in plain Turkish for the layer list (pure, tested): top `max` lines.
+const SOLID3D = { '3DSOLID': '3B katı', BODY: '3B katı', REGION: 'bölge', SURFACE: '3B yüzey', MESH: '3B ağ' };
+export function importNotes(dxf, max = 5) {
+  const out = [], read = dxf.segments.length > 0;
+  for (const n of dxf.notes) {
+    if (n.code === 'paper') out.push(`${n.n} pafta öğesi atlandı. Yalnızca model alanı okunur.`);
+    else if (n.code === 'xref') out.push(`Dış referans dosyası yüklenmedi (${n.name}).`);
+    else if (n.code === 'missing-block') out.push(`Blok bulunamadı (${n.name}).`);
+    else if (n.type === 'HATCH boundary') out.push(`${n.n} açık, bozuk veya desteklenmeyen HATCH sınırı atlandı.`);
+    else if (n.type === '3DFACE') out.push(`${n.n} adet yüzey (3DFACE, SketchUp tarzı) okunmadı.${read ? '' : ' SketchUp\'ta 2B plan görünümünü (kesit/üstten, 2B grafik) DXF olarak dışa aktar.'}`);
+    else if (n.type === '3D mesh') out.push(`${n.n} adet 3B ağ (polyface) okunmadı.`);
+    else if (SOLID3D[n.type]) out.push(`${n.n} adet ${SOLID3D[n.type]} (${n.type}) okunmadı; CAD'de 2B plana çevirip dışa aktar.`);
+    else out.push(`${n.n} adet ${n.type} öğesi atlandı.`);
+  }
+  if (dxf.units.source === 'guess') out.push(`Dosyada birim yok, çizim boyutundan ${dxf.units.name} sayıldı. Yanlışsa Birim'den seç.`);
+  const used = dxf.layers.filter((l) => l.n > 0);
+  if (read && used.length === 1) out.push(`Tüm çizim tek katmanda (${used[0].name}): duvar katmanını elle seç; kapı ve pencereler ayrılamaz.`);
+  if (!read && !dxf.texts.length) out.push('Okunabilen çizgi yok. Dosya yalnızca 3B yüzey/katı içeriyor olabilir.');
+  return out.slice(0, max);
+}

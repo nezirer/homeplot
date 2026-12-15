@@ -54,6 +54,7 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   room extraction (`dxf-plan.js`), preview with layer roles, AI fallback with the raster's exact scale. Extrusion
   (OCS) handled, extra lines near walls (glass, sills, niches) do not break walls, plans pass `checkPlan` in the
   browser before they are written (`plan-geo.js` keeps the validator free of the user's project).
+- **DXF compatibility**: bare / R12-style files and 3D polylines read; 3DFACE / 3D solids counted and explained (`importNotes`); supported vs unsupported table in `docs/DXF-COMPAT.md`. Still open: real exported samples from each CAD tool.
 - **Single-line DXF walls**: opt in to interpreting a wall layer as centre lines with a chosen uniform thickness.
 - **Straight DXF hatch boundaries**: closed straight polyline and line-edge HATCH boundaries on wall layers feed paired-wall extraction.
 
@@ -89,7 +90,7 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - English interface (i18n), switched by Ayarlar → Arayüz dili; then README screenshots (furnished sample flat, 2x:
   plan, 3D, walk, Yapı drawing, a render, AI settings) and a short demo video.
 - GitHub Pages landing page (`docs/`) and a v0.1 release zip.
-- DXF import gaps include unmatched arc spans, HATCH spline edges, open or malformed boundaries, fill strokes,
+- DXF import gaps (see `docs/DXF-COMPAT.md`) include 3DFACE / 3D solids (SketchUp), unmatched arc spans, HATCH spline edges, open or malformed boundaries, fill strokes,
   paper space and multi-storey drawings. Convert DWG externally. Centre-line layers share one thickness.
   Keep door swings on a separate layer. Single-line chords under 10 cm are dropped. A line
   running the whole length of a wall within 40 cm of it (shelf, slab edge on the wall layer) is read as part of a
@@ -135,7 +136,6 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   (1600 × 1207 px, 4 min 18 s). (Images 16–17 and follow-up screenshot)
 - [ ] **3D performance** — Profile GPU frame time and memory use on large projects in dollhouse and walk modes.
 - [ ] **AI plan generation** — Compare generated plans with their source images to catch visually incorrect layouts that pass structural validation.
-- [ ] **DXF compatibility** — Test drawings from different CAD tools and layer conventions, then document unsupported cases and improve import feedback.
 - [ ] **Data durability** — Test design recovery after browser storage is cleared and track backup and restore under the server-side storage work below.
 - [ ] **Distribution** — Revalidate Windows and Linux startup and packaging on `platform/windows-linux` before advertising support.
 
