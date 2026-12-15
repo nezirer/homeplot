@@ -5,7 +5,7 @@
 # permission sandbox (sandbox.build_model); every subprocess gets a minimal environment (no API keys).
 import base64, binascii, hashlib, json, math, os, queue, re, secrets, shutil, string, struct, subprocess, tempfile, threading, time
 
-from . import claude_code, codex_cli, config, gemini_cli, providers, render, sandbox
+from . import claude_code, codex_cli, config, gemini_cli, providers, render, sandbox, usage
 from .files import project_lock, write_atomic  # the same per-project lock serve.py takes for a plan PUT
 
 KEEP = 50
@@ -408,8 +408,9 @@ class Manager:
     # ---------- submit / cancel ----------
     def runners(self):
         c = config.load()
-        cc, lim = claude_code.status(), claude_code.last_limit()
-        return {'claude-code': {**cc, 'limit': lim} if cc['available'] and lim else cc, 'codex': codex_cli.status(), 'gemini': gemini_cli.status(), 'api': {'configured': config.api_configured(c)}}, c
+        cc, lim, u = claude_code.status(), claude_code.last_limit(), usage.load()
+        return {'claude-code': {**cc, 'limit': lim} if cc['available'] and lim else cc, 'codex': {**codex_cli.status(), **({'usage': u['codex']} if 'codex' in u else {})},
+                'gemini': gemini_cli.status(), 'api': {'configured': config.api_configured(c), **({'usage': u['api']} if 'api' in u else {})}}, c
 
     def submit(self, body):
         """Validates a POST /api/jobs body and queues the job. Returns its id. Raises BadInput / Unavailable."""

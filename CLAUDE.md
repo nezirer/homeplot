@@ -283,7 +283,7 @@ Design: `ARCHITECTURE.md` → AI runners; HTTP: `docs/API.md` → AI jobs.
   `--output-format stream-json`, `--mode accept-edits`, `--sandbox`, `--disable-slash-commands`, and per-session
   `--settings` blocking outside-workspace access, shell, web and MCP). All CLI runners use the same output files.
   The server reads back ONE output file from that folder and runs its own validators on it (never a copy the job could edit).
-  `ai/sandbox.py`: minimal subprocess env (`env()`, `claude_env()`: no `*_API_KEY`/`*_TOKEN`; never `ANTHROPIC_API_KEY` to
+  `ai/usage.py`: free usage info in `~/.homeplot/usage.json` (API rate-limit response headers, a Codex `rate_limits` event; shown by `otherUsage`, never probed; agy reports none). `ai/sandbox.py`: minimal subprocess env (`env()`, `claude_env()`: no `*_API_KEY`/`*_TOKEN`; never `ANTHROPIC_API_KEY` to
   claude, or it bills that key instead of the subscription; `CLAUDE_CODE_OAUTH_TOKEN` passes), the node sandbox for model
   sources, the meta whitelist (= `models/meta.mjs`), `slug()` (= `projects.js` slug, `tests/models-sandbox.test.mjs` runs both).
   `ai/jobs.py`: one worker thread, jobs in memory (last 50) and in `jobs/<id>/` (gitignored, 0700, ids from `secrets`);

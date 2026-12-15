@@ -8,7 +8,7 @@ import signal
 import subprocess
 import time
 
-from . import sandbox
+from . import sandbox, usage
 
 _live = set()
 _FLAGS = ('--ignore-user-config', '--ignore-rules', '--strict-config', '--ephemeral',
@@ -99,6 +99,9 @@ def run(prompt, cwd, cancelled, log, images=(), limit=1800, model=None):
             event = json.loads(line)
         except ValueError:
             continue
+        limits = usage.codex_limits(event)
+        if limits:
+            usage.save('codex', limits)
         item = event.get('item', {})
         if event.get('type') == 'item.completed' and item.get('type') == 'agent_message':
             summary = item.get('text', '')

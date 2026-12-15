@@ -2,7 +2,7 @@
 // fields and the small app hooks (catalog request → model, notes → fix). Talks to serve.py's /api/ai and /api/jobs
 // (docs/API.md); the AI settings live on the server (~/.homeplot/config.json), not in this browser.
 // Without /api/ai (older server, static file) everything here stays off and says so.
-import { jobHistory, historySummary, quotaWindows, KINDS, STATES, RUNNERS, BASE_HINT, MAX_IMAGES, isActive, runnerStatus, jobLine, jobProgress, limitText, jobResult, dockJobs, dockLabel, jobTitle, canRetry, errorText,
+import { jobHistory, historySummary, quotaWindows, otherUsage, KINDS, STATES, RUNNERS, BASE_HINT, MAX_IMAGES, isActive, runnerStatus, jobLine, jobProgress, limitText, jobResult, dockJobs, dockLabel, jobTitle, canRetry, errorText,
   fitSize, requestInput, postError,
   SCALE_MAX, SCALE_MIN_PX, segPx, mpp, toImage, toScreen, fitView, zoomAt, pinchView, clampPt, parseLength, trNum, mppText, pctText,
   scaleReport, scaleWarning, scaleInput, dropImage } from './ai-ui-logic.js';
@@ -277,7 +277,11 @@ function showQuota(i) {
       if (w.reset) add('small', 'Sıfırlanma · ' + stamp(w.reset));
     }
   } else add('p', 'Claude Code kullanılamıyor.');
-  add('small', 'Codex, Gemini ve API için kota verisi alınamıyor.');
+  for (const u of otherUsage(i.runners)) {
+    const row = add('div', u.name + ' · ' + u.text);
+    if (u.warn) row.className = 'warn';
+    if (u.used != null) { const bar = document.createElement('progress'); bar.max = 100; bar.value = u.used; bar.setAttribute('aria-label', u.name); row.append(bar); }
+  }
 }
 
 function initHistory() {

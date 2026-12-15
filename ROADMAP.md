@@ -80,6 +80,9 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - **Completed model jobs** — A finished model job card shows the catalog thumbnail of its model; a click opens that
   entry's catalog detail.
 
+- **Usage limits** — The AI panel's usage section lists Codex (when its stream reports `rate_limits`), model-API
+  (response rate-limit headers) and Gemini (says it reports nothing) next to Claude. Nothing is probed for them.
+
 ## In progress
 
 - **AI runners**: jobs API, Claude Code, Codex and Gemini headless runners (subscriptions), model API runner (Anthropic,
@@ -114,8 +117,6 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 ### UI review and follow-up
 
 - [ ] **Dropdowns** — Replace dropdowns across the app with a consistent, keyboard-accessible design. (Image 3)
-- [ ] **Usage limits** — Show Codex, Gemini and API usage or quota alongside Claude where the provider exposes it.
-  Explain any gaps in coverage in the panel. (Image 5)
 - [ ] **Layout overflow** — Check for clipped or overflowing panels and controls across viewport sizes, starting with
   the settings dialog. (Image 6)
 - [ ] **Structure sidebar** — Redesign how users find and place doors, windows, passages, walls and rooms. Rework the

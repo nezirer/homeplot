@@ -234,6 +234,45 @@ test('a failed model job exposes its own request text and photos, token-protecte
   assert.equal((await fetch(`${base}/api/jobs/${plan}/input`)).status, 404); // other kinds keep their inputs private
 });
 
+test('api runner: the provider\'s rate-limit headers become the API usage line, Anthropic and OpenAI style', async () => {
+  const { createServer: httpServer } = await import('node:http');
+  const { startServer, freePort } = await import('./server.mjs');
+  const soon = new Date(Date.now() + 90e3).toISOString();
+  const prov = httpServer((q, r) => {
+    q.resume();
+    const anth = q.url.includes('/messages');
+    r.writeHead(200, { 'content-type': 'application/json', ...(anth
+      ? { 'anthropic-ratelimit-requests-limit': '50', 'anthropic-ratelimit-requests-remaining': '49', 'anthropic-ratelimit-requests-reset': soon,
+        'anthropic-ratelimit-tokens-limit': '40000', 'anthropic-ratelimit-tokens-remaining': '39000' }
+      : { 'x-ratelimit-limit-requests': '500', 'x-ratelimit-remaining-requests': '499', 'x-ratelimit-reset-requests': '6m0s' }) });
+    r.end(JSON.stringify(anth ? { content: [{ type: 'text', text: 'x' }], stop_reason: 'end_turn' } : { choices: [{ message: { content: 'x' }, finish_reason: 'stop' }] }));
+  });
+  const pp = await freePort(); await new Promise((ok) => prov.listen(pp, '127.0.0.1', ok));
+  const s = await startServer({ env: { HOMEPLOT_AI_FAKE: undefined, HOMEPLOT_CLAUDE: path.join(TMP, 'no-such-claude'), HOMEPLOT_JOBS_DIR: path.join(TMP, 'jobs-usage'),
+    ANTHROPIC_API_KEY: undefined, OPENAI_API_KEY: undefined, HOMEPLOT_API_KEY: undefined } });
+  try {
+    const ai = async () => (await (await s.fetch(s.base + '/api/ai')).json()).runners.api;
+    const put = (b) => s.fetch(s.base + '/api/ai/config', { method: 'PUT', body: JSON.stringify(b) });
+    const ask = async () => {
+      const r = await s.fetch(s.base + '/api/jobs', { method: 'POST', body: JSON.stringify({ kind: 'plan-from-image', input: { name: 'zz usage', images: [PNG] } }) });
+      const { id } = await r.json();
+      for (let i = 0; i < 200; i++) { await new Promise((ok) => setTimeout(ok, 50)); if ((await (await s.fetch(`${s.base}/api/jobs/${id}`)).json()).state === 'failed') return; }
+    };
+    assert.equal((await ai()).usage, undefined); // nothing is asked just to fill it
+    await put({ runner: 'api', provider: 'anthropic', baseUrl: `http://127.0.0.1:${pp}`, model: 'm', apiKey: KEY });
+    await ask();
+    let u = (await ai()).usage;
+    assert.deepEqual([u.requests.limit, u.requests.remaining, u.tokens.remaining, u.host], [50, 49, 39000, '127.0.0.1']);
+    assert.ok(Math.abs(u.requests.resetsAt - Date.now() / 1000 - 90) < 30);
+    await put({ provider: 'openai', baseUrl: `http://127.0.0.1:${pp}/v1`, model: 'm', apiKey: KEY });
+    await ask();
+    u = (await ai()).usage;
+    assert.deepEqual([u.requests.limit, u.requests.remaining], [500, 499]);
+    assert.ok(Math.abs(u.requests.resetsAt - Date.now() / 1000 - 360) < 30);
+    assert.equal(u.tokens, undefined);
+  } finally { s.stop(); prov.close(); }
+});
+
 test('claude-code runner (fake CLI): plan written to the job folder, validated, moved into a new project; cancel kills it',
   async () => {
     fs.chmodSync(FAKE_CLAUDE, 0o755);
@@ -515,8 +554,12 @@ test('codex: runs photo, catalog and notes jobs through their existing validator
     assert.equal(j.runner, 'codex');
     return j;
   }
-  const photo = await run({ kind: 'plan-from-image', input: { name: 'zz test codex plan', images: [PNG] } });
+  const photo = await run({ kind: 'plan-from-image', input: { name: 'zz test codex plan', images: [PNG], hint: 'fake:codexlimit' } });
   assert.equal(photo.state, 'done', JSON.stringify(photo));
+  const usage = (await (await call('/api/ai')).json()).runners.codex.usage;
+  assert.deepEqual(usage.windows.primary, { used: 0.125, resetsAt: usage.windows.primary.resetsAt, minutes: 300 });
+  assert.ok(Math.abs(usage.windows.primary.resetsAt - Date.now() / 1000 - 3600) < 120);
+  assert.deepEqual(usage.windows.secondary, { used: 0.4, resetsAt: 1797314400, minutes: 10080 });
   const pid = photo.result.project;
   const notes = await run({ kind: 'fix-notes', project: pid, input: {
     notes: '1. [Yapılacak] Oda — tavan 2.6 m olsun', photos: [{ name: 'n1-b.jpg', data: 'data:image/jpeg;base64,/9j/2Q==' }],
