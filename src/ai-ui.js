@@ -358,6 +358,18 @@ function modelInput(j, li) {
   });
 }
 
+// A finished model job: the catalog thumbnail of what it drew; a click opens that catalog entry's detail window.
+// Dynamic imports: catalog-studio.js imports this file, and the editor does not need three.js here until a card shows it.
+async function modelPreview(id, box) {
+  const [{ CATALOG, loadGlb }, { thumb }, { openCatalogDetail }] = await Promise.all([import('./catalog.js'), import('./catalog-thumbs.js'), import('./catalog-studio.js')]);
+  const m = CATALOG[id]; if (!m) return;
+  const b = document.createElement('button'), img = document.createElement('img');
+  b.type = 'button'; b.className = 'jthumb'; b.dataset.a = 'catalog'; b.title = `${m.name}: katalogda aç`; b.setAttribute('aria-label', `${m.name} modelini katalogda aç`);
+  img.alt = ''; b.append(img, Object.assign(document.createElement('span'), { textContent: m.name })); b.onclick = () => openCatalogDetail(id);
+  box.append(b);
+  try { if (m.glb) await loadGlb(m.glb); img.src = await thumb(id); } catch { img.remove(); }
+}
+
 function renderCards(ul, list) {
   const expanded = new Map([...ul.querySelectorAll('details[open]')].map((d) => [d.closest('.job').dataset.id, d.querySelector('pre').scrollTop]));
   const focusId = document.activeElement?.closest?.('.job')?.dataset.id, focusA = document.activeElement?.dataset?.a;
@@ -409,6 +421,7 @@ function renderCards(ul, list) {
       cause.textContent = raw.replace(/^.*?did not pass validation: /i, '').slice(0, 240);
       li.append(cause);
     }
+    if (j.kind === 'model-from-request' && j.state === 'done' && j.result?.model) { const box = document.createElement('div'); box.className = 'jin'; li.append(box); modelPreview(j.result.model, box).catch(() => {}); }
     if (j.kind === 'model-from-request' && (j.state === 'failed' || j.state === 'cancelled')) modelInput(j, li);
     const detail = () => page === 'app' ? [
       'İş · ' + j.id, 'Proje · ' + (j.project || j.result?.project || 'Yeni proje'),

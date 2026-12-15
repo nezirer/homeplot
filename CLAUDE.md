@@ -316,7 +316,7 @@ Design: `ARCHITECTURE.md` → AI runners; HTTP: `docs/API.md` → AI jobs.
   Start screen only: the bottom-left dock shows recent notifications (ev-ai-dock, ev-ai-seen, ev-ai-hidden).
   In the editor the AI sidebar shows the server's last 50 jobs including seen and dismissed jobs, filtered by project
   and state. It shows Claude usage windows, settings, job timing and logs. Only an explicit probe uses the subscription
-  to check limits. Cards: kind · `title`, Turkish error
+  to check limits. Cards: kind · `title`, a done model job's catalog thumbnail (`modelPreview`, opens `openCatalogDetail`), Turkish error
   (`errorText`, raw text under "Ayrıntı"), "Projeyi aç", fix-notes "Önceki plana dön" (`POST /api/jobs/<id>/undo`), failed/cancelled
   model jobs show their request text and photos (`GET /api/jobs/<id>/input[/<n>]`, `showInput`), failed/cancelled
   plan jobs "Yeniden dene" (the dialog again with the same images, hint and scale; inputs kept in memory by the page that sent them).

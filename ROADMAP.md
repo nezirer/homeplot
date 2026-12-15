@@ -77,6 +77,9 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - **Failed model jobs** — A failed or cancelled model job card shows the request text and reference photos
   (`GET /api/jobs/<id>/input`).
 
+- **Completed model jobs** — A finished model job card shows the catalog thumbnail of its model; a click opens that
+  entry's catalog detail.
+
 ## In progress
 
 - **AI runners**: jobs API, Claude Code, Codex and Gemini headless runners (subscriptions), model API runner (Anthropic,
@@ -110,7 +113,6 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 
 ### UI review and follow-up
 
-- [ ] **Completed model jobs** — Show previews of the products each job generated and link to their catalog entries. (Image 1)
 - [ ] **Dropdowns** — Replace dropdowns across the app with a consistent, keyboard-accessible design. (Image 3)
 - [ ] **Usage limits** — Show Codex, Gemini and API usage or quota alongside Claude where the provider exposes it.
   Explain any gaps in coverage in the panel. (Image 5)
