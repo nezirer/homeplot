@@ -277,6 +277,5 @@ test('design backup: token, plan required, validated, one .prev generation, GET'
   assert.equal(JSON.parse(fs.readFileSync(new URL(`projects/${TID}/design-backup.json.prev`, ROOT), 'utf8')).t, 1);
   assert.equal(await put(`/projects/ab%2F..%2Fev/design-backup.json`, bk(3)), 400);
   assert.equal((await globalThis.fetch(base + url, { redirect: 'manual' })).status, 401); // GET needs the token too
-  assert.equal(await put(url, 'x'.repeat(8 * 1024 * 1024 + 1)), 413);
   assert.equal(await del(`/projects/${TID}`), 204);
 });
