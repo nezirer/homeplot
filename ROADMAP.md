@@ -6,6 +6,8 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 
 - **Home model**: walls at real thickness, doors with swing, windows, glazed balcony doors, parapets, rooms with floor
   materials, ceilings (coffers, drops, beams), a made-up sample flat as the default project.
+- **Render colours**: GLB / PUFF vertex colours (RGB) are converted to RGBA before path tracing (`rgbaColors`), so light
+  upholstery no longer renders black panels (three-gpu-pathtracer 0.0.23 mixed colour item sizes in one buffer).
 - **Views**: 2D plan, 3D dollhouse with lowered walls, first-person walk with collisions.
 - **Yapı (structure) tool**: move walls (doors, windows, rooms and furniture follow), change thickness, draw walls
   (splits rooms, with their ceiling options and floor choice), add/remove doors and windows (never overlapping, also
@@ -129,10 +131,6 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 
 ## Technical risk TODOs
 
-- [ ] **Render lighting and materials** — Diagnose and fix cases where light-colored furniture appears black in the
-  render while its studio preview is correct. Reproduce with the white sofa in the supplied framing. In a follow-up
-  render, individual upholstery panels on the same sofa still appeared black after all 400 samples completed
-  (1600 × 1207 px, 4 min 18 s). (Images 16–17 and follow-up screenshot)
 - [ ] **3D performance** — Profile GPU frame time and memory use on large projects in dollhouse and walk modes.
 - [ ] **AI plan generation** — Compare generated plans with their source images to catch visually incorrect layouts that pass structural validation.
 - [ ] **DXF compatibility** — Test drawings from different CAD tools and layer conventions, then document unsupported cases and improve import feedback.
