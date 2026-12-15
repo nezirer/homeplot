@@ -6,6 +6,8 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 
 - **Guided tour**: 7-step ring-and-popover walkthrough of the main UI (`src/tour.js`), offered once on the first visit and
   restartable from Yardım ("Turu başlat").
+- **Help reference**: every help topic has a short rewritten text and a screenshot; three are animated WebP
+  (views, dragging a wall, placing furniture). Images live in `assets/help/` (≤ 30 KB each, 640 px).
 - **Home model**: walls at real thickness, doors with swing, windows, glazed balcony doors, parapets, rooms with floor
   materials, ceilings (coffers, drops, beams), a made-up sample flat as the default project.
 - **Views**: 2D plan, 3D dollhouse with lowered walls, first-person walk with collisions.
@@ -122,8 +124,6 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - [ ] **Project card renders** — Show multiple saved render previews on each project card and keep the gallery accessible
   from there. (Image 10)
 - [ ] **Sample project** — Allow users to delete “Örnek daire” from the Projects screen. (Image 11)
-- [ ] **Help reference** — Keep the existing help topics as a reference. Add screenshots and GIFs, and shorten the copy
-  with the Humanizer skill so it reads naturally. (Image 13)
 - [ ] **Settings** — Expand the available settings and explain what each option controls. (Image 14)
 - [ ] **Ready-made catalog** — Research suitable 3D model libraries and redistribution licenses to grow the bundled catalog
   to around 2,000 models. (Image 15)
