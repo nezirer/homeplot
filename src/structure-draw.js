@@ -3,7 +3,7 @@
 // A drawing is { a: last point or null, b: cursor point, start: first point of the chain, n: walls drawn in this
 // chain, t: thickness (m), typed: digits typed for the next segment (cm), outline: drawing a new home's outer walls }.
 export const OUTER_T = 0.25, INNER_T = 0.1, CLOSE_REACH = 0.3; // m
-export const OUTLINE_HINT = 'Dış duvarları çiz: tıkla, tıkla… başlangıca tıklayınca kapanır';
+export const OUTLINE_HINT = 'Dış duvar için ilk köşeyi seç. Planı kapatmak için ilk köşeye dön.';
 export const pref = { t: null }; // last thickness picked in this tab
 
 // outline = an empty plan: outer walls first (25 cm); otherwise the last pick, inner walls (10 cm) by default.
@@ -28,6 +28,7 @@ export function typeKey(d, key) {
   if (key === 'Enter') return 'go';
   return null;
 }
+export const validLengthInput = (value) => /^\d{0,6}([.,]\d{0,2})?$/.test(value);
 export const typedLength = (d) => { const v = parseFloat(d.typed.replace(',', '.')); return v > 0 ? v / 100 : null; }; // m
 // End point of a typed segment: `typed` cm from a towards the cursor b (mm rounded), or null.
 export function typedPoint(d) {
@@ -50,9 +51,9 @@ export function target(d) {
 
 export function lengthText(d) {
   const b = target(d), live = d.a && b ? Math.hypot(b[0] - d.a[0], b[1] - d.a[1]) : null;
-  return d.typed ? `${d.typed} cm · Enter` : live == null ? '— cm' : `${(live * 100).toFixed(0)} cm`;
+  return d.typed ? `${d.typed} cm` : live == null ? '— cm' : `${(live * 100).toFixed(0)} cm`;
 }
 export function panelHTML(d) {
   const tb = (t, name) => `<button type="button" data-t="${t}" class="${Math.abs(d.t - t) < 1e-9 ? 'on' : ''}" aria-pressed="${Math.abs(d.t - t) < 1e-9}">${name} ${Math.round(t * 100)} cm</button>`;
-  return `<span class="draw-types" role="group" aria-label="Duvar türü">${tb(OUTER_T, 'Dış')}${tb(INNER_T, 'İç')}</span><span data-a="length" aria-label="Anlık duvar uzunluğu">${lengthText(d)}</span><label class="desktop-length">Uzunluk <input inputmode="decimal" data-a="lengthInput" placeholder="cm" aria-label="Duvar uzunluğu (cm)" ${d.a ? '' : 'disabled'}> cm</label><label title="Açı: sağa 0°, yukarı 90°">Açı <input type="number" data-a="angle" value="${d.angle ?? ''}" placeholder="serbest" step="1">°</label><button type="button" data-a="stop">Bitir <kbd>Esc</kbd></button>`;
+  return `<span class="draw-types" role="group" aria-label="Duvar türü">${tb(OUTER_T, 'Dış')}${tb(INNER_T, 'İç')}</span><span data-a="length" aria-label="Anlık duvar uzunluğu">${lengthText(d)}</span><button type="button" data-a="stop">Bitir <kbd>Esc</kbd></button><label>Uzunluk <input inputmode="decimal" enterkeyhint="done" data-a="lengthInput" aria-label="Duvar uzunluğu (cm)" ${d.a ? '' : 'disabled'}> cm</label><label title="Sağa 0°, yukarı 90°">Açı <input type="number" data-a="angle" value="${d.angle ?? ''}" placeholder="serbest" step="any">°</label><button type="button" data-a="apply" ${d.a && typedLength(d) ? '' : 'disabled'}>Uygula</button>`;
 }

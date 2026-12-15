@@ -91,7 +91,7 @@ function graph(segs) {
 }
 
 // Bounded faces of the graph as vertex cycles with the thickness of each edge: [{ vs: [v…], ts: [t…] }] (CCW).
-function faces(V, E) {
+function faces(V, E, sign = 1) {
   let alive = E.map(() => true);
   for (;;) {
     // drop dangling edges (an end of degree 1) until none is left
@@ -125,7 +125,7 @@ function faces(V, E) {
     }
     // a bridge (both sides in the same face) makes a face touch itself: drop bridges and walk again
     const bridges = [...faceOf].filter(([, f]) => f === -2).map(([e]) => e);
-    if (!bridges.length) return res.filter((f) => signedArea(f.vs.flatMap((i) => V[i])) > 1e-9);
+    if (!bridges.length) return res.filter((f) => sign * signedArea(f.vs.flatMap((i) => V[i])) > 1e-9);
     bridges.forEach((e) => { alive[e] = false; });
   }
 }
@@ -181,10 +181,70 @@ function selfCross(pts) {
   return false;
 }
 
+// Dangling wall chains (a free end, the other end on the closed wall structure) that stop short of the wall they point at:
+// a divider that does not close its room. Returns virtual zero-thickness segments [x, y, x2, y2, 0] from each free end
+// to the nearest wall straight ahead (or to a facing stub's free end), when the chain is at least minStub long and the
+// gap at most maxGap metres.
+function stubClosures(V, E, minStub, maxGap) {
+  const inc = V.map(() => []);
+  E.forEach((e, i) => { inc[e.a].push(i); inc[e.b].push(i); });
+  const alive = E.map(() => true);
+  for (let changed = true; changed;) { // same pruning as faces()
+    changed = false;
+    const d = V.map(() => 0);
+    E.forEach((e, i) => { if (alive[i]) { d[e.a]++; d[e.b]++; } });
+    E.forEach((e, i) => { if (alive[i] && (d[e.a] < 2 || d[e.b] < 2)) { alive[i] = false; changed = true; } });
+  }
+  const tips = [];
+  for (let v = 0; v < V.length; v++) {
+    if (inc[v].length !== 1 || alive[inc[v][0]]) continue;
+    const own = [];
+    let at = v, ei = inc[v][0], attached = false, len = 0;
+    for (let guard = 0; guard < E.length + 2; guard++) {
+      const e = E[ei], to = e.a === at ? e.b : e.a;
+      own.push(ei); len += Math.hypot(V[to][0] - V[at][0], V[to][1] - V[at][1]);
+      if (inc[to].some((k) => alive[k])) { attached = true; break; }
+      const nxt = inc[to].filter((k) => k !== ei);
+      if (nxt.length !== 1) break; // a branching stub: not a plain divider
+      at = to; ei = nxt[0];
+    }
+    if (!attached || len < minStub) continue;
+    const e0 = E[own[0]], from = e0.a === v ? e0.b : e0.a, dx = V[v][0] - V[from][0], dy = V[v][1] - V[from][1], L = Math.hypot(dx, dy);
+    if (L > 1e-6) tips.push({ v, own, ux: dx / L, uy: dy / L });
+  }
+  const out = [];
+  for (const tip of tips) {
+    const [px, py] = V[tip.v];
+    let best = null;
+    E.forEach((e, i) => {
+      if (tip.own.includes(i)) return;
+      const [ax, ay] = V[e.a], [bx, by] = V[e.b], ex = bx - ax, ey = by - ay, den = tip.ux * ey - tip.uy * ex;
+      if (Math.abs(den) < 1e-9) return;
+      const k = ((ax - px) * ey - (ay - py) * ex) / den, u = ((ax - px) * tip.uy - (ay - py) * tip.ux) / den;
+      if (k > EPS && k <= maxGap && u >= -1e-6 && u <= 1 + 1e-6 && (!best || k < best.k)) best = { k, x: px + tip.ux * k, y: py + tip.uy * k };
+    });
+    for (const o of tips) { // a facing stub's free end, a little off the line: join the two ends
+      if (o === tip) continue;
+      const qx = V[o.v][0] - px, qy = V[o.v][1] - py, k = qx * tip.ux + qy * tip.uy, side = Math.abs(-qx * tip.uy + qy * tip.ux);
+      if (k > EPS && k <= maxGap && side < 0.3 && o.ux * tip.ux + o.uy * tip.uy < -0.9 && (!best || k <= best.k)) best = { k, x: V[o.v][0], y: V[o.v][1] };
+    }
+    if (best) out.push([px, py, best.x, best.y, 0]);
+  }
+  return out;
+}
+
+const centreSegs = (walls) => joinEnds(walls.filter((w) => Math.hypot(w[2] - w[0], w[3] - w[1]) > 0.01).map(centreOf));
+
 // Room polygons (flat [x, y, …], counter-clockwise, mm-rounded) of the regions the walls close, each at least minArea m².
-export function roomsFromWalls(walls, minArea = 1) {
-  const segs = joinEnds(walls.filter((w) => Math.hypot(w[2] - w[0], w[3] - w[1]) > 0.01).map(centreOf));
-  const { V, E } = graph(segs);
+// open: a divider wall that stops short of the wall it points at (an open plan) closes with an imaginary line, so
+// the region splits in two there (stub of at least minStub, gap at most maxGap metres; no wall is drawn or changed).
+export function roomsFromWalls(walls, minArea = 1, { open = false, minStub = 0.8, maxGap = 3 } = {}) {
+  const segs = centreSegs(walls);
+  let { V, E } = graph(segs);
+  if (open) {
+    const virt = stubClosures(V, E, minStub, maxGap);
+    if (virt.length) ({ V, E } = graph([...segs, ...virt]));
+  }
   const out = [];
   for (const f of faces(V, E)) {
     const pts = inset(V, f);
@@ -193,6 +253,29 @@ export function roomsFromWalls(walls, minArea = 1) {
   }
   return out;
 }
+
+// Closed wall groups that stand alone inside a room (a shaft, a column box): the outer outline of each group is a hole
+// in the room that holds it. Returns one list of hole polygons (flat, counter-clockwise) per room. Derived from the
+// walls every time, so a moved or deleted shaft wall never leaves a stale hole; a room that only touches a group
+// (its edge is the group's face) gets none.
+export function roomHoles(walls, rooms) {
+  const { V, E } = graph(centreSegs(walls)), outlines = [];
+  for (const f of faces(V, E, -1)) {
+    const pts = inset(V, f);
+    if (!pts) continue;
+    const ccw = [];
+    for (let i = pts.length - 2; i >= 0; i -= 2) ccw.push(pts[i], pts[i + 1]);
+    if (!selfCross(ccw) && signedArea(ccw) > 0.01) outlines.push(ccw);
+  }
+  return rooms.map(([, , pts]) => { // a group nested in another hole (a column inside a shaft) is no hole of its own
+    const inside = outlines.filter((h) => pointsIn(h, pts));
+    return inside.filter((h) => !inside.some((o) => o !== h && signedArea(o) > signedArea(h) && pointsIn(h, o)));
+  });
+}
+const pointsIn = (h, pts) => { for (let i = 0; i < h.length; i += 2) if (!inPoly(h[i], h[i + 1], pts)) return false; return true; };
+
+// Floor area of a room in m²: its polygon minus its holes.
+export const roomArea = (pts, holes = []) => Math.abs(signedArea(pts)) - holes.reduce((s, h) => s + Math.abs(signedArea(h)), 0);
 
 // Share of polygon pts covered by any of the polygons in `by` (grid samples, about 400 per polygon).
 export function coverage(pts, by) {
@@ -234,9 +317,11 @@ export function addManualRoom(plan, points) {
 // Rooms for the regions the walls close that no room holds yet (less than half of the region covered by existing
 // rooms): appended as "Oda", "Oda 2", … with `floor`. Existing rooms are never changed, renamed or removed.
 // Returns { plan (new object, rooms copied), added: [names] }.
-export function addMissingRooms(plan, floor = 'Laminat meşe') {
+// open: also the parts an open-plan divider splits a region into (roomsFromWalls); a part an existing (manual) room
+// already holds is skipped like any other region.
+export function addMissingRooms(plan, floor = 'Laminat meşe', { open = false } = {}) {
   const rooms = plan.rooms.map((r) => r.slice()), added = [];
-  for (const pts of roomsFromWalls(plan.faceWalls)) {
+  for (const pts of roomsFromWalls(plan.faceWalls, 1, { open })) {
     if (coverage(pts, rooms.map((r) => r[2])) >= 0.5) continue;
     const name = nextName(rooms.map((r) => r[0]));
     rooms.push([name, floor, pts]); added.push(name);
@@ -252,9 +337,9 @@ export function addMissingRooms(plan, floor = 'Laminat meşe') {
 // polygon (on the wall faces). Then addMissingRooms. Regions that existed before are not touched.
 // Returns { plan, added: [names], split: [[name, newName]], rooms: [[index, newIndex]] } (rooms: the new parts, to
 // copy the design's floor choice like splitRooms).
-export function roomsAfterDraw(before, plan, floor = 'Laminat meşe') {
+export function roomsAfterDraw(before, plan, floor = 'Laminat meşe', { open = false } = {}) {
   const same = (p, q) => Math.abs(signedArea(p) - signedArea(q)) < 0.01 && Math.abs(cen(p)[0] - cen(q)[0]) < 0.02 && Math.abs(cen(p)[1] - cen(q)[1]) < 0.02;
-  const old = roomsFromWalls(before.faceWalls), fresh = roomsFromWalls(plan.faceWalls).filter((p) => !old.some((q) => same(p, q)));
+  const old = roomsFromWalls(before.faceWalls, 1, { open }), fresh = roomsFromWalls(plan.faceWalls, 1, { open }).filter((p) => !old.some((q) => same(p, q)));
   const rooms = plan.rooms.map((r) => r.slice()), split = [], pairs = [];
   const owner = fresh.map((p) => { // the old room covering most of this region (at least half), or -1
     let best = -1, bc = 0.5;
@@ -283,7 +368,7 @@ export function roomsAfterDraw(before, plan, floor = 'Laminat meşe') {
     if (rooms[ri][3]) { const o = partOptions(rooms[ri], [p])[0]; if (o) rooms[ri][3] = o; else rooms[ri].length = 3; }
     rooms[ri][2] = p;
   });
-  const res = addMissingRooms({ ...plan, rooms }, floor);
+  const res = addMissingRooms({ ...plan, rooms }, floor, { open });
   return { plan: res.plan, added: res.added, split, rooms: pairs };
 }
 const cen = (p) => { let x = 0, y = 0; const n = p.length / 2; for (let i = 0; i < p.length; i += 2) { x += p[i]; y += p[i + 1]; } return [x / n, y / n]; };

@@ -1,8 +1,9 @@
+import { roomArea, roomHoles } from './rooms-geo.js';
 import { downloadBlob, exportPresentation, exportProject } from './project-backup.js';
 import { planSheet } from './plan-sheet.js';
 import { listRows, toCsv } from './shoplist.js';
 import { snapElectrical } from './electrical.js';
-import { COLOUR_HEX, HANDLE_HEX } from './opening-style.js';
+import { COLOUR_HEX, HANDLE_HEX, pocketLayout, sashLayout } from './opening-style.js';
 import { thumb, disposeModel } from './catalog-thumbs.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -35,7 +36,7 @@ import { footprint, labelPoint, freeSpot, passageZones, pointInPoly } from './me
 import { initRender } from './render.js';
 import { isActive, STATES } from './ai-ui-logic.js';
 import { initAI, aiInfo, reqButton, drawRequest, modelRequestJobs, requestRunner } from './ai-ui.js';
-import { modals, MOD, ask } from './dialogs.js';
+import { modals, MOD, ask, overlayOpen } from './dialogs.js';
 
 const $ = (s) => document.querySelector(s);
 const DEG = Math.PI / 180;
@@ -376,12 +377,40 @@ function glazing(w, t, s, e, y0, y1, half, style = {}) {
   fr(s, s + f, y0, y1); fr(e - f, e, y0, y1); fr(s + f, e - f, y1 - f, y1);
   if (style.window && style.window !== 'default') {
     fr(s + f, e - f, y0, y0 + f);
-    gl(s + f, e - f, y0 + f, y1 - f);
-    if (style.window === 'multi' || style.window === 'sliding') {
-      const mid = (s + e) / 2; fr(mid - 0.025, mid + 0.025, y0 + f, y1 - f);
-      if (style.window === 'multi') fr(s + f, e - f, (y0 + y1) / 2 - 0.025, (y0 + y1) / 2 + 0.025);
+    if (['sliding', 'tilt'].includes(style.window) && e - s > 2 * f && y1 - y0 > 2 * f) {
+      const bottom = y0 + f, top = y1 - f, theta = Math.atan2(w[3] - w[1], w[2] - w[0]);
+      const ux = Math.cos(theta), uy = Math.sin(theta), mid = (s + e) / 2;
+      const inside = ROOMS.some(([, , pts]) => pointInPoly(w[0] + ux * mid - uy * (t / 2 + 0.2), w[1] + uy * mid + ux * (t / 2 + 0.2), pts)) ? 1 : -1;
+      for (const pane of sashLayout(s + f, e - f, style.window, style.sash)) {
+        const { a, b, track } = pane, k = Math.min(0.045, (b - a) / 4, (top - bottom) / 4);
+        const start = out.length, depth = fd * (track ? 0.42 : 0.8);
+        fr(a, a + k, bottom, top, depth); fr(b - k, b, bottom, top, depth);
+        fr(a + k, b - k, bottom, bottom + k, depth); fr(a + k, b - k, top - k, top, depth);
+        gl(a + k, b - k, bottom + k, top - k);
+        if (pane.handle) {
+          const y = (bottom + top) / 2, h = Math.min(0.07, (top - bottom) / 3);
+          const handle = boxAlongWall(w, 0.028, b - k * 0.8, b - k * 0.2, y - h, y + h, LEVER_MAT);
+          offsetNormal(handle, w, inside * (depth / 2 + 0.014)); out.push(handle);
+        }
+        const pivot = new THREE.Vector3(w[0] + ux * a, bottom, -w[1] - uy * a);
+        const axis = pane.tilt ? new THREE.Vector3(ux, 0, -uy) : new THREE.Vector3(0, 1, 0);
+        const angle = inside * (pane.tilt ? -8 : pane.turn ? 75 : 0) * DEG;
+        for (const part of out.slice(start)) {
+          offsetNormal(part, w, inside * track * fd * 0.25);
+          if (angle) {
+            part.position.sub(pivot).applyAxisAngle(axis, angle).add(pivot);
+            part.rotateOnWorldAxis(axis, angle);
+          }
+          planHide(part);
+        }
+      }
+    } else {
+      gl(s + f, e - f, y0 + f, y1 - f);
+      if (style.window === 'multi') {
+        const mid = (s + e) / 2; fr(mid - 0.025, mid + 0.025, y0 + f, y1 - f);
+        fr(s + f, e - f, (y0 + y1) / 2 - 0.025, (y0 + y1) / 2 + 0.025);
+      }
     }
-    if (style.window === 'tilt' || style.window === 'sliding') sash(s + f, e - f, y0 + f, y1 - f, e - f - 0.06);
   } else if (half) {
     const mid = (s + e) / 2;
     sash(s + f, mid, y0, y1 - f, mid - 0.03);
@@ -434,11 +463,21 @@ function buildWalls() {
     }
     cuts.sort((a, b) => a.s - b.s);
     const mats = [base, base, TOP_MAT, base, wallMat(state.paint[`${wi}:4`] || state.wallColor), wallMat(state.paint[`${wi}:5`] || state.wallColor)];
+    const pockets = pocketLayout(cuts, len, t);
+    cuts.forEach((c, i) => { c.pocket = pockets[i]; });
     const pieces = [];
     const addAll = (list) => list.forEach((m) => wallGroup.add(m));
     let cur = 0;
     for (const c of cuts) {
-      if (c.s > cur) pieces.push([cur, c.s, 0, wallH]);
+      const pocket = c.pocket;
+      const left = pocket?.side === -1 ? pocket.recess : 0;
+      if (c.s - left > cur) pieces.push([cur, c.s - left, 0, wallH]);
+      if (pocket?.recess) {
+        const a = left ? c.s - left : c.e, b = a + pocket.recess;
+        const skin = (t - pocket.depth) / 2;
+        for (const sign of [-1, 1]) pieces.push([a, b, 0, c.z1, false, skin, sign * (t - skin) / 2]);
+        if (c.z1 < wallH) pieces.push([a, b, c.z1, wallH]);
+      }
       if (c.z0 > 0.01) pieces.push([c.s, c.e, 0, c.z0, true]);
       if (c.z1 < wallH - 0.01) pieces.push([c.s, c.e, c.z1, wallH, true]); // plan reads every opening as a cut
       if (c.kind === 'W') {
@@ -450,8 +489,17 @@ function buildWalls() {
         gz.glass.forEach((g) => colliders.push(rectOf(g)));
       } else {
         const fd = t + 0.03, f = 0.05, casing = appearanceMat(COLOUR_HEX[c.style.frame], DOORFRAME_MAT); // door casing
-        addAll([boxAlongWall(w, fd, c.s, c.s + f, 0, c.z1, casing), boxAlongWall(w, fd, c.e - f, c.e, 0, c.z1, casing),
-          planHide(boxAlongWall(w, fd, c.s, c.e, c.z1 - f, c.z1, casing))]);
+        for (const side of [-1, 1]) {
+          const a = side < 0 ? c.s : c.e - f;
+          if (pocket?.recess && pocket.side === side) {
+            const strip = (fd - pocket.depth) / 2;
+            for (const sign of [-1, 1]) {
+              const jamb = boxAlongWall(w, strip, a, a + f, 0, c.z1 - f, casing);
+              offsetNormal(jamb, w, sign * (fd - strip) / 2); wallGroup.add(jamb);
+            }
+          } else wallGroup.add(boxAlongWall(w, fd, a, a + f, 0, c.z1 - f, casing));
+        }
+        wallGroup.add(planHide(boxAlongWall(w, fd, c.s, c.e, c.z1 - f, c.z1, casing)));
         if (c.kind === 'E' && (!c.style.door || c.style.door === 'default') && [c.style.hinge, c.style.swing].every((v) => !v || v === 'default')) { const d = boxAlongWall(w, 0.06, c.s + f, c.e - f, 0, c.z1 - f, appearanceMat(COLOUR_HEX[c.style.colour], DOOR_MAT)); wallGroup.add(d); colliders.push(rectOf(d)); addEntrancePanels(w, c, f); }
         else if (c.kind === 'D' || c.kind === 'E') addDoorLeaf(w, t, c, f);
       }
@@ -464,7 +512,7 @@ function buildWalls() {
           line.userData.plan = 'only'; line.visible = mode === 1; wallGroup.add(line);
         }
       }
-      cur = Math.max(cur, c.e);
+      cur = Math.max(cur, c.e + (pocket?.side === 1 ? pocket.recess : 0));
     }
     if (cur < len) pieces.push([cur, len, 0, wallH]);
     if (wallH < WALL_H) { // balcony: 10 cm curb, tinted glass balustrade + black handrail instead of a solid parapet
@@ -476,10 +524,11 @@ function buildWalls() {
       wallGroup.add(boxAlongWall(w, 0.05, 0, len, WALL_H - 0.05, WALL_H, FRAME_MAT));
       const g = boxAlongWall(w, 0.012, 0, len, wallH, WALL_H - 0.05, GLASS_MAT); g.castShadow = false; wallGroup.add(g);
     }
-    for (let [s, e, y0, y1p, overDoor] of pieces) {
+    for (let [s, e, y0, y1p, overDoor, depth = t, offset = 0] of pieces) {
       if (y0 >= cut) continue;
       y1p = Math.min(y1p, cut); // section cut: a real top face instead of squashing the wall (doors and windows keep their size)
-      const m = boxAlongWall(w, t, s, e, y0, y1p, mats);
+      const m = boxAlongWall(w, depth, s, e, y0, y1p, mats);
+      if (offset) offsetNormal(m, w, offset);
       if (mats[4].map || mats[5].map) {
         const uv = m.geometry.attributes.uv, pos = m.geometry.attributes.position;
         for (let i = 16; i < 24; i++) uv.setXY(i, s + pos.getX(i) + (e - s) / 2, y0 + pos.getY(i) + (y1p - y0) / 2);
@@ -527,8 +576,9 @@ function addDoorLeaf(w, t, c, f) {
   const W = c.e - c.s - 2 * f, H = c.z1 - f - 0.01, T = 0.04;
   const style = c.style || {}, doorMat = appearanceMat(COLOUR_HEX[style.colour], DOOR_MAT), handleMat = appearanceMat(HANDLE_HEX[style.handle], HANDLE_MAT);
   if (style.door === 'pocket') {
-    // Open pocket door: only the leading edge remains visible inside the jamb.
-    wallGroup.add(boxAlongWall(w, T, c.s + f, c.s + f + 0.025, 0, H, doorMat));
+    const { start, end, depth } = c.pocket;
+    const leaf = boxAlongWall(w, Math.min(T, depth * 0.8), start, end, 0.01, H, doorMat);
+    wallGroup.add(leaf); colliders.push(rectOf(leaf));
     return;
   }
   if (style.door === 'sliding' || style.door === 'barn') {
@@ -716,9 +766,16 @@ function buildTrim() {
 const roomMeshes = [], roomLabels = []; // roomLabels: { obj, div, area, size?, tight } biggest room first (declutterLabels)
 function buildRooms() {
   roomLabels.length = 0;
+  const holes = roomHoles(PLAN.faceWalls, ROOMS);
   ROOMS.forEach(([name, floor, pts], ri) => {
     const shape = new THREE.Shape();
     for (let i = 0; i < pts.length; i += 2) i ? shape.lineTo(pts[i], pts[i + 1]) : shape.moveTo(pts[i], pts[i + 1]);
+    for (const ring of holes[ri]) {
+      const path = new THREE.Path();
+      path.moveTo(ring[0], ring[1]);
+      for (let i = 2; i < ring.length; i += 2) path.lineTo(ring[i], ring[i + 1]);
+      shape.holes.push(path);
+    }
     const geo = new THREE.ShapeGeometry(shape);
     const xs = pts.filter((_, i) => i % 2 === 0), ys = pts.filter((_, i) => i % 2 === 1);
     if (Math.max(...ys) - Math.min(...ys) > Math.max(...xs) - Math.min(...xs)) { // planks run along the room's long side (photos 64az, 4301)
@@ -737,15 +794,14 @@ function buildRooms() {
     if (ROOMS[ri][3]?.tray) addCoffers(pts, false);
     if (ROOMS[ri][3]?.drop) addDrop(...ROOMS[ri][3].drop);
     if (ROOMS[ri][3]?.beam) addBeam(pts, ROOMS[ri][3].beam);
-    let area = 0;
-    for (let i = 0; i < pts.length; i += 2) { const j = (i + 2) % pts.length; area += pts[i] * pts[j + 1] - pts[j] * pts[i + 1]; }
+    const area = roomArea(pts, holes[ri]);
     const div = document.createElement('div');
     div.className = 'room-label';
-    div.append(Object.assign(document.createElement('b'), { textContent: name }), Object.assign(document.createElement('span'), { textContent: `${Math.abs(area / 2).toFixed(1)} m²` }));
+    div.append(Object.assign(document.createElement('b'), { textContent: name }), Object.assign(document.createElement('span'), { textContent: `${area.toFixed(1)} m²` }));
     const lbl = new CSS2DObject(div);
-    const [lx, ly] = labelPoint(pts); lbl.position.set(lx, 0.05, -ly);
+    const [lx, ly] = labelPoint(pts, 0.05, holes[ri]); lbl.position.set(lx, 0.05, -ly);
     roomGroup.add(lbl);
-    roomLabels.push({ obj: lbl, div, area: Math.abs(area / 2), tight: false });
+    roomLabels.push({ obj: lbl, div, area, tight: false });
   });
   roomLabels.sort((a, b) => b.area - a.area);
 }
@@ -1022,7 +1078,10 @@ addEventListener('resize', resize);
 function freeRect() {
   const w = view.clientWidth, h = view.clientHeight;
   const desktopPlan = mode === 1 && matchMedia('(min-width: 761px)').matches;
-  const L = 16, R = Math.max(L + 80, w - (desktopPlan ? 180 : 60));
+  const vr = view.getBoundingClientRect(), box = (id) => { const r = document.getElementById(id)?.getBoundingClientRect(); return r && r.width ? r : null; };
+  const tabs = box('edgeTabs'), ctl = [box('tools'), box('mapCtl')].filter(Boolean);
+  const L = tabs ? Math.max(16, tabs.right - vr.left + 12) : 16; // 12 px clear of the left tabs (sidebar open: they sit at its edge)
+  const R = Math.max(L + 80, ctl.length ? Math.min(...ctl.map((r) => r.left)) - vr.left - 12 : w - (desktopPlan ? 180 : 60)); // 12 px clear of the right tool rail
   const T = Math.min(desktopPlan && tool === 'struct' ? 105 : 60, h / 4), B = Math.max(T + 80, h - 50);
   return { w, h, L, R, T, B };
 }
@@ -1269,7 +1328,7 @@ const keys = {};
 // typing into a field (note, request, panel inputs…) must never trigger a shortcut
 const typing = (e) => e.target instanceof Element && !!e.target.closest('input, select, textarea, [contenteditable]:not([contenteditable="false"])');
 addEventListener('keydown', (e) => {
-  if (typing(e) || R.studio || $('#catalogDetail').open || e.target.closest?.('#cameraMenu, #ptBtn')) return; // the render studio covers the view: no shortcuts behind it
+  if (typing(e) || overlayOpen(e) || e.target.closest?.('#cameraMenu, #ptBtn')) return;
   keys[e.code] = true;
   if (['Digit1', 'Digit2', 'Digit3'].includes(e.code)) return setMode(+e.code.slice(5));
   if ((e.metaKey || e.ctrlKey) && e.code === 'KeyZ') { e.preventDefault(); return e.shiftKey ? redo() : undo(); }
@@ -1477,7 +1536,6 @@ function buildUI() {
 
   const requests = $('#catalogRequests');
   if (matchMedia('(min-width: 761px)').matches) $('#tabCat').append(requests);
-  else requests.open = true;
   const chips = $('#catChips');
   ['Tümü', ...new Set(Object.values(CATALOG).map((d) => d.cat))].forEach((c) => {
     const b = document.createElement('button'); b.textContent = c; b.className = c === catFilter ? 'on' : '';
@@ -2358,17 +2416,23 @@ structure.init({ scene, renderer, PLAN, PLAN_ETAG, PROJECT, WALLS, OPENINGS, WAL
   },
   recordEdit: () => { future.length = 0; return ++editOrder; },
   itemPolys: () => state.items.filter((it) => CATALOG[it.type]).map((it) => ({ uid: it.uid, electrical: !!CATALOG[it.type]?.electrical, rot: it.rot || 0, poly: footprint({ ...props(it), x: it.x, z: it.z, rot: it.rot }) })),
-  defaultPolys: () => (PLAN.defaultItems || []).map((d, uid) => ({ uid, d })).filter(({ d }) => CATALOG[d.type]).map(({ uid, d }) => ({ uid, poly: footprint({ ...props(d), x: d.x, z: d.z, rot: d.rot || 0 }) })),
+  defaultPolys: () => (PLAN.defaultItems || []).map((d, uid) => ({ uid, d })).filter(({ d }) => CATALOG[d.type]).map(({ uid, d }) => ({ uid, electrical: !!CATALOG[d.type]?.electrical, rot: d.rot || 0, poly: footprint({ ...props(d), x: d.x, z: d.z, rot: d.rot || 0 }) })),
   activeVariant: () => variants.active(),
   carryMetadata: (ids) => state.items.filter((it) => ids.includes(it.uid)).map(({ uid, type, x, z }) => ({ uid, type, x, z, electrical: !!CATALOG[type]?.electrical })),
   electricalPolys: () => {
-    const poly = (items) => (items || []).filter((it) => CATALOG[it.type]?.electrical).map((it) => ({ uid: it.uid, rot: it.rot || 0, poly: footprint({ ...props(it), x: it.x, z: it.z, rot: it.rot || 0 }) }));
-    const active = poly(state.items), inactive = poly(PLAN.defaultItems);
+    const poly = (items, variant) => (items || []).flatMap((it, i) => {
+      if (!CATALOG[it.type]?.electrical) return [];
+      const { y, h, w, d } = props(it), rot = it.rot || 0;
+      return [{ variant, uid: variant === null ? i : it.uid, rot, y, h, poly: footprint({ w, d, x: it.x, z: it.z, rot }) }];
+    });
     try {
-      for (const { id } of variants.index().list) if (id !== variants.active()) inactive.push(...poly(variants.read(id)?.items));
-    } catch { return null; } // unknown variant data must never be silently disregarded
-    return { active, inactive };
+      const snapshot = variants.inactiveSnapshot();
+      const active = poly(state.items, variants.active()), defaults = poly(PLAN.defaultItems, null);
+      const inactive = snapshot.flatMap(({ id, items }) => poly(items, id));
+      return { active, inactive, defaults, snapshot };
+    } catch { return null; }
   },
+  shiftInactive: (snapshot, moves) => variants.shiftInactive(snapshot, moves),
   paintDelete: (wi) => remapPaint((p) => renumberPaint(p, wi)), paintRestore: (snap) => remapPaint((_, id) => snap[id], snap),
   // keys of index >= n leave state[field] of every variant ({ variantId: removed keys }); designAdd puts them back
   designCut: (field, n) => { const gone = {}; remapPaint((m, id) => { const c = cutIndexed(m, n); gone[id] = c.gone; return c.keep; }, null, field); return gone; },

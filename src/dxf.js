@@ -1,14 +1,18 @@
 // ASCII DXF reader for floor plans (pure, tested in Node: tests/dxf.test.mjs). Reads what architectural plans use:
 // HEADER $INSUNITS / $MEASUREMENT / $DWGCODEPAGE, the LAYER table, LINE, LWPOLYLINE, POLYLINE (+VERTEX), ARC, CIRCLE,
-// ELLIPSE, SPLINE (control polygon), straight HATCH boundary paths, INSERT of BLOCKs (translation, rotation, scale, nested, MINSERT grids), TEXT,
+// ELLIPSE, SPLINE (control polygon), HATCH boundary paths (lines, arcs, ellipses, bulged polylines), SOLID / TRACE, INSERT of BLOCKs (translation, rotation, scale, nested, MINSERT grids), TEXT,
 // MTEXT and DIMENSION (measured value). Everything comes out as straight segments in metres (arcs as short chords),
 // with the layer it is drawn on. Binary DXF and DWG are detected and refused with a code (the UI explains them).
 //
-// parseDXF(input, { units? }) → { units, layers, segments, texts, dims, inserts, bbox, warnings }
+// parseDXF(input, { units? }) → { units, layers, segments, arcs, texts, dims, inserts, bbox, warnings, notes }
 //   input: string | ArrayBuffer | Uint8Array.  units: INSUNITS code to use instead of the file's (or its guess).
 //   units    = { code, name, toM, source: 'header' | 'guess' | 'user' }
 //   layers   = [{ name, color: '#rrggbb', off, frozen, n }]   n = segments + texts on it (model space)
-//   segments = [{ x1, y1, x2, y2, layer, kind: 'line'|'poly'|'arc'|'circle'|'curve'|'hatch', ins }]   ins = index into inserts or -1
+//   segments = [{ x1, y1, x2, y2, layer, kind: 'line'|'poly'|'arc'|'circle'|'curve'|'hatch', ins, arc? }]   ins = index into inserts or -1;
+//              arc = index into arcs for the chords of a true circular arc (ARC, bulge, HATCH arc edge)
+//   arcs     = [{ cx, cy, r, a0, sweep, layer, ins }]   metres, radians, counter-clockwise from a0 by sweep > 0
+//   notes    = [{ code, … }] what was skipped or guessed, for the UI: 'skipped' {type, n}, 'xref' {name},
+//              'missing-block' {name}, 'paper' {n}
 //   texts    = [{ x, y, h, rot, text, layer, ins }]
 //   dims     = [{ x1, y1, x2, y2, value, text, layer }]   value in metres (group 42 × unit), x/y = the measured points
 //   inserts  = [{ name, layer, x, y, rot, sx, sy }]  top-level (model space) INSERTs, in metres / degrees
@@ -45,6 +49,8 @@ export function sniff(input) {
   const head = String.fromCharCode(...b.subarray(0, 22));
   if (/^(AC1\d{3}|AC[12]\.\d|MC0\.0)/.test(head)) throw new DxfError('dwg', 'DWG file');
   if (head.startsWith('AutoCAD Binary DXF')) throw new DxfError('binary', 'binary DXF');
+  if (b[0] === 0xff && b[1] === 0xfe) return td('utf-16le', b.subarray(2)) ?? td('latin1', b);
+  if (b[0] === 0xfe && b[1] === 0xff) return td('utf-16be', b.subarray(2)) ?? td('latin1', b);
   const utf = td('utf-8', b);
   if (utf != null) return utf.replace(/^﻿/, '');
   const cp = /\$DWGCODEPAGE\s*\r?\n\s*3\s*\r?\n\s*ANSI_(\d+)/i.exec(String.fromCharCode(...b.subarray(0, Math.min(b.length, 20000))));
@@ -94,21 +100,49 @@ function pairs(text) {
 const num = (e, c, d = 0) => { const p = e.g.find((x) => x[0] === c); return p ? +p[1] : d; };
 const str = (e, c, d = '') => { const p = e.g.find((x) => x[0] === c); return p ? p[1] : d; };
 
-// Only closed straight paths are usable as wall faces. Skip an entire unsupported or malformed path, never a
-// partial boundary; HATCH edge paths use 72=1 for lines, while polyline paths use 92 bit 2 and vertices 10/20.
+// HATCH boundaries as closed paths of edges { pts, arc? }: polyline paths (bulges become arcs) and edge paths of
+// lines, circular arcs and elliptic arcs. A whole unsupported (spline edge), open or malformed path is skipped, never
+// a partial boundary. Edge paths: 72 = edge type; polyline paths: 92 bit 2, vertices 10/20(/42).
 function hatchPaths(e) {
   const g = e.g, start = g.findIndex(([c]) => c === 91), paths = [], count = start < 0 ? 0 : +g[start][1];
   const number = (v) => String(v).trim() === '' ? NaN : +v;
   let skipped = 0, pos = start + 1;
   if (start < 0 || !Number.isInteger(count) || count < 0 || count > MAX_SEGS) return { paths, skipped: 1 };
+  const D = Math.PI / 180, fin = Number.isFinite;
+  const sweepOf = (a0, a1, ccw) => { const w = ccw ? (((a1 - a0) % 360) + 360) % 360 : -((((a0 - a1) % 360) + 360) % 360); return w || (ccw ? 360 : -360); };
+  const edgeOf = (ed) => {
+    const q = ed.g, ccw = q[73] === undefined ? 1 : q[73];
+    if (ed.type === 1) return [q[10], q[20], q[11], q[21]].every(fin) ? { pts: [[q[10], q[20]], [q[11], q[21]]] } : null;
+    if (ed.type === 2) {
+      const [cx, cy, r, a0, a1] = [q[10], q[20], q[40], q[50], q[51]];
+      if (![cx, cy, r, a0, a1].every(fin) || !(r > 0)) return null;
+      const sw = sweepOf(a0, a1, ccw), n = Math.max(2, Math.ceil(Math.abs(sw) / 7.5)), pts = [];
+      for (let k = 0; k <= n; k++) { const a = (a0 + sw * k / n) * D; pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); }
+      return { pts, arc: { cx, cy, r, a: a0 * D, sw: sw * D } };
+    }
+    if (ed.type === 3) { // ellipse: centre, major axis end (relative), minor / major ratio, start / end parameter (degrees)
+      const [cx, cy, mx, my, ratio, a0, a1] = [q[10], q[20], q[11], q[21], q[40], q[50], q[51]];
+      if (![cx, cy, mx, my, ratio, a0, a1].every(fin) || !(ratio > 0)) return null;
+      const sw = sweepOf(a0, a1, ccw), n = Math.max(8, Math.ceil(Math.abs(sw) / 7.5)), pts = [];
+      for (let k = 0; k <= n; k++) { const a = (a0 + sw * k / n) * D, c = Math.cos(a), s = Math.sin(a) * ratio; pts.push([cx + mx * c - my * s, cy + my * c + mx * s]); }
+      return { pts };
+    }
+    return null; // spline edges
+  };
+  let total = 0;
+  const bounded = (edge) => {
+    total += edge ? edge.pts.length - 1 : 0;
+    if (total > MAX_SEGS) throw new DxfError('toobig', 'HATCH exceeds segment budget');
+    return edge;
+  };
   for (let p = 0; p < count; p++) {
     while (pos < g.length && g[pos][0] !== 92 && g[pos][0] !== 75) pos++;
     if (pos >= g.length || g[pos][0] !== 92) { skipped += count - p; break; }
     const flags = number(g[pos++][1]), begin = pos;
     while (pos < g.length && g[pos][0] !== 92 && g[pos][0] !== 75) pos++;
     const part = g.slice(begin, pos), value = (code) => { const v = part.find(([c]) => c === code); return v ? number(v[1]) : NaN; };
-    const n = value(93); let pts = null;
-    if (Number.isInteger(n) && n >= 3 && n <= MAX_SEGS && Number.isInteger(flags)) {
+    const n = value(93); let edges = null;
+    if (Number.isInteger(n) && n >= 2 && n <= MAX_SEGS && Number.isInteger(flags)) {
       if (flags & 2) {
         const verts = [];
         for (const [c, v] of part) {
@@ -116,30 +150,33 @@ function hatchPaths(e) {
           else if (c === 20 && verts.length) verts.at(-1)[1] = number(v);
           else if (c === 42 && verts.length) verts.at(-1)[2] = number(v);
         }
-        if (value(73) === 1 && verts.length === n && verts.every((v) => v.every(Number.isFinite) && Math.abs(v[2]) < 1e-12)) pts = verts.map(([x, y]) => [x, y]);
-      } else {
-        const edges = []; let edge = null;
-        for (const [c, v] of part) {
-          if (c === 72) { edge = { type: number(v), p: [NaN, NaN], q: [NaN, NaN] }; edges.push(edge); }
-          else if (edge && c === 10) edge.p[0] = number(v);
-          else if (edge && c === 20) edge.p[1] = number(v);
-          else if (edge && c === 11) edge.q[0] = number(v);
-          else if (edge && c === 21) edge.q[1] = number(v);
+        if (value(73) === 1 && verts.length === n && verts.every((v) => v.every(fin))) {
+          edges = verts.map((a, k) => {
+            const b = verts[(k + 1) % n];
+            return bounded({ pts: [[a[0], a[1]], ...bulgePts(a[0], a[1], b[0], b[1], a[2])], arc: bulgeArc(a[0], a[1], b[0], b[1], a[2]) });
+          });
         }
-        const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6;
-        if (edges.length === n && edges.every((v, i) => v.type === 1 && [...v.p, ...v.q].every(Number.isFinite) && near(v.q, edges[(i + 1) % n].p))) pts = edges.map((v) => v.p);
+      } else {
+        const list = []; let ed = null;
+        for (const [c, v] of part) {
+          if (c === 72) { ed = { type: number(v), g: {} }; list.push(ed); } else if (ed) ed.g[c] = number(v);
+        }
+        const made = list.length === n ? list.map((edge) => bounded(edgeOf(edge))) : null;
+        if (made && made.every(Boolean)) edges = made;
       }
     }
-    if (pts) {
-      const [x0, y0] = pts[0]; let area = 0, extent = 0;
-      for (let i = 0; i < pts.length; i++) {
-        const [x, y] = pts[i], [u, v] = pts[(i + 1) % pts.length];
+    if (edges) {
+      const all = edges.flatMap((ed) => ed.pts), [x0, y0] = all[0]; let area = 0, extent = 0;
+      for (let i = 0; i < all.length; i++) {
+        const [x, y] = all[i], [u, v] = all[(i + 1) % all.length];
         area += (x - x0) * (v - y0) - (u - x0) * (y - y0);
         extent = Math.max(extent, Math.abs(x - x0), Math.abs(y - y0));
       }
-      if (!Number.isFinite(area) || Math.abs(area) <= 1e-12 * extent * extent) pts = null;
+      const tol = Math.max(1e-9, extent * 1e-5); // arc ends come from printed angles: a few digits off the next edge's start
+      const closed = edges.every((ed, i) => { const a = ed.pts.at(-1), b = edges[(i + 1) % edges.length].pts[0]; return Math.hypot(a[0] - b[0], a[1] - b[1]) <= tol; });
+      if (!closed || !fin(area) || Math.abs(area) <= 1e-12 * extent * extent) edges = null;
     }
-    if (pts) paths.push(pts); else skipped++;
+    if (edges) paths.push(edges); else skipped++;
   }
   return { paths, skipped };
 }
@@ -235,17 +272,23 @@ function arcPts(cx, cy, r, a0, a1) {
   return out;
 }
 // Polyline vertex p1 → p2 with bulge b (tan of a quarter of the included angle, + = counter-clockwise): the points after p1.
-export function bulgePts(x1, y1, x2, y2, b) {
-  if (!b || Math.abs(b) < 1e-9) return [[x2, y2]];
+// The arc as { cx, cy, r, a (angle at p1, rad), sw (signed sweep, rad) }; null for a straight segment.
+export function bulgeArc(x1, y1, x2, y2, b) {
+  if (!b || Math.abs(b) < 1e-9) return null;
   const th = 4 * Math.atan(b), c = Math.hypot(x2 - x1, y2 - y1);
-  if (c < 1e-12) return [[x2, y2]];
+  if (c < 1e-12) return null;
   const r = c / (2 * Math.sin(Math.abs(th) / 2)), mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
   const h = r * Math.cos(Math.abs(th) / 2), ux = (x2 - x1) / c, uy = (y2 - y1) / c, side = b > 0 ? 1 : -1;
   // centre is to the left of p1→p2 for a counter-clockwise arc of less than 180°, to the right beyond
   const sgn = Math.abs(th) < Math.PI ? side : -side;
   const cx = mx - uy * h * sgn, cy = my + ux * h * sgn;
-  const a1 = Math.atan2(y1 - cy, x1 - cx), n = Math.max(2, Math.ceil(Math.abs(th) / (7.5 * Math.PI / 180))), out = [];
-  for (let k = 1; k <= n; k++) { const a = a1 + th * k / n; out.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); }
+  return { cx, cy, r, a: Math.atan2(y1 - cy, x1 - cx), sw: th };
+}
+export function bulgePts(x1, y1, x2, y2, b) {
+  const A = bulgeArc(x1, y1, x2, y2, b);
+  if (!A) return [[x2, y2]];
+  const n = Math.max(2, Math.ceil(Math.abs(A.sw) / (7.5 * Math.PI / 180))), out = [];
+  for (let k = 1; k <= n; k++) { const a = A.a + A.sw * k / n; out.push([A.cx + A.r * Math.cos(a), A.cy + A.r * Math.sin(a)]); }
   out[out.length - 1] = [x2, y2];
   return out;
 }
@@ -267,7 +310,9 @@ export function parseDXF(input, opts = {}) {
     throw new DxfError('notdxf', 'not a DXF file (no SECTION)');
   }
   const { header, layers: lt, blocks, entities } = structure(pairs(text));
-  const warnings = [];
+  const warnings = [], notes = [], arcs = [], xrefSeen = new Set();
+  let paperN = 0;
+  for (const b of blocks.values()) if (b.flags & 12) b.xref = true; // 4 = external reference, 8 = xref overlay
   const hv = (k, c) => { const p = header[k]?.find((x) => x[0] === c); return p ? +p[1] : null; };
 
   // raw (drawing-unit) geometry first; the unit scale is applied at the end, after a unitless file's size is known
@@ -279,25 +324,36 @@ export function parseDXF(input, opts = {}) {
   const budget = () => {
     if (attemptedSegments + texts.length > MAX_SEGS || visits > MAX_VISITS) throw new DxfError('toobig', `the drawing explodes into more than ${MAX_SEGS} segments (blocks / MINSERT arrays nested in each other)`);
   };
-  const seg = (m, p, q, layer, kind, ins) => {
+  const seg = (m, p, q, layer, kind, ins, arc = -1) => {
     if (++attemptedSegments + texts.length > MAX_SEGS) budget();
     const [x1, y1] = apply(m, p[0], p[1]), [x2, y2] = apply(m, q[0], q[1]);
     if (!(fin(x1) && fin(y1) && fin(x2) && fin(y2))) return; // a NaN / Infinity coordinate: drop the segment
-    if (x1 !== x2 || y1 !== y2) { segs.push({ x1, y1, x2, y2, layer, kind, ins }); if (!(segs.length & 1023)) budget(); }
+    if (x1 !== x2 || y1 !== y2) {
+      const s = { x1, y1, x2, y2, layer, kind, ins };
+      if (arc >= 0) s.arc = arc;
+      segs.push(s); if (!(segs.length & 1023)) budget();
+    }
   };
-  const chain = (m, pts, closed, layer, kind, ins) => {
-    for (let k = 1; k < pts.length; k++) seg(m, pts[k - 1], pts[k], layer, kind, ins);
-    if (closed && pts.length > 2) seg(m, pts[pts.length - 1], pts[0], layer, kind, ins);
-  };
-  const polyPts = (vs, closed) => { // vs = [[x, y, bulge]]
-    const out = vs.length ? [[vs[0][0], vs[0][1]]] : [];
-    const n = vs.length, last = closed ? n : n - 1;
-    for (let k = 0; k < last; k++) { const a = vs[k], b = vs[(k + 1) % n]; out.push(...bulgePts(a[0], a[1], b[0], b[1], a[2])); }
-    return out;
+  const chain = (m, pts, closed, layer, kind, ins, arc = -1) => {
+    for (let k = 1; k < pts.length; k++) seg(m, pts[k - 1], pts[k], layer, kind, ins, arc);
+    if (closed && pts.length > 2) seg(m, pts[pts.length - 1], pts[0], layer, kind, ins, arc);
   };
   const scaleOf = (m) => Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
   // direction (degrees) of the angle a (degrees, in the source space) after the linear part of m: mirrors flip it
   const dirOf = (m, a) => { const r = a * Math.PI / 180, c = Math.cos(r), s = Math.sin(r); return Math.atan2(m[1] * c + m[3] * s, m[0] * c + m[2] * s) * 180 / Math.PI; };
+  // A circular arc (centre, radius, start angle a and signed sweep sw in radians, source space) seen through m: an id
+  // into `arcs` as long as m keeps circles round (rotation, mirror, uniform scale), else -1 (it is an ellipse then).
+  const arcRec = (m, a) => {
+    if (!a || !(a.r > 0)) return -1;
+    const sc = Math.hypot(m[0], m[1]), det = m[0] * m[3] - m[1] * m[2];
+    if (!(sc > 0) || Math.abs(Math.hypot(m[2], m[3]) - sc) > 1e-6 * sc || Math.abs(m[0] * m[2] + m[1] * m[3]) > 1e-6 * sc * sc) return -1;
+    const [cx, cy] = apply(m, a.cx, a.cy), a0 = dirOf(m, a.a * 180 / Math.PI) * Math.PI / 180, w = Math.abs(a.sw);
+    if (![cx, cy, a0, w].every(fin) || !(w > 1e-9)) return -1;
+    // after a mirror the sweep runs the other way: the counter-clockwise interval starts w earlier
+    arcs.push({ cx, cy, r: a.r * sc, a0: (a.sw > 0) === (det > 0) ? a0 : a0 - w, sweep: Math.min(w, 2 * Math.PI), layer: curLayer, ins: curIns });
+    return arcs.length - 1;
+  };
+  let curLayer = '0', curIns = -1; // the entity being emitted (arcRec reads them)
   // the entity's OCS (extrusion 210/220/230) at its elevation (38 for LWPOLYLINE, else the z of point 10)
   const ocsOf = (e, zc = 30) => {
     if (!e.g.some(([c]) => c === 210 || c === 220 || c === 230)) return I;
@@ -311,28 +367,47 @@ export function parseDXF(input, opts = {}) {
       hatch = { paper: num(e, 67) === 1, layer: str(e, 8, '0'), ocs: ocsOf(e), data: null };
       hatchCache.set(e, hatch);
     }
-    if (hatch ? hatch.paper : num(e, 67) === 1) return; // paper space
+    if (hatch ? hatch.paper : num(e, 67) === 1) { paperN++; return; } // paper space
     if (++visits > MAX_VISITS) budget();
     const layer = hatch ? (hatch.layer === '0' && parent ? parent : hatch.layer) : lay(e, parent);
+    curLayer = layer; curIns = ins;
     // OCS entities: their points are mapped through the extrusion first (MTEXT, LINE, ELLIPSE, SPLINE, DIMENSION are WCS)
-    const m = hatch ? mul(m0, hatch.ocs) : ['LWPOLYLINE', 'ARC', 'CIRCLE', 'INSERT', 'TEXT'].includes(t) ? mul(m0, ocsOf(e, t === 'LWPOLYLINE' ? 38 : 30))
+    const m = hatch ? mul(m0, hatch.ocs) : ['LWPOLYLINE', 'ARC', 'CIRCLE', 'INSERT', 'TEXT', 'SOLID', 'TRACE'].includes(t) ? mul(m0, ocsOf(e, t === 'LWPOLYLINE' ? 38 : 30))
       : t === 'POLYLINE' && !(num(e, 70) & 8) ? mul(m0, ocsOf(e)) : m0;
+    // polyline vertices [[x, y, bulge]]: one chain per vertex pair so a bulge's chords carry their arc
+    const poly = (vs, closed) => {
+      const n = vs.length, last = closed ? n : n - 1;
+      for (let k = 0; k < last; k++) {
+        const a = vs[k], b = vs[(k + 1) % n];
+        chain(m, [[a[0], a[1]], ...bulgePts(a[0], a[1], b[0], b[1], a[2])], false, layer, 'poly', ins, arcRec(m, bulgeArc(a[0], a[1], b[0], b[1], a[2])));
+      }
+    };
     if (t === 'LINE') seg(m, [num(e, 10), num(e, 20)], [num(e, 11), num(e, 21)], layer, 'line', ins);
     else if (t === 'HATCH') {
       const h = hatch.data || (hatch.data = hatchPaths(e));
-      for (const pts of h.paths) chain(m, pts, true, layer, 'hatch', ins);
+      for (const edges of h.paths) for (const ed of edges) chain(m, ed.pts, false, layer, 'hatch', ins, arcRec(m, ed.arc));
       if (h.skipped) skipped.set('HATCH boundary', (skipped.get('HATCH boundary') || 0) + h.skipped);
+    } else if (t === 'SOLID' || t === 'TRACE') { // filled quad (corners 3 and 4 are swapped in the file); a triangle repeats corner 3
+      const P = [10, 11, 12, 13].map((c) => [num(e, c, NaN), num(e, c + 10, NaN)]);
+      if (!e.g.some(([c]) => c === 13 || c === 23)) P[3] = P[2];
+      if (!P.every((point) => point.every(Number.isFinite))) {
+        skipped.set(t, (skipped.get(t) || 0) + 1);
+        return;
+      }
+      chain(m, [P[0], P[1], P[3], P[2]], true, layer, 'hatch', ins);
     } else if (t === 'LWPOLYLINE') {
       const vs = [];
       for (const [c, v] of e.g) { if (c === 10) vs.push([+v, 0, 0]); else if (c === 20 && vs.length) vs[vs.length - 1][1] = +v; else if (c === 42 && vs.length) vs[vs.length - 1][2] = +v; }
-      const closed = (num(e, 70) & 1) === 1;
-      chain(m, polyPts(vs, closed), false, layer, 'poly', ins);
+      poly(vs, (num(e, 70) & 1) === 1);
     } else if (t === 'POLYLINE') {
       const f = num(e, 70);
       if (f & (16 | 64)) { skipped.set('3D mesh', (skipped.get('3D mesh') || 0) + 1); return; }
-      const vs = (e.vertices || []).filter((v) => !(num(v, 70) & 16)).map((v) => [num(v, 10), num(v, 20), num(v, 42)]);
-      chain(m, polyPts(vs, (f & 1) === 1), false, layer, 'poly', ins);
-    } else if (t === 'ARC') chain(m, arcPts(num(e, 10), num(e, 20), num(e, 40), num(e, 50), num(e, 51)), false, layer, 'arc', ins);
+      poly((e.vertices || []).filter((v) => !(num(v, 70) & 16)).map((v) => [num(v, 10), num(v, 20), num(v, 42)]), (f & 1) === 1);
+    } else if (t === 'ARC') {
+      const cx = num(e, 10), cy = num(e, 20), r = num(e, 40), a0 = num(e, 50), a1 = num(e, 51);
+      let sw = ((a1 - a0) % 360 + 360) % 360; if (sw < 1e-9) sw = 360;
+      chain(m, arcPts(cx, cy, r, a0, a1), false, layer, 'arc', ins, arcRec(m, { cx, cy, r, a: a0 * Math.PI / 180, sw: sw * Math.PI / 180 }));
+    }
     else if (t === 'CIRCLE') chain(m, arcPts(num(e, 10), num(e, 20), num(e, 40), 0, 360), false, layer, 'circle', ins);
     else if (t === 'ELLIPSE') {
       const cx = num(e, 10), cy = num(e, 20), mx = num(e, 11), my = num(e, 21), mz = num(e, 31), ratio = num(e, 40, 1);
@@ -364,7 +439,7 @@ export function parseDXF(input, opts = {}) {
       const rot = t === 'MTEXT' && e.g.some(([c]) => c === 11) ? dirOf(m, Math.atan2(num(e, 21), num(e, 11)) * 180 / Math.PI)
         : dirOf(t === 'MTEXT' ? mul(m, ocsOf(e)) : m, num(e, 50)); // dirOf reads only the linear part
       const h = num(e, 40, 1) * scaleOf(m);
-      texts.push({ x, y, h: fin(h) ? h : 0, rot: fin(rot) ? rot : 0, text: s, layer, ins });
+      texts.push({ x, y, h: fin(h) ? h : 0, rot: fin(rot) ? rot : 0, text: s, layer, ins, ...(m[0] * m[3] < m[1] * m[2] ? { mirrored: true } : {}) });
       if (!(texts.length & 1023)) budget();
     } else if (t === 'DIMENSION') {
       const [x1, y1] = apply(m, num(e, 13), num(e, 23)), [x2, y2] = apply(m, num(e, 14), num(e, 24));
@@ -373,7 +448,8 @@ export function parseDXF(input, opts = {}) {
       dims.push({ x1, y1, x2, y2, value: Number.isFinite(value) ? value * scaleOf(m) : Math.hypot(x2 - x1, y2 - y1), text: over && over !== '<>' ? over.replace('<>', '').trim() || over : '', layer });
     } else if (t === 'INSERT') {
       const b = blocks.get(str(e, 2));
-      if (!b) { warnings.push(`block "${str(e, 2)}" is missing`); return; }
+      if (b?.xref && !xrefSeen.has(b.name)) { xrefSeen.add(b.name); notes.push({ code: 'xref', name: b.name }); }
+      if (!b) { notes.push({ code: 'missing-block', name: str(e, 2) }); warnings.push(`block "${str(e, 2)}" is missing`); return; }
       if (depth > 12) { warnings.push(`blocks nested more than 12 deep ("${b.name}")`); return; }
       const cols = Math.max(1, num(e, 70, 1)), rows = Math.max(1, num(e, 71, 1)), dc = num(e, 44), dr = num(e, 45);
       const sx = num(e, 41, 1) || 1, sy = num(e, 42, 1) || 1, rot = num(e, 50);
@@ -396,7 +472,11 @@ export function parseDXF(input, opts = {}) {
   }
   for (const e of entities) emit(e, I, null, -1, 0);
   budget();
-  for (const [t, n] of skipped) warnings.push(`${n} × ${t} skipped`);
+  for (const [type, n] of skipped) {
+    warnings.push(`${n} × ${type} skipped`);
+    notes.push({ code: 'skipped', type, n });
+  }
+  if (paperN) notes.push({ code: 'paper', n: paperN });
 
   // ---- units ----
   const bb = (list) => {
@@ -413,6 +493,7 @@ export function parseDXF(input, opts = {}) {
   }
   const [uname, k] = UNITS[code];
   for (const s of segs) { s.x1 *= k; s.y1 *= k; s.x2 *= k; s.y2 *= k; }
+  for (const arc of arcs) { arc.cx *= k; arc.cy *= k; arc.r *= k; }
   for (const t of texts) { t.x *= k; t.y *= k; t.h *= k; }
   for (const d of dims) { d.x1 *= k; d.y1 *= k; d.x2 *= k; d.y2 *= k; d.value *= k; }
   for (const n of inserts) { n.x *= k; n.y *= k; }
@@ -424,5 +505,5 @@ export function parseDXF(input, opts = {}) {
   const layers = lt.map((l) => ({ name: l.name, color: aciColor(l.aci), off: l.aci < 0, frozen: (l.flags & 1) === 1, n: count.get(l.name) || 0 }));
   for (const name of count.keys()) if (!layers.some((l) => l.name === name)) layers.push({ name, color: '#000000', off: false, frozen: false, n: count.get(name) });
 
-  return { units: { code, name: uname, toM: k, source }, layers, segments: segs, texts, dims, inserts, bbox: bb(segs), warnings };
+  return { units: { code, name: uname, toM: k, source }, layers, segments: segs, texts, dims, inserts, bbox: bb(segs), warnings, notes, arcs };
 }

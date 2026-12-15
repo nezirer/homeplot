@@ -43,7 +43,9 @@ export function moveWalls(plan, wis, d) {
     if (wis.includes(i)) { shift(w, 0); shift(w, 2); return; }
     const g = frame(w);
     if (Math.abs(g.ux * f.uy - g.uy * f.ux) < 0.05) return; // parallel
-    const s0 = inBody(w[0], w[1]), s1 = inBody(w[2], w[3]);
+    // Drawn corners meet on the centre lines. Their offset face endpoints can lie outside the other wall.
+    const joined = (x, y) => inBody(x, y) || inBody(x + g.nx * g.t / 2, y + g.ny * g.t / 2);
+    const s0 = joined(w[0], w[1]), s1 = joined(w[2], w[3]);
     if (s0) shift(w, 0);
     if (s1) shift(w, 2);
   });

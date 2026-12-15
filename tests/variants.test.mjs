@@ -145,3 +145,22 @@ test('create rolls its save back when the index cannot be written', () => {
   assert.throws(() => st.create('B', ls.getItem(STORE)), /quota/);
   assert.deepEqual([...ls.m.keys()], [STORE]);
 });
+
+test('inactive wall shifts preserve shared data and reject stale snapshots or partial writes', () => {
+  const { st, ls } = setup(), original = ls.getItem(STORE);
+  const ids = ['A', 'B'].map((name) => st.create(name, JSON.stringify(design())));
+  const moves = ids.map((variant) => ({ variant, uid: 1, dx: 0.3, dz: -0.1 }));
+  const initial = st.inactiveSnapshot();
+  st.shiftInactive(initial, moves);
+  for (const id of ids) {
+    assert.equal(st.read(id).items[0].x, 1.3);
+    assert.equal(st.read(id).items[0].z, 1.9);
+    assert.equal(JSON.parse(ls.getItem(st.key(id))).notes, undefined);
+  }
+  assert.equal(ls.getItem(STORE), original);
+  assert.throws(() => st.shiftInactive(initial, moves), /changed/);
+  const save = ls.setItem, snapshot = st.inactiveSnapshot();
+  ls.setItem = (k, v) => { if (k === st.key(ids[1])) throw Error('quota'); save(k, v); };
+  assert.throws(() => st.shiftInactive(snapshot, moves), /quota/);
+  assert.deepEqual(st.inactiveSnapshot(), snapshot);
+});

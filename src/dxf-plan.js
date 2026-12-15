@@ -381,6 +381,36 @@ export function floorFor(name) {
   return 'Laminat meşe';
 }
 
+// Pair concentric wall faces before line clustering. Chords of an inner and outer
+// arc have different lengths, so straight-wall overlap tests lose the joins.
+function curvedWalls(segments, arcs) {
+  const groups = new Map(), used = new Set(), pieces = [];
+  for (const id of new Set(segments.map((s) => s.arc))) {
+    const a = arcs?.[id];
+    if (!a) continue;
+    const key = [a.cx, a.cy, Math.cos(a.a0), Math.sin(a.a0), a.sweep].map((x) => Math.round(x * 1000)).join(',');
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push({ ...a, id });
+  }
+  for (const group of groups.values()) {
+    group.sort((a, b) => a.r - b.r);
+    for (let i = 1; i < group.length; i++) {
+      const a = group[i - 1], b = group[i], t = b.r - a.r;
+      if (t < MIN_T - 1e-9 || t > MAX_T + 1e-9) continue;
+      const r = (a.r + b.r) / 2;
+      const n = Math.max(1, Math.min(Math.ceil(a.sweep / (Math.PI / 24)), Math.floor(r * a.sweep / 0.105)));
+      const step = a.sweep / n;
+      for (let j = 0; j < n; j++) {
+        const mid = a.a0 + (j + 0.5) * step, ux = -Math.sin(mid), uy = Math.cos(mid);
+        const s = ux * a.cx + uy * a.cy, half = r * Math.sin(step / 2);
+        pieces.push({ k: -1 - pieces.length, ux, uy, c: -uy * a.cx + ux * a.cy - r * Math.cos(step / 2), s0: s - half, s1: s + half, t });
+      }
+      used.add(a.id); used.add(b.id); i++;
+    }
+  }
+  return { used, pieces };
+}
+
 // ---------- the plan ----------
 export function extractPlan(dxf, opts = {}) {
   const wallSet = new Set(opts.walls || []), doorSet = new Set(opts.doors || []), winSet = new Set(opts.windows || []);
@@ -390,9 +420,24 @@ export function extractPlan(dxf, opts = {}) {
   const isWin = (s) => !isDoor(s) && (winSet.has(s.layer) || (s.ins >= 0 && WINDOW_RE.test(ins[s.ins].name)));
   const singleWidth = Number(opts.singleWidth);
   const single = Number.isFinite(singleWidth) && singleWidth >= 0.05 && singleWidth <= 0.6;
-  const wallSegs = dxf.segments.filter((s) => wallSet.has(s.layer) && !isDoor(s) && !isWin(s) && (!single || ['line', 'poly', 'arc'].includes(s.kind)));
-  const lines = mergeLines(wallSegs);
-  const pieces = single ? lines.map((l) => ({ ...l, t: singleWidth })) : pairLines(lines);
+  const centers = new Set(opts.centers || []);
+  if (single) for (const layer of wallSet) centers.add(layer);
+  for (const layer of centers) wallSet.add(layer);
+  const wallSegs = dxf.segments.filter((s) => wallSet.has(s.layer) && !isDoor(s) && !isWin(s));
+  const double = wallSegs.filter((s) => !centers.has(s.layer));
+  const curves = curvedWalls(double, dxf.arcs);
+  const lines = mergeLines(double.filter((s) => !curves.used.has(s.arc)));
+  const pieces = pairLines(lines).concat(curves.pieces);
+  if (centers.size) {
+    const width = single ? singleWidth : Number(opts.centerWidth ?? 0.1);
+    if (width >= MIN_T && width <= MAX_T) {
+      const offset = lines.length;
+      for (const l of mergeLines(wallSegs.filter((s) => centers.has(s.layer) && ['line', 'poly', 'arc'].includes(s.kind)))) {
+        l.k += offset;
+        lines.push(l); pieces.push({ ...l, t: width });
+      }
+    }
+  }
   const doorSegs = dxf.segments.filter(isDoor), winSegs = dxf.segments.filter(isWin);
   const arcSegs = dxf.segments.filter((s) => s.kind === 'arc' && !wallSet.has(s.layer));
 

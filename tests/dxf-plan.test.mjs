@@ -225,3 +225,14 @@ test('detail drawing on one wall layer (glass, sill, niche) with an OCS-mirrored
   // the mirrored TEXT names the right room
   assert.deepEqual(plan.rooms.map((r) => r[0]), ['Salon', 'Yatak Odası']);
 });
+
+test('concentric millimetre arcs yield one continuous curved wall alongside a centre-line layer', () => {
+  const arc = (r) => [0, 'ARC', 8, 'MUR', 10, 0, 20, 0, 40, r, 50, 0, 51, 90];
+  const d = parseDXF([0, 'SECTION', 2, 'HEADER', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES',
+    ...arc(2000), ...arc(2200), 0, 'LINE', 8, 'AXIS', 10, -4000, 20, 0, 11, -1000, 21, 0, 0, 'ENDSEC', 0, 'EOF', ''].join('\n'));
+  close(d.arcs[1].r, 2.2);
+  const { plan } = extractPlan(d, { walls: ['MUR'], centers: ['AXIS'], centerWidth: 0.15 });
+  assert.equal(plan.faceWalls.filter((w) => w[4] === 0.2).length, 12);
+  assert.equal(plan.faceWalls.filter((w) => w[4] === 0.15).length, 1);
+  assert.ok(checkPlan(plan).ok);
+});

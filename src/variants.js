@@ -106,5 +106,43 @@ export function variantStore(ls, STORE, INDEX = DEFAULT_INDEX) {
     setIndex(x);
     return true;
   }
-  return { index, active, key, shared, read, write, create, rename, setActive, remove };
+  // Take a separate snapshot: reading an inactive design must not acknowledge
+  // concurrent edits to the active design or its shared notes.
+  function inactiveSnapshot() {
+    check(key(bound));
+    return index().list.filter(({ id }) => id !== bound).map(({ id }) => {
+      const raw = ls().getItem(key(id));
+      return { id, raw, items: JSON.parse(raw)?.items || [] };
+    });
+  }
+  function shiftInactive(snapshot, moves) {
+    const changes = [], written = [];
+    const current = inactiveSnapshot();
+    if (current.length !== snapshot.length) throw new VariantConflict('variant list changed');
+    for (const { id, raw } of snapshot) {
+      if (current.find((v) => v.id === id)?.raw !== raw) throw new VariantConflict('variant changed');
+      const deltas = moves.filter((m) => m.variant === id);
+      if (!deltas.length) continue;
+      const data = JSON.parse(raw);
+      for (const { uid, dx, dz } of deltas) {
+        const matches = data.items.filter((it) => it.uid === uid);
+        if (uid == null || matches.length !== 1) throw new VariantConflict('ambiguous fitting');
+        const it = matches[0];
+        it.x = Math.round((it.x + dx) * 1000) / 1000;
+        it.z = Math.round((it.z + dz) * 1000) / 1000;
+      }
+      changes.push({ k: key(id), raw, next: JSON.stringify(data) });
+    }
+    try {
+      for (const change of changes) {
+        if (ls().getItem(change.k) !== change.raw) throw new VariantConflict('variant changed');
+        set(change.k, change.next);
+        written.push(change);
+      }
+    } catch (error) {
+      for (const { k, raw, next } of written.reverse()) if (ls().getItem(k) === next) set(k, raw);
+      throw error;
+    }
+  }
+  return { index, active, key, shared, read, write, create, rename, setActive, remove, inactiveSnapshot, shiftInactive };
 }

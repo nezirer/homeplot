@@ -151,8 +151,9 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
   regions (an L-shaped partition) is split (largest keeps it); a room ≈ one new region (≥ 90 %) is moved onto its faces (coffer/drop
   refitted to the face polygon). Same
   undo step as the wall. "Odaları duvarlardan oluştur" (any project) only adds rooms for closed regions without one
-  (`addMissingRooms`, < 50 % covered); it never renames, moves or deletes a room. Not handled: a region with a free-standing
-  island inside (no holes), rooms of open plans with no closing wall. A drawn wall whose ends lie within 20 cm of a room's boundary and that runs inside it splits the
+  (`addMissingRooms`, < 50 % covered); it never renames, moves or deletes a room. The editor enables `open` for both room operations. A divider at least 0.8 m long can
+  span a gap up to 3 m with a virtual edge. `roomHoles` derives isolated wall outlines for floor and ceiling meshes,
+  label placement and area calculations. A drawn wall whose ends lie within 20 cm of a room's boundary and that runs inside it splits the
   room (`splitRooms`, non-convex safe): the larger part keeps name/floor/opts, the smaller is appended as "<name> 2" (same floor).
   Options per part, in both split paths (splitRooms and roomsAfterDraw): `partOptions(room, polys, line?)` (polys[0] keeps the room):
   `tile`, `trim`, `tray` copied; `coffer`/`drop` rectangles cut to each part (`clipRect`: exact for an axis-aligned line across the
@@ -238,12 +239,13 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
   table, LINE, LWPOLYLINE / POLYLINE (bulges → 7.5° chords), ARC, CIRCLE, ELLIPSE, SPLINE (fit / control points), INSERT
   (nested, rotated, scaled, mirrored, MINSERT; block layer `0` takes the insert's layer), TEXT / MTEXT (formatting
   stripped, `\U+XXXX`), DIMENSION (group 42 measured value). OCS: LWPOLYLINE, 2D POLYLINE, ARC, CIRCLE, INSERT and TEXT go
-  through their extrusion (210/220/230, arbitrary axis algorithm, `ocsMatrix`; (0, 0, -1) = mirrored x), ELLIPSE's minor axis too. Closed straight HATCH polyline/line-edge boundaries are read on their layer and participate only in paired-wall extraction; curved/bulged, open or malformed HATCH paths are skipped with a parser warning. Hatch fill strokes and SOLID entities are not read. Non-finite
+  through their extrusion (210/220/230, arbitrary axis algorithm, `ocsMatrix`; (0, 0, -1) = mirrored x), ELLIPSE's minor axis too. Closed HATCH paths (lines, bulges, circular and elliptic arcs) and SOLID/TRACE outlines participate in paired-wall extraction.
+  Open, malformed or spline HATCH boundaries are skipped with a warning. Fill strokes are ignored. Non-finite
   coordinates are dropped. More than `MAX_SEGS` (200 000) attempted segments + texts (including collapsed segments), or 2 M entity visits (nested MINSERT arrays), throws `DxfError` `toobig`. Paper space is skipped. Out: segments in metres with layer and
   top-level insert index. DWG (magic `AC10xx`) and binary DXF throw `DxfError` codes `dwg` / `binary`; the UI explains
   converting (ODA File Converter, LibreDWG `dwg2dxf`). No conversion code.
-- `extractPlan(dxf, { walls, doors, windows, name, singleWidth? })` (pure, deterministic): steps in the file's header comment.
-  The optional 0.05–0.60 m `singleWidth` treats selected wall-layer lines and arc chords as centre lines of that thickness; it is opt-in in the DXF UI and does not mix with paired-wall extraction. Chords under 10 cm are dropped. Door-swing arcs must be on a separately selected door layer: an arc on a selected wall layer becomes wall chords. Hatch-only layers with uninformative names may require manual selection as walls.
+- `extractPlan(dxf, { walls, doors, windows, name, singleWidth?, centers?, centerWidth? })` (pure, deterministic): steps in the file's header comment.
+  The optional 0.05–0.60 m `singleWidth` treats selected wall-layer lines and arc chords as centre lines of that thickness; the UI also supports per-layer `centers` with a shared `centerWidth` alongside paired layers. Concentric arcs with matching spans are paired before line clustering. Chords under 10 cm are dropped. Door-swing arcs must be on a separately selected door layer: an arc on a selected wall layer becomes wall chords. Hatch-only layers with uninformative names may require manual selection as walls.
   Wall layers → parallel lines 5-60 cm apart → walls (directions cluster across 0°/180°; per stretch between line ends a DP
   pairs the lines present: most pairs, fewest lines left alone (a pair ≤ 40 cm may enclose lines: insulation, glass), then
   nearest; a pair whose lines carry on from next door wins over a shorter local pairing, so a niche back, sill or glass

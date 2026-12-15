@@ -51,7 +51,15 @@ export function initVariants(api) {
       ...actions.map(([t, fn]) => el('button', { textContent: t, onclick: guard(fn), disabled: t === 'Sil' && list.length < 2 })),
     );
   };
-  btn.onclick = (e) => { e.stopPropagation(); if (menu.hidden) { render(); menu.hidden = false; } else close(); };
+  // Keep the menu inside the viewport: shift left from its anchor only as far as needed.
+  const fit = () => {
+    menu.style.left = '0px';
+    const b = box.getBoundingClientRect(), w = menu.offsetWidth, vw = document.documentElement.clientWidth;
+    menu.style.left = Math.min(0, Math.max(8 - b.left, vw - 8 - w - b.left)) + 'px';
+  };
+  btn.onclick = (e) => { e.stopPropagation(); if (menu.hidden) { render(); menu.hidden = false; fit(); } else close(); };
+  box.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menu.hidden) { e.preventDefault(); e.stopPropagation(); close(); btn.focus(); } });
+  addEventListener('resize', () => { if (!menu.hidden) fit(); });
   addEventListener('pointerdown', (e) => { if (!box.contains(e.target)) close(); });
   sync();
 

@@ -28,8 +28,9 @@ test('HATCH reads closed straight polyline and edge paths, and skips unsupported
   const bulge = [...poly]; bulge.splice(bulge.indexOf('20') + 2, 0, '42', '1');
   const curved = [...edge]; curved[curved.indexOf('72') + 1] = 2;
   const d = parseDXF(doc({ ents: [bulge, curved] }));
-  assert.equal(d.segments.length, 0);
-  assert.deepEqual(d.warnings, ['2 × HATCH boundary skipped']);
+  assert.equal(d.segments.length, 27); // semicircle + three straight edges
+  assert.equal(d.segments.filter((s) => s.arc === 0).length, 24);
+  assert.deepEqual(d.warnings, ['1 × HATCH boundary skipped']);
   const mirrored = parseDXF(doc({ header: [['9', '$INSUNITS', '70', 6]], ents: [[...poly, '210', 0, '220', 0, '230', -1]] }));
   assert.equal(Math.min(...mirrored.segments.flatMap((s) => [s.x1, s.x2])), -4);
   const repeated = parseDXF(doc({ header: [['9', '$INSUNITS', '70', 6]],
@@ -219,4 +220,13 @@ test('MINSERT arrays nested in each other stop with a clear error instead of han
     assert.ok(Date.now() - t0 < 5000, 'stops quickly');
   }
   assert.equal(MAX_SEGS, 200000);
+});
+
+test('SOLID and TRACE follow perimeter order and incomplete corners never create walls to the origin', () => {
+  const quad = ['0', 'SOLID', '8', 'W', 10, 1, 20, 2, 11, 5, 21, 2, 12, 1, 22, 3, 13, 5, 23, 3];
+  const triangle = quad.slice(0, -4);
+  triangle[1] = 'TRACE';
+  const d = parseDXF(doc({ header: [9, '$INSUNITS', 70, 6], ents: [quad, triangle, quad.slice(0, -2)] }));
+  assert.deepEqual(d.segments.map(({ x2, y2 }) => [x2, y2]), [[5, 2], [5, 3], [1, 3], [1, 2], [5, 2], [1, 3], [1, 2]]);
+  assert.deepEqual(d.warnings, ['1 × SOLID skipped']);
 });

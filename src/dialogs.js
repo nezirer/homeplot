@@ -19,6 +19,11 @@ export function trapTab(el, e) {
 
 let lastOutside = null; // the element that had focus before a window opened (focus can move in before we hear of the open)
 const open = new Set();
+// Event targets still identify the modal when its own Escape handler has already hidden it.
+const overlays = '[data-modal], #cmp, #viewer, #lightbox, #calib';
+export function overlayOpen(event) {
+  return !!(event?.target.closest?.(overlays) || document.querySelector(`dialog[open], :is(${overlays}):not([hidden])`));
+}
 addEventListener('focusin', (e) => { if (![...open].some((m) => m.contains(e.target))) lastOutside = e.target; }, true);
 
 // Wires one modal (its outer element, the one that gets `hidden`). Idempotent.
