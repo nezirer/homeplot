@@ -35,6 +35,22 @@ export function fittingHost(plan, item) {
   return best?.i ?? -1;
 }
 
+// Fittings hosted by wall wi in every design: [{ name, count }] in variant order; `names` maps variant id -> name.
+// Sinks without a variant (PLAN.defaultItems) count under "Varsayılan yerleşim".
+export function fittingsByVariant(plan, wi, all, names) {
+  const out = new Map();
+  for (const p of [...all.active, ...all.inactive, ...all.defaults]) {
+    if (fittingHost(plan, p) !== wi) continue;
+    const name = p.variant === null ? 'Varsayılan yerleşim' : names[p.variant] || p.variant;
+    out.set(name, (out.get(name) || 0) + 1);
+  }
+  return [...out].map(([name, count]) => ({ name, count }));
+}
+export function blockedText(groups) {
+  const n = groups.reduce((a, g) => a + g.count, 0);
+  return `Bu duvarda ${n} elektrik elemanı var (${groups.map((g) => `${g.name}: ${g.count}`).join(', ')}). Önce taşı ya da sil.`;
+}
+
 // Only the far face moves when thickness changes; return reversible three-coordinate deltas.
 export function electricalThicknessMoves(plan, wi, polys, thickness) {
   const f = frame(plan.faceWalls[wi]), ids = new Set(hostedElectrical(plan, wi, polys)), dt = thickness - f.t;

@@ -10,7 +10,7 @@ import { shiftDefaults, createsOpeningConflict, local, setThickness, moveOpening
 import { pendingKey, planHash, readPending, resolvePending, cleanName } from './projects.js';
 import { roomsAfterDraw, addMissingRooms, addManualRoom } from './rooms-geo.js';
 import * as D from './structure-draw.js';
-import { electricalThicknessMoves, fittingChanges, eligibleElectrical, hostedElectrical } from './electrical.js';
+import { electricalThicknessMoves, fittingChanges, eligibleElectrical, hostedElectrical, fittingsByVariant, blockedText } from './electrical.js';
 import { DOOR_STYLES, WINDOW_STYLES, COLOURS, GLASS, HANDLES, HINGES, SWINGS } from './opening-style.js';
 
 let A; // deps from app.js
@@ -123,6 +123,7 @@ function roomPanel() { // selected room: rename it
 function electricalOn(wi, source = plan(), all = A.electricalPolys()) { if (!all) return null;
   return { active: hostedElectrical(source, wi, all.active), inactive: hostedElectrical(source, wi, [...all.inactive, ...all.defaults]), polys: all.active };
 }
+function wallBlocked(wi, all) { const g = all && fittingsByVariant(plan(), wi, all, A.variantNames()); if (g?.length) A.flash(blockedText(g)); else electricalBlocked(); }
 function electricalBlocked() { A.flash('Bu duvardaki elektrik elemanlarını önce başka bir duvara taşıyın'); }
 function carryMetadata(ids, source, all) {
   return A.carryMetadata(ids).map((m) => {
@@ -362,7 +363,7 @@ let saveNote = ''; // what the last edit did, repeated by the save's flash so "Y
 function deleted(what) { saveNote = `${what} silindi · Geri al (${UNDO_KEY})`; A.flash(saveNote); }
 function delSel() {
   if (sel?.opening != null) { const k = KIND[A.OPENINGS[sel.opening]?.[0]] || 'Açıklık', p = clone(plan()); p.openings.splice(sel.opening, 1); sel = null; commit(p); deleted(k); }
-  else if (sel?.wall != null) { const wi = sel.wall, found = electricalOn(wi); if (!found || found.active.length || found.inactive.length) return electricalBlocked(); const p = deleteWall(plan(), wi); sel = null; commit(p, [], { del: wi, paint: A.paintDelete(wi) }); deleted('Duvar'); }
+  else if (sel?.wall != null) { const wi = sel.wall, found = electricalOn(wi); if (!found || found.active.length || found.inactive.length) return wallBlocked(wi, found && A.electricalPolys()); const p = deleteWall(plan(), wi); sel = null; commit(p, [], { del: wi, paint: A.paintDelete(wi) }); deleted('Duvar'); }
 }
 export function undo() { step(undoS, redoS, -1); }
 export function redo() { step(redoS, undoS, 1); }
@@ -381,7 +382,7 @@ function step(from, to, sign) { // items keep deltas, not positions, so later Ta
   }).map(([uid]) => uid));
   if (removed) {
     const found = electricalOn(e.del ?? next.faceWalls.length, current, all);
-    if (found.active.length || found.inactive.length) return electricalBlocked();
+    if (found.active.length || found.inactive.length) return wallBlocked(e.del ?? next.faceWalls.length, all);
   } else if (next.faceWalls.length === current.faceWalls.length) {
     const moves = checkFittings(current, next, all);
     if (!moves) return;

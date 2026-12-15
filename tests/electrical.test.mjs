@@ -77,3 +77,12 @@ test('opening placement, enlargement and dragging protect fittings, including th
   assert.deepEqual(fittingChanges(source, window, items), []);
   assert.equal(fittingChanges(source, window, [socket('main', 1, 1)]), null);
 });
+test('fittings on a wall are grouped by variant and named in the refusal', async () => {
+  const { fittingsByVariant, blockedText } = await import('../src/electrical.js');
+  const p = (variant, x) => ({ variant, uid: x, rot: 0, poly: [[x, -0.02], [x + 0.08, -0.02], [x + 0.08, -0.005], [x, -0.005]] });
+  const all = { active: [p('main', 1), p('main', 2.5)], inactive: [p('b', 1)], defaults: [] };
+  const g = fittingsByVariant(plan, 0, all, { main: 'Ana', b: 'B' });
+  assert.deepEqual(g, [{ name: 'Ana', count: 2 }, { name: 'B', count: 1 }]);
+  assert.equal(blockedText(g), 'Bu duvarda 3 elektrik elemanı var (Ana: 2, B: 1). Önce taşı ya da sil.');
+  assert.deepEqual(fittingsByVariant(plan, 1, all, {}), []);
+});
