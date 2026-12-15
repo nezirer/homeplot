@@ -130,7 +130,9 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 ## Technical risk TODOs
 
 - [ ] **Render lighting and materials** — Diagnose and fix cases where light-colored furniture appears black in the
-  render while its studio preview is correct. Reproduce with the white sofa in the supplied framing. (Images 16–17)
+  render while its studio preview is correct. Reproduce with the white sofa in the supplied framing. In a follow-up
+  render, individual upholstery panels on the same sofa still appeared black after all 400 samples completed
+  (1600 × 1207 px, 4 min 18 s). (Images 16–17 and follow-up screenshot)
 - [ ] **3D performance** — Profile GPU frame time and memory use on large projects in dollhouse and walk modes.
 - [ ] **AI plan generation** — Compare generated plans with their source images to catch visually incorrect layouts that pass structural validation.
 - [ ] **DXF compatibility** — Test drawings from different CAD tools and layer conventions, then document unsupported cases and improve import feedback.
