@@ -71,6 +71,10 @@
   .chk { display: flex; gap: 6px; align-items: center; margin-top: 10px; color: var(--mute); }
   /* side tabs */
   .sgroup { margin-bottom: 10px; } .sgroup summary { cursor: pointer; font-weight: 600; font-size: 13px; color: var(--mute); margin: 4px 0 6px; }
+  #structCards .card { cursor: pointer; } #structCards .card[draggable=true] { cursor: grab; }
+  #structCards .card.on { color: var(--ink); border-color: var(--acc); background: #fdf0e6; box-shadow: 0 0 0 1px var(--acc); }
+  #structCards .card:hover { border-color: var(--acc); }
+  #structHint { margin: 2px 0 8px; font-size: 12px; color: var(--mute); }
   #structCards .card svg { width: 100%; aspect-ratio: 3 / 2; border-radius: 6px; background: var(--soft); margin-bottom: 3px; color: var(--ink); }
   /* catalog */
   #catSearch { width: 100%; font: inherit; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
@@ -938,7 +942,8 @@
       <ul id="aiHistory"></ul>
     </section>
     <div id="tabStruct" hidden>
-      <h2>Yapı elemanları <small>tıkla ya da duvara sürükle</small></h2>
+      <h2>Yapı elemanları </h2>
+      <p id="structHint">Tıkla ve duvara yerleştir · ya da sürükle</p>
       <div id="structCards"></div>
     </div>
     <div id="tabCat">

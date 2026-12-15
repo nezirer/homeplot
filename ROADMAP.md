@@ -70,6 +70,8 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 
 - **Project gallery and catalog** — Preview and browse saved renders from each project card. Catalog sections
   fold individually. The batch dialog supports photo drops, named cards, pasted lists and a queue count.
+- **Structure sidebar**: Yapı elemanları ordered walls, rooms, doors, windows, passages with counts; cards show the
+  plan symbol, size and a click / drag hint; the card of the running placing / drawing mode stays highlighted until it ends.
 
 ## In progress
 
@@ -113,8 +115,6 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   Explain any gaps in coverage in the panel. (Image 5)
 - [ ] **Layout overflow** — Check for clipped or overflowing panels and controls across viewport sizes, starting with
   the settings dialog. (Image 6)
-- [ ] **Structure sidebar** — Redesign how users find and place doors, windows, passages, walls and rooms. Rework the
-  category hierarchy and cards for click and drag interactions. (Image 7)
 - [ ] **Render framing** — Let users make small camera and framing adjustments directly in the render preview. (Image 8)
 - [ ] **App-wide redesign** — Use the Impeccable skill to redesign the full UI in a distinct, consistent style. (Image 9)
 - [ ] **Project card renders** — Show multiple saved render previews on each project card and keep the gallery accessible

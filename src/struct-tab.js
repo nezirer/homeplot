@@ -2,6 +2,17 @@
 // cards grouped by kind. A click starts the Yapı tool's placing / drawing mode; an opening card dropped on a wall in the
 // plan adds it there. `style` is the opening's optional appearance (opening-style.js). Geometry and saving stay in structure.js.
 export const STRUCT_GROUPS = [
+  { name: 'Duvarlar', cards: [
+    { id: 'wall:0.25', name: 'Dış duvar', wall: 0.25 },
+    { id: 'wall:0.2', name: 'Taşıyıcı duvar', wall: 0.2 },
+    { id: 'wall:0.135', name: 'Tuğla duvar', wall: 0.135 },
+    { id: 'wall:0.1', name: 'İç duvar', wall: 0.1 },
+    { id: 'wall:0.075', name: 'Alçıpan bölme', wall: 0.075 },
+  ] },
+  { name: 'Odalar', cards: [
+    { id: 'room', name: 'Oda çiz', note: 'köşelere tıkla', room: 'draw' },
+    { id: 'rooms', name: 'Odaları duvarlardan oluştur', note: 'eksik odaları ekler', room: 'fill' },
+  ] },
   { name: 'Kapılar', cards: [
     { id: 'D', name: 'İç kapı', dims: { sill: 0, w: 0.9, h: 2.1 } },
     { id: 'D', key: 'D80', name: 'Banyo kapısı', dims: { sill: 0, w: 0.8, h: 2.1 } },
@@ -26,18 +37,8 @@ export const STRUCT_GROUPS = [
     { id: 'P', name: 'Kapısız geçiş', dims: { sill: 0, w: 1.0, h: 2.1 } },
     { id: 'P', key: 'Pwide', name: 'Geniş geçiş', dims: { sill: 0, w: 1.8, h: 2.1 } },
   ] },
-  { name: 'Duvarlar', cards: [
-    { id: 'wall:0.25', name: 'Dış duvar', wall: 0.25 },
-    { id: 'wall:0.2', name: 'Taşıyıcı duvar', wall: 0.2 },
-    { id: 'wall:0.135', name: 'Tuğla duvar', wall: 0.135 },
-    { id: 'wall:0.1', name: 'İç duvar', wall: 0.1 },
-    { id: 'wall:0.075', name: 'Alçıpan bölme', wall: 0.075 },
-  ] },
-  { name: 'Odalar', cards: [
-    { id: 'room', name: 'Oda çiz', note: 'köşelere tıkla', room: 'draw' },
-    { id: 'rooms', name: 'Odaları duvarlardan oluştur', note: 'eksik odaları ekler', room: 'fill' },
-  ] },
 ];
+// Order = what people do first: walls, rooms, then what goes in them.
 export const STRUCT_CARDS = STRUCT_GROUPS.flatMap((g) => g.cards);
 const cm = (v) => String(Math.round(v * 1000) / 10).replace('.', ','); // Turkish decimal comma
 export const sizeText = (c) => c.note || (c.wall ? `kalınlık ${cm(c.wall)} cm` : `${cm(c.dims.w)} × ${cm(c.dims.h)} cm${c.dims.sill ? ` · parapet ${cm(c.dims.sill)}` : ''}`);
@@ -72,23 +73,28 @@ function symbol(c) {
 
 // deps: { $, structure, mode: () => 1|2|3, flash }
 export function initStructTab({ $, structure, mode, flash }) {
+  let active = null; // card whose placing / drawing mode runs (cleared by structure.onBusy when it ends)
   const structOn = () => document.querySelector('#tools [data-tool=struct]').click(); // Yapı on = plan mode too
   const start = (c) => {
-    structOn();
+    structOn(); setActive(c.room === 'fill' ? null : c);
     if (c.room === 'draw') { structure.drawRoom(); flash('Oda çiz: köşelere tıkla, ilk köşeye tıklayınca biter · Esc vazgeç'); return; }
     if (c.room === 'fill') { structure.roomsFromWalls(); return; }
     if (c.wall) structure.drawWalls(c.wall); else structure.place(c.id, c.dims);
     flash(c.wall ? 'Duvar çiz: başlangıca tıkla · Esc bitir' : `Duvara tıkla: ${c.name.toLocaleLowerCase('tr')} oraya eklenir · Esc vazgeç`);
   };
+  const btns = new Map();
+  const setActive = (c) => { active = c; for (const [k, b] of btns) { b.classList.toggle('on', k === c); b.setAttribute('aria-pressed', k === c); } };
+  structure.onBusy((busy) => { if (!busy && active) setActive(null); });
   let dragged = null;
   const root = $('#structCards');
   for (const g of STRUCT_GROUPS) {
     const box = Object.assign(document.createElement('details'), { open: true, className: 'sgroup' });
-    box.append(Object.assign(document.createElement('summary'), { textContent: g.name }));
+    box.append(Object.assign(document.createElement('summary'), { textContent: `${g.name} (${g.cards.length})` }));
     const grid = Object.assign(document.createElement('div'), { className: 'cat-grid' });
     for (const c of g.cards) {
       const b = document.createElement('button');
-      b.className = 'card'; b.type = 'button'; b.draggable = !c.room;
+      b.className = 'card'; b.type = 'button'; b.draggable = !c.room; b.setAttribute('aria-pressed', 'false'); btns.set(c, b);
+      b.title = c.room ? c.name : c.wall ? `${c.name}: tıkla, sonra planda çiz` : `${c.name}: tıkla ve duvara yerleştir, ya da duvara sürükle`;
       b.innerHTML = `<svg viewBox="0 0 48 32" aria-hidden="true">${symbol(c)}</svg><b></b><span></span>`;
       b.querySelector('b').textContent = c.name; b.querySelector('span').textContent = sizeText(c);
       b.onclick = () => start(c);

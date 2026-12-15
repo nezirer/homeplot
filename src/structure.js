@@ -341,7 +341,9 @@ function openingPanel(o) {
   }; });
 }
 function placeAt(p) { const r = addOpening(plan(), placing.kind, p[0], p[1], placing.dims); return r && { o: r.plan.openings[r.index], wall: r.wall, r }; }
-const refresh = () => { draw(); showPanel(); };
+let busyFn = null, wasBusy = false;
+export const onBusy = (fn) => { busyFn = fn; }; // the sidebar card highlight follows placing / drawing mode
+const refresh = () => { draw(); showPanel(); const b = !!(placing || drawing || roomDraw); if (b !== wasBusy) { wasBusy = b; busyFn?.(b); } };
 
 // A drag step changes the data at once but redraws the scene at most once per frame (rebuild = all walls and rooms).
 let rebuildRaf = 0;
