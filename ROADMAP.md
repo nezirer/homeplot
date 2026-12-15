@@ -135,6 +135,8 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   render, individual upholstery panels on the same sofa still appeared black after all 400 samples completed
   (1600 × 1207 px, 4 min 18 s). (Images 16–17 and follow-up screenshot)
 - [ ] **3D performance** — Profile GPU frame time and memory use on large projects in dollhouse and walk modes.
+- [ ] **DXF compatibility** — Import real exports from AutoCAD, LibreCAD, QCAD, FreeCAD, ArchiCAD/Revit and SketchUp
+  and check them against `docs/DXF-COMPAT.md` (its cases are hand-written fixtures, not real exports).
 - [ ] **AI plan generation** — Compare generated plans with their source images to catch visually incorrect layouts that pass structural validation.
 - [ ] **Data durability** — Test design recovery after browser storage is cleared and track backup and restore under the server-side storage work below.
 - [ ] **Distribution** — Revalidate Windows and Linux startup and packaging on `platform/windows-linux` before advertising support.
