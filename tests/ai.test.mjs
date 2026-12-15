@@ -219,6 +219,21 @@ test('model-from-request: a source that reaches outside three.js is refused befo
   assert.ok(!fs.readdirSync(path.join(ROOT, 'models')).some((f) => f.startsWith('zz-')));
 });
 
+test('a failed model job exposes its own request text and photos, token-protected and images only', async () => {
+  const id = (await job({ kind: 'model-from-request', input: { text: 'fake:evil-model zz sehpa', photos: [PNG], w: 1, d: 1, h: 1 } })).id;
+  assert.equal((await until(id)).state, 'failed');
+  assert.equal((await globalThis.fetch(`${base}/api/jobs/${id}/input`)).status, 401);
+  const inp = await (await fetch(`${base}/api/jobs/${id}/input`)).json();
+  assert.deepEqual(inp, { text: 'fake:evil-model zz sehpa', w: 1, d: 1, h: 1, photos: 1 });
+  const img = await fetch(`${base}/api/jobs/${id}/input/1`);
+  assert.equal(img.headers.get('content-type'), 'image/png');
+  assert.equal(Buffer.from(await img.arrayBuffer()).toString('base64'), PNG.split(',')[1]);
+  assert.equal((await fetch(`${base}/api/jobs/${id}/input/2`)).status, 404);
+  assert.equal((await fetch(`${base}/api/jobs/${id}/input/../../input.json`)).status, 404);
+  const plan = (await job({ kind: 'plan-from-image', input: { name: 'zz inp', images: [PNG], hint: 'fake:bad-plan' } })).id;
+  assert.equal((await fetch(`${base}/api/jobs/${plan}/input`)).status, 404); // other kinds keep their inputs private
+});
+
 test('claude-code runner (fake CLI): plan written to the job folder, validated, moved into a new project; cancel kills it',
   async () => {
     fs.chmodSync(FAKE_CLAUDE, 0o755);

@@ -131,6 +131,12 @@ Design: `ARCHITECTURE.md` → AI runners. Code: `ai/` (`config.py` keys and sett
   (its subscription login). No other `*_API_KEY` / `*_TOKEN`: in particular `ANTHROPIC_API_KEY` is never passed to
   `claude`, which would otherwise bill that API key instead of the user's Claude subscription.
 
+### Model job input
+
+- `GET /api/jobs/<id>/input` (token) returns a `model-from-request` job's own input `{ text?, requestText?, w?, d?, h?, category?, photos: number }`;
+  `GET /api/jobs/<id>/input/<1-8>` returns that reference image (JPEG/PNG/WebP). Any other job kind, an unknown job or slot is 404.
+  The failed/cancelled job card in the AI panel shows them beside the error.
+
 ### Catalog references
 
 - `GET /api/catalog/<model>/references` returns `{ photos: number }` for an available drawing record.

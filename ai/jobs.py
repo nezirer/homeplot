@@ -574,6 +574,19 @@ class Manager:
             raise BadInput('catalog drawing reference not found') from None
         return folder, inp, files
 
+    def job_input(self, jid):
+        """A model-from-request job's own input for the failed-job card: (input dict, image file names, folder)."""
+        j = self.get(jid)
+        if not j or j['kind'] != 'model-from-request':
+            raise BadInput('no such model job')
+        folder = os.path.join(self.dir, jid)
+        try:
+            with open(os.path.join(folder, 'input.json'), encoding='utf-8') as f:
+                inp = json.load(f)
+            return inp, sorted(n for n in os.listdir(folder) if REFERENCE_FILE.fullmatch(n)), folder
+        except (OSError, ValueError):
+            raise BadInput('job input not found') from None
+
     def reference_photo(self, mid, number):
         folder, _, files = self.read_reference(mid)
         if not 1 <= number <= len(files):

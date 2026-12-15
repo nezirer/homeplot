@@ -334,6 +334,30 @@ function renderDock() {
   renderCards(dock.querySelector('ul'), list);
 }
 
+// A failed or cancelled model job's own request: its text and reference photos (GET /api/jobs/<id>/input), cached per job.
+const inputs = new Map();
+function showInput(box, id, data) {
+  const text = String(data.text || data.requestText || '').trim();
+  if (text) { const p = document.createElement('p'); p.className = 'jreq'; p.textContent = text.slice(0, 400); p.title = 'Çizim isteği'; box.append(p); }
+  if (data.photos) {
+    const row = document.createElement('div'); row.className = 'jphotos';
+    for (let i = 1; i <= data.photos; i++) {
+      const href = `/api/jobs/${encodeURIComponent(id)}/input/${i}`, a = document.createElement('a'), img = document.createElement('img');
+      Object.assign(a, { href, target: '_blank', rel: 'noopener noreferrer' }); Object.assign(img, { src: href, alt: `İstek fotoğrafı ${i}`, loading: 'lazy' });
+      a.append(img); row.append(a);
+    }
+    box.append(row);
+  }
+}
+function modelInput(j, li) {
+  const box = document.createElement('div'); box.className = 'jin'; li.append(box);
+  if (inputs.has(j.id)) { if (inputs.get(j.id)) showInput(box, j.id, inputs.get(j.id)); return; }
+  inputs.set(j.id, null);
+  fetch(`/api/jobs/${encodeURIComponent(j.id)}/input`).then((r) => (r.ok ? json(r) : null), () => null).then((d) => {
+    if (d) { inputs.set(j.id, d); showInput(box, j.id, d); } else inputs.delete(j.id);
+  });
+}
+
 function renderCards(ul, list) {
   const expanded = new Map([...ul.querySelectorAll('details[open]')].map((d) => [d.closest('.job').dataset.id, d.querySelector('pre').scrollTop]));
   const focusId = document.activeElement?.closest?.('.job')?.dataset.id, focusA = document.activeElement?.dataset?.a;
@@ -385,6 +409,7 @@ function renderCards(ul, list) {
       cause.textContent = raw.replace(/^.*?did not pass validation: /i, '').slice(0, 240);
       li.append(cause);
     }
+    if (j.kind === 'model-from-request' && (j.state === 'failed' || j.state === 'cancelled')) modelInput(j, li);
     const detail = () => page === 'app' ? [
       'İş · ' + j.id, 'Proje · ' + (j.project || j.result?.project || 'Yeni proje'),
       j.started && 'Başlangıç · ' + stamp(j.started), j.finished && 'Bitiş · ' + stamp(j.finished),

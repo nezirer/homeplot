@@ -318,6 +318,7 @@ Design: `ARCHITECTURE.md` → AI runners; HTTP: `docs/API.md` → AI jobs.
   and state. It shows Claude usage windows, settings, job timing and logs. Only an explicit probe uses the subscription
   to check limits. Cards: kind · `title`, Turkish error
   (`errorText`, raw text under "Ayrıntı"), "Projeyi aç", fix-notes "Önceki plana dön" (`POST /api/jobs/<id>/undo`), failed/cancelled
+  model jobs show their request text and photos (`GET /api/jobs/<id>/input[/<n>]`, `showInput`), failed/cancelled
   plan jobs "Yeniden dene" (the dialog again with the same images, hint and scale; inputs kept in memory by the page that sent them).
   Running cards show `job.progress` (`jobProgress`: step n/of, stage, Claude's current tool call from the CLI's
   stream-json, elapsed time, a bar), never the raw log line. `#claudeLimit` under "Katalog istekleri" shows the
