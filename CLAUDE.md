@@ -288,7 +288,7 @@ Design: `ARCHITECTURE.md` → AI runners; HTTP: `docs/API.md` → AI jobs.
   sources, the meta whitelist (= `models/meta.mjs`), `slug()` (= `projects.js` slug, `tests/models-sandbox.test.mjs` runs both).
   `ai/jobs.py`: one worker thread, jobs in memory (last 50) and in `jobs/<id>/` (gitignored, 0700, ids from `secrets`);
   kinds `plan-from-image` (new project only, never `ev`/existing), `model-from-request` (regex first filter, then the
-  sandboxed build, metadata whitelist, and geometry fitted to its catalog dimensions; then up to `REVIEW_ROUNDS` (2) review rounds: `ai/render.py` renders the
+  sandboxed build, metadata whitelist, and geometry fitted to its catalog dimensions; then up to `REVIEW_ROUNDS` (2) review rounds within the job's 2-minute limit (`MODEL_DEADLINE`, env `HOMEPLOT_MODEL_DEADLINE`; the runners' `cancelled()` is `Manager.stop`; rounds need a quarter of it left; a timeout in review keeps the last good build, before that the job fails `model time limit exceeded`): `ai/render.py` renders the
   GLB in headless Chrome (`ai/render.html`, four views, file:// page, three.js from the CDN; `HOMEPLOT_CHROME` = path or `off`,
   tests use `tests/fixtures/ai/fake-chrome.mjs`), prompt `model-review.md` shows it beside the photos, a changed source is
   rebuilt and checked the same way, anything failing keeps the last good build; id = slug of the built `meta.name`; a GLB

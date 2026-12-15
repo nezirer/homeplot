@@ -6,6 +6,7 @@
 //   fake:escape        try to leave the work folder: plant a validator, settings, write into the repo; then a bad plan
 //   fake:model=<name>  write tests/fixtures/models/<name>.mjs (with __MARKER__ = the path after "marker=") as the model
 //   fake:limit         also print a rate_limit_event line (usage limit), like the real CLI (the limit probe always does)
+//   fake:reviewslow    sleep 30 s in a review round only (model time limit test)
 //   fake:review        model review rounds: the first one adds a `// reviewed` line to the source, later ones change nothing
 // Plan jobs get the plan fixture; fix-notes gets its plan.json edited (wallH 2.6) with a report in `notes`.
 import fs from 'node:fs';
@@ -103,6 +104,7 @@ if (prompt.includes('fake:limit') || prompt.includes('Reply with the single word
 if (prompt.includes('Reply with the single word ok')) done(true, 'ok');
 const reviewOut = prompt.match(/edit (\S+\.mjs) \(change no other file\)/)?.[1];
 if (reviewOut) {
+  if (prompt.includes('fake:reviewslow')) await new Promise((r) => setTimeout(r, 30000));
   const src = fs.readFileSync(path.join(cwd, reviewOut), 'utf8');
   const shot = fs.readdirSync(cwd).some((n) => /^render-\d\.png$/.test(n));
   if (prompt.includes('fake:review') && shot && !src.includes('// reviewed')) write(reviewOut, src + '// reviewed\n');

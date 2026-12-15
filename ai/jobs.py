@@ -17,6 +17,8 @@ KINDS = ('plan-from-image', 'model-from-request', 'fix-notes')
 NOTES_MAX, NOTE_PHOTOS = 50000, 12  # fix-notes input: the notes text and photos the browser sends
 NOTE_PHOTO = re.compile(r'^n\d+-[A-Za-z0-9_-]{0,80}\.jpg$')
 REVIEW_ROUNDS = 2  # model-from-request: render + compare + fix rounds after the first build (ai/render.py)
+MODEL_DEADLINE = 120  # seconds for a whole model-from-request job (draw + review); env HOMEPLOT_MODEL_DEADLINE (tests)
+TIMEOUT_ERROR = 'model time limit exceeded'  # job.error; ai-ui-logic.js errorText turns it into Turkish
 IMAGE_MAX = 7 * 1024 * 1024  # 4 images as base64 (4 x 9.4 MB) stay under serve.py JOBS_MAX (40 MB)
 DATA_URL = re.compile(r'^data:image/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=\s]+)$')
 SIGS = {'jpeg': (b'\xff\xd8\xff',), 'png': (b'\x89PNG',), 'webp': (b'RIFF',)}
@@ -713,13 +715,22 @@ class Manager:
                 pass
             except Exception as e:  # any failure ends the job, never the worker
                 if not priv['cancel'].is_set():
-                    msg = str(e) or type(e).__name__
+                    msg = TIMEOUT_ERROR if self.late(priv) else str(e) or type(e).__name__
                     self.log(jid, 'failed: ' + msg)
                     self.finish(jid, state='failed', error=msg)
 
     def check_cancel(self, priv):
         if priv['cancel'].is_set():
             raise Cancelled()
+
+    @staticmethod
+    def late(priv):
+        """True once a job with a deadline (model-from-request) is past it."""
+        return priv.get('deadline') is not None and time.monotonic() >= priv['deadline']
+
+    def stop(self, priv):
+        """What the runners poll as `cancelled()`: a cancel or the job's deadline."""
+        return priv['cancel'].is_set() or self.late(priv)
 
     def prompt(self, kind, values):
         p = os.path.join(self.root, 'ai', 'prompts', kind + '.md')
@@ -766,6 +777,8 @@ class Manager:
         while t.is_alive():
             t.join(0.2)
             self.check_cancel(priv)
+            if self.late(priv):
+                raise TimeoutError(TIMEOUT_ERROR)  # the call is abandoned like a cancel
         self.check_cancel(priv)
         if 'e' in box:
             raise box['e']
@@ -783,16 +796,16 @@ class Manager:
             if priv['cancel'].is_set():
                 claude_code.kill(p)
         try:
-            return claude_code.run(prompt, work, priv['cancel'].is_set, lambda s: self.log(j['id'], s), started=started, model=j.get('model'),
+            return claude_code.run(prompt, work, lambda: self.stop(priv), lambda s: self.log(j['id'], s), started=started, model=j.get('model'),
                                    activity=lambda tool, target: self.progress(j['id'], activity={'tool': tool, 'target': target}))
         finally:
             priv.pop('proc', None)
 
     def run_cli(self, j, priv, prompt, work, images=()):
         if j['runner'] == 'codex':
-            return codex_cli.run(prompt, work, priv['cancel'].is_set, lambda s: self.log(j['id'], s), images, model=j.get('model'))
+            return codex_cli.run(prompt, work, lambda: self.stop(priv), lambda s: self.log(j['id'], s), images, model=j.get('model'))
         if j['runner'] == 'gemini':
-            return gemini_cli.run(prompt, work, priv['cancel'].is_set, lambda s: self.log(j['id'], s), model=j.get('model'))
+            return gemini_cli.run(prompt, work, lambda: self.stop(priv), lambda s: self.log(j['id'], s), model=j.get('model'))
         return self.run_claude(j, priv, prompt, work)
 
     def keep(self, jid, work, name, as_name=None):
@@ -1077,6 +1090,11 @@ class Manager:
         jid, inp = j['id'], priv['input']
         self._current.id = jid
         d = os.path.join(self.dir, jid)
+        try:
+            limit = float(os.environ.get('HOMEPLOT_MODEL_DEADLINE') or MODEL_DEADLINE)
+        except ValueError:
+            limit = MODEL_DEADLINE
+        priv['limit'], priv['deadline'] = limit, time.monotonic() + limit
         first = (inp.get('requestText') or inp.get('text') or '').split('\n')[0]
         name = re.sub(r'^\d+\.\s*(\[[^\]]*\]\s*)?', '', first).split(' · ')[0]
         taken = self.taken_model_ids()
@@ -1112,7 +1130,8 @@ class Manager:
                 priv['proc'] = p
                 if priv['cancel'].is_set():
                     claude_code.kill(p)
-            meta, glb, got, out, errs = sandbox.build_model(self.root, src, os.path.join(d, 'build'), started=started)
+            meta, glb, got, out, errs = sandbox.build_model(self.root, src, os.path.join(d, 'build'), started=started,
+                                                            timeout=max(5, min(180, priv['deadline'] - time.monotonic())))
             priv.pop('proc', None)
             self.check_cancel(priv)
             if out:
@@ -1184,9 +1203,12 @@ class Manager:
         mid = values['MODEL_ID']
         for rnd in range(1, REVIEW_ROUNDS + 1):
             self.check_cancel(priv)
+            if priv['deadline'] - time.monotonic() < priv['limit'] / 4:  # a round needs a render and a model call
+                self.log(jid, f'review {rnd} skipped: not enough time left, keeping the previous model')
+                return
             png, steps = f'render-{rnd}.png', 3 + 2 * REVIEW_ROUNDS
             self.progress(jid, 'render', 1 + 2 * rnd, steps, round=rnd, rounds=REVIEW_ROUNDS)
-            why = render.render(built['glb'], os.path.join(d, png), cancelled=priv['cancel'].is_set)
+            why = render.render(built['glb'], os.path.join(d, png), cancelled=lambda: self.stop(priv))
             self.check_cancel(priv)
             if why:
                 self.log(jid, f'review skipped: {why}')

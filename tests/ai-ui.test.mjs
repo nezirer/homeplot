@@ -39,6 +39,7 @@ test('Gemini is honored for notes and is the fallback CLI when Claude Code and C
   fallback.runners.gemini = { available: true };
   assert.deepEqual(runnerStatus(fallback, 'plan-from-image'), { usable: true, runner: 'gemini' });
   assert.deepEqual(runnerStatus(fallback, 'fix-notes'), { usable: true, runner: 'gemini' });
+  assert.match(errorText('model time limit exceeded').text, /2 dakika/);
   assert.match(errorText('Gemini CLI failed; check its installation and run agy login').text, /agy login/);
   assert.match(errorText('Gemini CLI is not installed or does not support the required flags').text, /Gemini CLI/);
 });

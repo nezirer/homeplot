@@ -639,6 +639,33 @@ test('model-from-request (claude-code): render + review rounds, then installed u
     }
   });
 
+test('model-from-request: the time limit fails a slow drawing and keeps the last good build when a review runs out',
+  { skip: !sandboxed && 'node without --permission' }, async () => {
+    fs.chmodSync(FAKE_CLAUDE, 0o755);
+    const chrome = path.join(ROOT, 'tests', 'fixtures', 'ai', 'fake-chrome.mjs');
+    fs.chmodSync(chrome, 0o755);
+    const manifest = path.join(ROOT, 'models', 'models.json'), before = fs.existsSync(manifest) ? fs.readFileSync(manifest) : null;
+    let mid;
+    const run = async (s, text) => until((await (await fetch(s.base + '/api/jobs', { method: 'POST', body: JSON.stringify({
+      kind: 'model-from-request', runner: 'claude-code', input: { text, w: 0.8, d: 0.4, h: 0.5 } }) })).json()).id, undefined, s.base);
+    try {
+      const t0 = Date.now();
+      const s1 = await start(FAKE_CLAUDE, path.join(TMP, 'jobs-limit1'), { HOMEPLOT_MODEL_DEADLINE: '2' });
+      const failed = await run(s1, 'zz yavaş fake:slow');
+      assert.equal(failed.state, 'failed');
+      assert.equal(failed.error, 'model time limit exceeded');
+      assert.ok(Date.now() - t0 < 20000);
+      const s2 = await start(FAKE_CLAUDE, path.join(TMP, 'jobs-limit2'), { HOMEPLOT_MODEL_DEADLINE: '7', HOMEPLOT_CHROME: chrome });
+      const kept = await run(s2, 'zz sınır fake:review fake:reviewslow');
+      assert.equal(kept.state, 'done', JSON.stringify(kept));
+      mid = kept.result.model;
+      assert.match(kept.log.map((l) => l.text ?? l).join('\n'), /review 1 failed, keeping the previous model|review 1 skipped|did not finish|cancelled/);
+    } finally {
+      if (mid) for (const f of [`src/${mid}.mjs`, `${mid}.glb`]) fs.rmSync(path.join(ROOT, 'models', f), { force: true });
+      if (before) fs.writeFileSync(manifest, before); else fs.rmSync(manifest, { force: true });
+    }
+  });
+
 test('restart: a job that stopped while installing has its half-made project and build folder removed; job ids and folders are private', async () => {
   const jobs = path.join(TMP, 'jobs-restart'), id = '20260101-000000-zzrest', pid = `zz-test-ai-rest-${process.pid}`;
   fs.mkdirSync(path.join(jobs, id), { recursive: true });

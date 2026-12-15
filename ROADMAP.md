@@ -71,6 +71,9 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - **Project gallery and catalog** — Preview and browse saved renders from each project card. Catalog sections
   fold individually. The batch dialog supports photo drops, named cards, pasted lists and a queue count.
 
+- **Model generation time** — A model drawing job has a two-minute limit (`MODEL_DEADLINE`, env
+  `HOMEPLOT_MODEL_DEADLINE`): reviews start only with a quarter of it left and a timeout there keeps the last good build.
+
 ## In progress
 
 - **AI runners**: jobs API, Claude Code, Codex and Gemini headless runners (subscriptions), model API runner (Anthropic,
@@ -107,8 +110,6 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - [ ] **Completed model jobs** — Show previews of the products each job generated and link to their catalog entries. (Image 1)
 - [ ] **Failed model jobs** — Show the reference photos and original drawing request alongside the error and log. (Image 2)
 - [ ] **Dropdowns** — Replace dropdowns across the app with a consistent, keyboard-accessible design. (Image 3)
-- [ ] **Model generation time** — Bring drawing and review together within 1–2 minutes. Enforce a two-minute maximum
-  and report timeouts clearly. The example job was still reviewing its output after six minutes. (Image 4)
 - [ ] **Usage limits** — Show Codex, Gemini and API usage or quota alongside Claude where the provider exposes it.
   Explain any gaps in coverage in the panel. (Image 5)
 - [ ] **Layout overflow** — Check for clipped or overflowing panels and controls across viewport sizes, starting with
