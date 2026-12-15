@@ -76,10 +76,11 @@ export function initStructTab({ $, structure, mode, flash }) {
   let active = null; // card whose placing / drawing mode runs (cleared by structure.onBusy when it ends)
   const structOn = () => document.querySelector('#tools [data-tool=struct]').click(); // Yapı on = plan mode too
   const start = (c) => {
-    structOn(); setActive(c.room === 'fill' ? null : c);
-    if (c.room === 'draw') { structure.drawRoom(); flash('Oda çiz: köşelere tıkla, ilk köşeye tıklayınca biter · Esc vazgeç'); return; }
+    structOn(); setActive(null);
+    if (c.room === 'draw') { structure.drawRoom(); setActive(c); flash('Oda çiz: köşelere tıkla, ilk köşeye tıklayınca biter · Esc vazgeç'); return; }
     if (c.room === 'fill') { structure.roomsFromWalls(); return; }
     if (c.wall) structure.drawWalls(c.wall); else structure.place(c.id, c.dims);
+    setActive(c); // after the mode starts: ending the previous mode on the way clears the highlight
     flash(c.wall ? 'Duvar çiz: başlangıca tıkla · Esc bitir' : `Duvara tıkla: ${c.name.toLocaleLowerCase('tr')} oraya eklenir · Esc vazgeç`);
   };
   const btns = new Map();
