@@ -188,6 +188,11 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
   the centred studio (`#rpStudio`). It shows a raster camera preview, a gallery, light controls, window views and
   saved camera angles. The studio footer selects output quality and displays the dimensions and sample count.
   The studio suppresses the main view's frame loop and shortcuts until it closes.
+- Framing in the preview (`#rpStage`, pure maths in `frame-geo.js`, tested): drag = orbit (3D) / look (Gez), Shift or
+  right-drag = pan, wheel / pinch = dolly (3D) or field of view (Gez, 30-110), focused stage: arrows nudge 1.5 deg,
+  Shift+arrows pan, `+` `-` zoom, `0` or `#rpReset` (↺ Sıfırla) = back to the pose the studio opened with. It moves the
+  real active camera, so Render al and saved views use it; the main view KEEPS the adjusted camera when the studio
+  closes (same as "Kamerayı ayarla"; undo is ↺ before closing). Touch: one-finger drag, two-finger pinch.
 - "Render al" opens a progress modal with its own WebGLRenderer and WebGLPathTracer, using a detached camera.
   The output preserves the main view's aspect ratio and uses the selected resolution. It saves automatically at
   the target sample count. "Bitir ve kaydet" saves as soon as at least one full sample is available. Vazgeç / Esc

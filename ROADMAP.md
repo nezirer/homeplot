@@ -6,6 +6,7 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 
 - **Home model**: walls at real thickness, doors with swing, windows, glazed balcony doors, parapets, rooms with floor
   materials, ceilings (coffers, drops, beams), a made-up sample flat as the default project.
+- **Render framing**: drag, pan, wheel/pinch zoom, arrow keys and a reset button directly on the render studio's preview.
 - **Views**: 2D plan, 3D dollhouse with lowered walls, first-person walk with collisions.
 - **Yapı (structure) tool**: move walls (doors, windows, rooms and furniture follow), change thickness, draw walls
   (splits rooms, with their ceiling options and floor choice), add/remove doors and windows (never overlapping, also
@@ -115,7 +116,6 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   the settings dialog. (Image 6)
 - [ ] **Structure sidebar** — Redesign how users find and place doors, windows, passages, walls and rooms. Rework the
   category hierarchy and cards for click and drag interactions. (Image 7)
-- [ ] **Render framing** — Let users make small camera and framing adjustments directly in the render preview. (Image 8)
 - [ ] **App-wide redesign** — Use the Impeccable skill to redesign the full UI in a distinct, consistent style. (Image 9)
 - [ ] **Project card renders** — Show multiple saved render previews on each project card and keep the gallery accessible
   from there. (Image 10)

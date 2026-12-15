@@ -509,7 +509,10 @@
   #rpStudio small { color: var(--mute); font-size: 12px; }
   .rs-frame { background: var(--panel); border: 1px solid var(--line); border-radius: 15px; overflow: hidden; }
   .rs-stage { height: clamp(185px, 40vh, 460px); display: grid; place-items: center; background: #202a28; }
-  #rpPreview { display: block; width: 100%; height: 100%; object-fit: contain; min-height: 0; }
+  .rs-stage { touch-action: none; cursor: grab; }
+  .rs-stage:active { cursor: grabbing; }
+  .rs-stage:focus-visible { outline: 3px solid #7fd4c1; outline-offset: -3px; }
+  #rpPreview { user-select: none; -webkit-user-drag: none; display: block; width: 100%; height: 100%; object-fit: contain; min-height: 0; }
   .rs-frame-bar, .rs-gallery-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
   .rs-frame-bar { padding: 12px 14px; }
   .rs-gallery-head { margin: 22px 0 10px; }
@@ -1075,8 +1078,8 @@
       <div class="rs-body">
         <div class="rs-main">
           <section aria-labelledby="rpFrameTitle" class="rs-frame">
-            <div class="rs-stage"><img id="rpPreview" alt="Render alınacak kamera açısı"></div>
-            <div class="rs-frame-bar"><div><h3 id="rpFrameTitle">Render kadrajı</h3><small id="rpFrameInfo"></small></div><button type="button" id="rpAdjust">Kamerayı ayarla</button></div>
+            <div class="rs-stage" id="rpStage" tabindex="0" role="group" aria-label="Kadraj: sürükle = bak, Shift veya sağ tuşla sürükle = kaydır, tekerlek = yakınlaş, oklar = küçük ayar, + − = yakınlaş, 0 = sıfırla"><img id="rpPreview" alt="Render alınacak kamera açısı" draggable="false"></div>
+            <div class="rs-frame-bar"><div><h3 id="rpFrameTitle">Render kadrajı</h3><small id="rpFrameInfo"></small></div><div class="row"><button type="button" id="rpReset" aria-label="Kadrajı stüdyo açıldığındaki haline döndür" title="Kadrajı sıfırla (0)">↺ Sıfırla</button><button type="button" id="rpAdjust">Kamerayı ayarla</button></div></div>
           </section>
           <div class="rs-gallery-head"><h3>Renderlarım</h3><small id="rpCount"></small></div>
           <div id="rpGallery"></div>

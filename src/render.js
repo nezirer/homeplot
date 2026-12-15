@@ -1,4 +1,5 @@
 // Render studio: camera preview, gallery and lighting, with a separate renderer for path-traced output.
+import { orbit as fOrbit, pan as fPan, zoom as fZoom, mPerPx } from './frame-geo.js';
 import * as THREE from 'three';
 import { ask } from './dialogs.js';
 import { sunVector } from './sun.js';
@@ -458,6 +459,7 @@ export function initRender(ctx) {
     studio.hidden = !open;
     $('#ptBtn').classList.toggle('on', open);
     if (open) {
+      openPose = livePose(); // ↺ target
       refreshPreview(); renderViews(); syncLight(); loadGallery(); readPhotoInfo();
     } else invalidate();
   }
@@ -528,11 +530,58 @@ export function initRender(ctx) {
     cv.getContext('2d').drawImage(src, 0, 0, cv.width, cv.height);
     return cv.toDataURL('image/jpeg', width > THUMB_W ? 0.88 : 0.7); // ~5 KB
   }
-  function pose() { // the current camera as { mode, pos, target, fov, zoom }; goView() restores it
+  function livePose(round = r3) { // the current camera as { mode, pos, target, fov, zoom }; goView() restores it
     const c = activeCam(), ctl = activeCtl();
     const target = ctl ? ctl.target.clone() : c.getWorldDirection(new THREE.Vector3()).add(c.position); // walk: a point ahead
-    return { mode: getMode(), pos: r3(c.position.toArray()), target: r3(target.toArray()), fov: c.fov, zoom: +c.zoom.toFixed(3) };
+    return { mode: getMode(), pos: round(c.position.toArray()), target: round(target.toArray()), fov: c.fov, zoom: +c.zoom.toFixed(3) };
   }
+  const pose = () => livePose();
+
+  // ---------- framing in the preview: the studio camera IS the main camera, so Render al and saved views use it ----------
+  // Decision: the main view keeps the adjusted camera when the studio closes (like Kamerayı ayarla); ↺ returns to the pose the studio opened with.
+  let openPose = null, previewQ = 0;
+  const queuePreview = () => previewQ ||= requestAnimationFrame(() => { previewQ = 0; refreshPreview(); });
+  function frame(fn) { // fn(pose) -> new pose (frame-geo.js); a running render keeps its own detached camera
+    const m = getMode();
+    if (m === 1 || busy || ptOn) return;
+    const cur = livePose((a) => a), nxt = fn(cur, m);
+    goView({ ...cur, ...nxt }); queuePreview();
+  }
+  const stage = $('#rpStage'), RAD = Math.PI / 180;
+  const pointers = new Map(); let pinch = 0;
+  stage.addEventListener('pointerdown', (e) => {
+    stage.focus(); stage.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, pan: e.shiftKey || e.button === 2 });
+    if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); } else pinch = 0;
+  });
+  stage.addEventListener('pointermove', (e) => {
+    const p = pointers.get(e.pointerId); if (!p) return;
+    const dx = e.clientX - p.x, dy = e.clientY - p.y, h = stage.clientHeight;
+    p.x = e.clientX; p.y = e.clientY;
+    if (pointers.size === 2) { // pinch: spread = closer
+      const [a, b] = [...pointers.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinch && d) frame((c, m) => fZoom(c, m, d / pinch));
+      pinch = d; return;
+    }
+    if (p.pan) frame((c) => fPan(c, -dx * mPerPx(c, h), dy * mPerPx(c, h)));
+    else frame((c, m) => fOrbit(c, m, (dx / h) * Math.PI * 0.8, (dy / h) * Math.PI * 0.8));
+  });
+  const endPtr = (e) => { pointers.delete(e.pointerId); pinch = 0; };
+  stage.addEventListener('pointerup', endPtr); stage.addEventListener('pointercancel', endPtr);
+  stage.addEventListener('contextmenu', (e) => e.preventDefault());
+  stage.addEventListener('wheel', (e) => { e.preventDefault(); frame((c, m) => fZoom(c, m, Math.exp(-e.deltaY * 0.0015))); }, { passive: false });
+  const resetFrame = () => { if (openPose) { goView(openPose); queuePreview(); } };
+  stage.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (dir) frame((c, m) => (e.shiftKey ? fPan(c, dir[0] * 0.05, -dir[1] * 0.05) : fOrbit(c, m, dir[0] * 1.5 * RAD, dir[1] * 1.5 * RAD)));
+    else if (e.key === '+' || e.key === '=') frame((c, m) => fZoom(c, m, 1.1));
+    else if (e.key === '-') frame((c, m) => fZoom(c, m, 1 / 1.1));
+    else if (e.key === '0') resetFrame();
+    else return;
+    e.preventDefault(); e.stopPropagation();
+  });
+  $('#rpReset').onclick = resetFrame;
   function addView() {
     const vs = views();
     if (vs.length >= MAX_VIEWS) return flash(`En fazla ${MAX_VIEWS} bakış açısı; önce birini sil.`);
