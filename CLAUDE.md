@@ -368,6 +368,7 @@ wrote, then commit and push `models/`.
 ## Conventions
 
 - Plan coords: metres, +y up on the plan; three.js uses (x, height, −y). `WALL_H` = plan `wallH` (2.7 m for the sample).
+- Selects: every native `<select>` (also JS-built) gets the shared rule at the end of `index.html`'s style block (chevron, focus ring, `appearance: base-select` picker under `@supports`). Do not add per-select `background:` shorthands (they wipe the chevron; use `background-color`); the header's `#varMenu` / `#fileMenu` match the picker panel (radius 10, 4 px padding, 7 × 10 px items).
 - Shortcuts carry a `shortcut: <limit>, <when to upgrade>` comment.
 - The main view draws on demand (app.js loop): input events, camera moves, canvas size changes, `measure.update()` returning
   true and `buildItem`/`buildWalls`/`rebuildStructure`/`resize` trigger a frame, plus a 1 s heartbeat. Code that changes the

@@ -71,6 +71,10 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - **Project gallery and catalog** — Preview and browse saved renders from each project card. Catalog sections
   fold individually. The batch dialog supports photo drops, named cards, pasted lists and a queue count.
 
+- **Dropdowns and overflow** — Every native select shares one style (chevron, focus ring, disabled) and uses
+  Chrome's customizable picker where `appearance: base-select` exists; the variants and file menus match its panel.
+  Panels and dialogs were checked from 1280 to 360 px wide and the clipped ones fixed.
+
 ## In progress
 
 - **AI runners**: jobs API, Claude Code, Codex and Gemini headless runners (subscriptions), model API runner (Anthropic,
@@ -106,13 +110,10 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 
 - [ ] **Completed model jobs** — Show previews of the products each job generated and link to their catalog entries. (Image 1)
 - [ ] **Failed model jobs** — Show the reference photos and original drawing request alongside the error and log. (Image 2)
-- [ ] **Dropdowns** — Replace dropdowns across the app with a consistent, keyboard-accessible design. (Image 3)
 - [ ] **Model generation time** — Bring drawing and review together within 1–2 minutes. Enforce a two-minute maximum
   and report timeouts clearly. The example job was still reviewing its output after six minutes. (Image 4)
 - [ ] **Usage limits** — Show Codex, Gemini and API usage or quota alongside Claude where the provider exposes it.
   Explain any gaps in coverage in the panel. (Image 5)
-- [ ] **Layout overflow** — Check for clipped or overflowing panels and controls across viewport sizes, starting with
-  the settings dialog. (Image 6)
 - [ ] **Structure sidebar** — Redesign how users find and place doors, windows, passages, walls and rooms. Rework the
   category hierarchy and cards for click and drag interactions. (Image 7)
 - [ ] **Render framing** — Let users make small camera and framing adjustments directly in the render preview. (Image 8)
