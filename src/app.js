@@ -188,7 +188,12 @@ sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);
 sun.shadow.normalBias = 0.02;
 Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, far: 40 });
+function fitSunShadow() { // the shadow box must hold the whole plan (a 25 m flat lost its far shadows with a fixed +-11 m); 4096 px stays
+  const r = Math.max(11, Math.hypot(BOX[1] - BOX[0], BOX[3] - BOX[2]) / 2 + 1), c = sun.shadow.camera;
+  Object.assign(c, { left: -r, right: r, top: r, bottom: -r, far: 30 + r }); c.updateProjectionMatrix();
+}
 sun.shadow.bias = -0.0005;
+fitSunShadow();
 scene.add(sun, sun.target);
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshStandardMaterial({ color: '#dde2e6' }));
 ground.rotation.x = -Math.PI / 2; ground.position.y = -0.06; ground.receiveShadow = true;
@@ -908,12 +913,32 @@ function dropItemObj(uid) {
   o.traverse((x) => x.element?.remove()); // CSS2D labels (lock pin): three only fires 'removed' on the group, not on its children
   if (o.userData.ownGeo) o.traverse((x) => x.geometry?.dispose());
 }
+// Draw calls: a built-in item is dozens of small boxes. Merge the ones that share a material, shadow flags and vertex
+// layout into one mesh (geometry baked into the item's frame): 1437 -> ~600 meshes for 300 items. Kept as is: GLB clones.
+function mergeItemMeshes(g) {
+  g.updateMatrixWorld(true);
+  const by = new Map();
+  g.traverse((o) => {
+    if (!o.isMesh || o.isInstancedMesh || Array.isArray(o.material) || o.parent?.isLight) return;
+    const k = [o.castShadow, o.receiveShadow, o.renderOrder, Object.keys(o.geometry.attributes).join(), !!o.geometry.index].join('|');
+    let m = by.get(o.material); if (!m) by.set(o.material, m = new Map());
+    m.set(k, [...(m.get(k) || []), o]);
+  });
+  for (const [mat, groups] of by) for (const ms of groups.values()) {
+    if (ms.length < 2) continue;
+    const merged = mergeGeometries(ms.map((o) => o.geometry.clone().applyMatrix4(o.matrixWorld)));
+    if (!merged) continue;
+    ms.forEach((o) => { o.removeFromParent(); o.geometry.dispose(); });
+    const n = new THREE.Mesh(merged, mat); n.castShadow = ms[0].castShadow; n.receiveShadow = ms[0].receiveShadow; n.renderOrder = ms[0].renderOrder;
+    g.add(n);
+  }
+}
 function buildItem(it) {
   const def = CATALOG[it.type];
   if (!def) return;
   dropItemObj(it.uid); invalidate();
   const g = new THREE.Group(), p = props(it);
-  if (DETAIL.hq) def.build(g, p);
+  if (DETAIL.hq) { def.build(g, p); if (!def.glb) mergeItemMeshes(g); }
   else { // simple detail: one box per item, see-through for tall fixtures you look past (shower, curtain)
     const m = new THREE.Mesh(new THREE.BoxGeometry(p.w, Math.max(p.h, 0.01), p.d), mat(p.color, def.noCollide && p.h > 1 ? { op: 0.35 } : {}));
     m.position.y = Math.max(p.h, 0.01) / 2; g.add(m);
@@ -1408,6 +1433,7 @@ function rebuildStructure() { // WALLS / OPENINGS / ROOMS were edited in place (
   roomGroup.clear(); ceilGroup.clear(); roomMeshes.length = 0;
   buildWalls(); buildRooms();
   BOX.splice(0, 4, ...wallBox()); // Görünümü sıfırla fits the edited walls
+  fitSunShadow();
   measure.refresh();
   stopPT(); R.sync(); invalidate();
 }

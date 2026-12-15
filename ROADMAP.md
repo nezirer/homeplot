@@ -71,6 +71,9 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - **Project gallery and catalog** — Preview and browse saved renders from each project card. Catalog sections
   fold individually. The batch dialog supports photo drops, named cards, pasted lists and a queue count.
 
+- **3D performance** — Large synthetic home profiled (draw calls, triangles, GPU objects, heap), no leaks in rebuild-heavy
+  actions. Built-in items merge meshes per material (-20% draw calls in 3D); the sun shadow box fits big plans.
+
 ## In progress
 
 - **AI runners**: jobs API, Claude Code, Codex and Gemini headless runners (subscriptions), model API runner (Anthropic,
@@ -133,7 +136,8 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   render while its studio preview is correct. Reproduce with the white sofa in the supplied framing. In a follow-up
   render, individual upholstery panels on the same sofa still appeared black after all 400 samples completed
   (1600 × 1207 px, 4 min 18 s). (Images 16–17 and follow-up screenshot)
-- [ ] **3D performance** — Profile GPU frame time and memory use on large projects in dollhouse and walk modes.
+- [ ] **3D performance** — Check GPU frame time on a real GPU (headless swiftshader only gives draw-call, triangle and memory
+  counts; see `docs/performance.md`), then decide on merging static wall meshes per material and on the heavy upholstery models.
 - [ ] **AI plan generation** — Compare generated plans with their source images to catch visually incorrect layouts that pass structural validation.
 - [ ] **DXF compatibility** — Test drawings from different CAD tools and layer conventions, then document unsupported cases and improve import feedback.
 - [ ] **Data durability** — Test design recovery after browser storage is cleared and track backup and restore under the server-side storage work below.

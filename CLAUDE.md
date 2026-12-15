@@ -373,5 +373,6 @@ wrote, then commit and push `models/`.
   true and `buildItem`/`buildWalls`/`rebuildStructure`/`resize` trigger a frame, plus a 1 s heartbeat. Code that changes the
   scene later on its own (a timer, a fetch, an IndexedDB read) calls `invalidate()`. Rebuilds free what they drop:
   `dropItemObj` (items), `freeGroup` (walls, rooms, ceilings; per-build materials carry `userData.own`).
+  Gerçekçi items merge meshes sharing a material into one (`mergeItemMeshes`, not GLB clones); the sun shadow box follows the walls' box (`fitSunShadow`). Numbers: `docs/performance.md`.
 - Public repo (nezirer/homeplot): work on a branch, open a pull request; CI must be green.
 - Never commit personal data: `notlar/`, renders and users' own plans stay out of git (`.gitignore`).
