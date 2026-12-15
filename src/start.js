@@ -41,6 +41,7 @@ if (pid && ID.test(pid)) {
   try {
     await import('./app.js');
     try { markOpened(ls, pid); } catch {}
+    if (!q.has('ciz')) import('./tour.js').then((m) => m.offerTour());
     document.title = `${(await import('./plan.js')).PLAN.name} · Homeplot`;
     if (q.has('yapi')) {
       history.replaceState(null, '', '?p=' + encodeURIComponent(pid));

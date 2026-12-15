@@ -60,6 +60,11 @@ function build() {
     d.open = i < 2;
     body.append(d);
   });
+  if (!document.body.classList.contains('start')) { // the tour points at the editor's UI
+    const tour = el('button', { type: 'button', className: 'on', textContent: 'Turu başlat' });
+    tour.onclick = () => { dlg.close(); import('./tour.js').then((m) => m.startTour()); };
+    head.insertBefore(tour, close);
+  }
   dlg.append(head, body);
   dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); }); // backdrop
   document.body.append(dlg);

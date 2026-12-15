@@ -73,6 +73,7 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
 | `rooms-geo.js` / `structure-draw.js` | Rooms from walls (`roomsFromWalls`, `addMissingRooms`, `roomsAfterDraw`) / Duvar çiz state (closing, outer/inner thickness, typed length); both pure, tested in `tests/rooms-geo.test.mjs` |
 | `measure-geo.js` | Pure plan geometry for it (footprints, overlap, zones, snapping, `freeSpot` for a clicked/tapped catalog card: inside one room, clear of walls, items and door zones; tested in Node) |
 | `dialogs.js` | Modal windows (`modals()`: focus in on open, Tab trapped, focus back to the opener on close, driven by `hidden`), shortcut labels (`MOD`, `kbd()`, `data-kbd` / `data-kbd-title`: ⌘ on Apple, Ctrl elsewhere), Turkish form validation messages (`invalid` events, `data-msg-missing`) |
+| `tour.js` | Guided tour (`STEPS`, pure `visibleSteps`; tested in Node): ring + popover (role=dialog, Geri / İleri / Bitir, Esc closes, bottom sheet ≤ 760 px) over real UI, steps whose target is hidden are skipped; never writes the design. `offerTour()` (called by start.js after the editor loads) shows a small `#tourPrompt` once (`ev-tour-done`); help.js's "Turu başlat" (editor only) starts it any time |
 | `render.js` | Render gallery panel (📸): path tracer in its own modal, saved viewpoints (`state.views`), lighting (`state.renderLight`) |
 | `sun.js` | Solar azimuth/elevation (NOAA formulas, pure, tested in Node) and the plan-space sun vector |
 | `skies.js` / `lamps.js` | Render window views (`SKIES` HDRIs, user photo layout, `state.sky`) / evening lamp detection and bulb points (both pure, tested in Node) |
@@ -125,7 +126,7 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
   promotes the next variant into `ev-tasarim-v1`. Any other field (views, site, …) is per variant and kept as is.
   Read/write the design through `variants.read()/write()`, never `localStorage` `ev-tasarim-v1` directly.
 - Preferences (⚙ Ayarlar, per browser; `#setModal` sits at body level (the start screen opens it too) and is a two-pane window: `role=tablist` categories Görünüm/Düzenleme/Gez/Render/Genel/Yapay zekâ (the AI pane is server-side config, see below, and handles its own "Varsayılanlara dön", which never removes the key), last one in `ev-settab`; each control has `data-def` = default and the pane's "Varsayılanlara dön" sets it and dispatches `change`, so new settings need `data-def`): `ev-settab`, `ev-quality`, `ev-lowwalls` (also `#lowBtn` "Yarım duvar" above Notlar in 3D, key H), `ev-snap` (grid step, m), `ev-livereload`, `ev-clearance` (Geçiş kontrolü),
-  `ev-labels` (also the map overlay button), `ev-area`, `ev-pins`, `ev-shadows` (Gerçekçi only), `ev-hint`, `ev-collide` (Gez), `ev-mouse` (low/normal/high),
+  `ev-labels` (also the map overlay button), `ev-area`, `ev-pins`, `ev-shadows` (Gerçekçi only), `ev-hint`, `ev-tour-done` (set once the guided tour was answered or finished; no UI), `ev-collide` (Gez), `ev-mouse` (low/normal/high),
   `ev-lang` (UI language, stored only: no translation yet), `ev-fov` (Gez → Görüş açısı), `ev-pt` (Render: max samples, scale, bounces), plus `ev-noside`
   and `ev-sidetab` from the left-edge tabs (`#sideToggle`, `#structToggle`). New app settings go in the ⚙ modal (`#setModal` in index.html).
 
