@@ -32,6 +32,8 @@ MAX = 15 * 1024 * 1024
 PROJECTS = os.path.join(ROOT, 'projects')
 PID = re.compile(r'^[a-z0-9-]{2,40}$')
 PLAN_PUT = re.compile(r'^/projects/([a-z0-9-]{2,40})/plan\.json$')
+DESIGN_BK = re.compile(r'^/projects/([a-z0-9-]{2,40})/design-backup\.json$')
+DESIGN_BK_MAX = 8 * 1024 * 1024
 PLAN_DEL = re.compile(r'^/projects/([a-z0-9-]{2,40})$')
 PLAN_MAX = 2 * 1024 * 1024
 PLAN_KEYS = {'name': str, 'wallH': (int, float), 'faceWalls': list, 'openings': list, 'rooms': list, 'defaultItems': list}
@@ -346,7 +348,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_error(403, 'bad Origin')
             return False
         path = '/' + '/'.join(x for x in urllib.parse.unquote((self.path or '').split('?', 1)[0]).split('/') if x) + '/'
-        if (self.command not in ('GET', 'HEAD') or path.startswith(PRIVATE)) and not self.authed():
+        if (self.command not in ('GET', 'HEAD') or path.startswith(PRIVATE) or DESIGN_BK.match(path.rstrip('/'))) and not self.authed():
             self.send_error(401, 'not connected to Homeplot: open it from its launcher or the link printed in the terminal '
                                  '(scripts: header X-Homeplot-Token, from ~/.homeplot/token)')
             return False
@@ -451,6 +453,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         m = RENDER_DIR.match(self.path.split('?')[0])
         if m:
             return self.send_body(200, json.dumps(render_list(m[1])).encode(), 'application/json')
+        m = DESIGN_BK.match(path)
+        if m:  # the browser design backup (token-only, see parse_request); never a static file
+            try:
+                with open(os.path.join(PROJECTS, m[1], 'design-backup.json'), 'rb') as f:
+                    return self.send_body(200, f.read(), 'application/json')
+            except OSError:
+                return self.send_error(404, 'no backup')
         m = PLAN_PUT.match(path)
         if m:
             try:
@@ -492,6 +501,28 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             write_atomic(path, body)
         self.send_response(204)
         self.send_header('ETag', plan_etag(body))
+        self.end_headers()
+
+    def put_design_backup(self, pid):
+        size = self.body_size(DESIGN_BK_MAX)
+        if size is None:
+            return
+        body = self.rfile.read(size)
+        try:
+            data = json.loads(body.decode('utf-8'))
+        except (ValueError, UnicodeDecodeError):
+            return self.send_error(400, 'bad json')
+        if not (isinstance(data, dict) and data.get('format') == 'homeplot-design-backup-1'
+                and isinstance(data.get('designs'), dict) and data['designs']):
+            return self.send_error(400, 'bad design backup')
+        path = os.path.join(PROJECTS, pid, 'design-backup.json')
+        with lock_for(('project', pid)):
+            if not has_plan(pid):
+                return self.send_error(404, 'no such project')
+            if os.path.isfile(path):  # keep one generation: a bad write from a confused tab is never the only copy
+                os.replace(path, path + '.prev')
+            write_atomic(path, body)
+        self.send_response(204)
         self.end_headers()
 
     def put_render(self, m):
@@ -628,6 +659,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         m = PLAN_PUT.match(self.path.split('?')[0])
         if m:
             return self.put_plan(m[1])
+        m = DESIGN_BK.match(self.path.split('?')[0])
+        if m:
+            return self.put_design_backup(m[1])
         path = self.path.split('?')[0]
         m = NOTE_SUB.match(path)  # notlar/<id>/<file>: the mirror of a project other than ev
         if m:

@@ -86,6 +86,7 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   (response rate-limit headers) and Gemini (says it reports nothing) next to Claude. Nothing is probed for them.
 - **Ready-made catalog research** — Sources and licences compared in `docs/catalog-sources.md`: CC0 (Poly Haven, Kenney,
   Quaternius) gives about 500-900 models, about 2,000 needs CC-BY (Poly Pizza); ABO is NC, 3D-FRONT/ShapeNet are research-only.
+- **Design backup on the server**: a `localhost` tab copies all variants to `projects/<id>/design-backup.json` (3 s after a save, one `.prev` kept); an empty browser never overwrites it and offers "Sunucudaki yedekten geri yükle" (explicit click).
 
 ## In progress
 
@@ -148,7 +149,7 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   counts; see `docs/performance.md`), then decide on merging static wall meshes per material and on the heavy upholstery models.
 - [ ] **AI plan generation** — Compare generated plans with their source images to catch visually incorrect layouts that pass structural validation.
 - [ ] **DXF compatibility** — Test drawings from different CAD tools and layer conventions, then document unsupported cases and improve import feedback.
-- [ ] **Data durability** — Test design recovery after browser storage is cleared and track backup and restore under the server-side storage work below.
+- [ ] **Data durability (rest)** — The server backup of the design (done, see Done) does not cover note photos, the sky photo (IndexedDB) or user-added GLB models, and a backup is only written from a `localhost` tab; cover them under the server-side storage work below.
 - [ ] **Distribution** — Revalidate Windows and Linux startup and packaging on `platform/windows-linux` before advertising support.
 
 ## Later (v0.3+)
