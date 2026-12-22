@@ -19,7 +19,7 @@ import sys
 if sys.version_info < (3, 9):
     sys.exit('Homeplot needs Python 3.9 or newer (this is %d.%d): https://www.python.org/downloads/' % sys.version_info[:2])
 
-import base64, errno, hashlib, hmac, http.server, json, os, re, secrets, shutil, socketserver, tempfile, time
+import base64, errno, hashlib, hmac, http.server, json, os, re, secrets, shutil, signal, socketserver, tempfile, time
 import urllib.parse, urllib.request, webbrowser
 
 from ai import claude_code as ai_claude, config as ai_config, jobs as ai_jobs
@@ -734,6 +734,9 @@ def main(argv):
     print(f'Open this link once in each browser to connect it (it holds your access token, keep it private):\n  {link}')
     if '--open' in argv:
         webbrowser.open(link)
+    for s in (signal.SIGHUP, signal.SIGTERM):  # closing the Terminal window: exit normally, so running AI CLIs are stopped
+        if signal.getsignal(s) != signal.SIG_IGN:  # nohup keeps the server running
+            signal.signal(s, lambda *_: sys.exit(0))
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

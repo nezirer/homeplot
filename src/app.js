@@ -1,7 +1,7 @@
 import { roomArea, roomHoles } from './rooms-geo.js';
 import { downloadBlob, exportPresentation, exportProject } from './project-backup.js';
 import { planSheet } from './plan-sheet.js';
-import { listRows, toCsv } from './shoplist.js';
+import { listRows } from './shoplist.js';
 import { snapElectrical } from './electrical.js';
 import { COLOUR_HEX, HANDLE_HEX, pocketLayout, sashLayout } from './opening-style.js';
 import { thumb, disposeModel } from './catalog-thumbs.js';
@@ -1684,7 +1684,7 @@ function buildUI() {
     button.disabled = true;
     try {
       lastSaved = JSON.stringify(state); persist(); // a failed write is shown; the backup takes this tab's design from memory
-      if (await exportProject(PROJECT, PLAN, CATALOG, sheet(), toCsv(shopping()), { variant: variants.active(), state }, ask)) flash('Proje yedeği hazır.');
+      if (await exportProject(PROJECT, PLAN, CATALOG, { variant: variants.active(), state }, ask)) flash('Proje yedeği hazır.');
     } catch (err) { flash('Proje yedeği alınamadı: ' + err.message); }
     finally { button.disabled = false; }
   };
@@ -2203,7 +2203,7 @@ async function renderNotePhotos() {
 }
 // ---------- catalog requests: models the user wants drawn; mirrored to notlar/istekler.md for Claude ----------
 const reqs = () => (state.requests ||= []);
-const matchesRequest = (model, request) => !!request.requestKey && model.requestProject === PROJECT && model.requestKey === request.requestKey;
+const matchesRequest = (model, request) => !!request.requestKey && model.requestKey === request.requestKey;
 const drawn = (r) => Object.values(CATALOG).some((d) => matchesRequest(d, r));
 const reqText = () => ['# Katalog istekleri', ...reqs().map((r) => `${r.id}. [${drawn(r) ? 'çizildi' : 'bekliyor'}] ${r.name} · ${r.cat}${r.category ? ' · Kategori: ' + r.category : ''} · ${[r.w, r.d, r.h].map((v) => v || '?').join(' × ')} cm (en × derinlik × yükseklik)` +
   `${r.text.trim() ? '\n   ' + r.text.trim().replace(/\n/g, '\n   ') : ''}${r.photos.length ? `\n   fotoğraf: ${r.photos.map((p) => `${NOTES_DIR}${p}.jpg`).join(', ')}` : ''}`)].join('\n');
@@ -2426,7 +2426,7 @@ function loadState(s) {
   if (!s || !Array.isArray(s.items)) throw new Error('items listesi yok');
   recordDesignEdit();
   state = importDesign(s, state, { paint: {}, floors: {}, wallColor: WALL_COLOR }); // a file without notes/requests keeps the house's
-  state.items = state.items.filter((i) => CATALOG[i.type] || i.type?.startsWith('u-')).map((i) => ({ ...i, uid: i.uid ?? uidSeq++ }));
+  state.items = state.items.map((i) => ({ ...i, uid: i.uid ?? uidSeq++ }));
   uidSeq = Math.max(uidSeq, ...state.items.map((i) => i.uid)) + 1;
   migrate(state, stateDeps);
   save(false); applyAll();

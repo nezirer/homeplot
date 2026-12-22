@@ -164,3 +164,11 @@ test('inactive wall shifts preserve shared data and reject stale snapshots or pa
   assert.throws(() => st.shiftInactive(snapshot, moves), /quota/);
   assert.deepEqual(st.inactiveSnapshot(), snapshot);
 });
+
+test('removing main while the next variant has no save keeps the notes and requests', () => {
+  const m = new Map([['S', JSON.stringify({ items: [], notes: [{ id: 1 }], requests: [{ id: 2 }] })], ['X', JSON.stringify({ active: 'main', list: [{ id: 'main', name: 'A' }, { id: 'v1', name: 'B' }] })]]);
+  const ls = { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
+  assert.equal(variantStore(() => ls, 'S', 'X').remove('main'), true);
+  const s = JSON.parse(m.get('S'));
+  assert.deepEqual([s.notes, s.requests], [[{ id: 1 }], [{ id: 2 }]]);
+});

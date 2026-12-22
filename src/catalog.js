@@ -300,7 +300,7 @@ export function registerUserModel(meta, scene) {
   glbScenes.set(key, wrap); glbLoads.set(key, Promise.resolve(wrap));
   CATALOG[meta.id] = { name: meta.name, cat: meta.cat, w: meta.w, d: meta.d, h: meta.h,
     color: /^#[\da-f]{6}$/i.test(meta.color || '') ? meta.color : '#cccccc',
-    wall: meta.wall === true, light: meta.light,
+    wall: meta.wall === true, light: meta.light, link: meta.link, price: meta.price, brand: meta.brand,
     user: true, glb: key, build: glbBuild({ glb: key, w: meta.w, d: meta.d, h: meta.h }) };
 }
 export function unregisterUserModel(id) { delete CATALOG[id]; glbScenes.delete('user:' + id); glbLoads.delete('user:' + id); }

@@ -21,6 +21,10 @@ const own = (ls, id) => {
   return out;
 };
 
+// Ids of projects with a design in this browser, also when the server no longer has them (deleted from another address):
+// a new project must not take such an id, or it would open with the old design.
+export const localIds = (ls) => [...new Set(Array.from({ length: ls?.length ?? 0 }, (_, i) => /^ev-p:([a-z0-9-]+):/.exec(ls.key(i))?.[1]).filter(Boolean))];
+
 // Copies a project's design (all variants, notes, requests) to another project. Rolls back on a full storage.
 export function copyData(ls, from, to) {
   const f = keys(from), t = keys(to), done = [];
@@ -37,6 +41,7 @@ export function removeData(ls, id) {
   if (id === HOME) return false;
   own(ls, id).forEach((n) => ls.removeItem(n));
   ls.removeItem(pendingKey(id));
+  ls.removeItem('ev-backup-hold:' + id); // design-backup.js holdKey
   const x = readList(ls);
   delete x.opened[id]; if (x.last === id) delete x.last;
   ls.setItem(LIST, JSON.stringify(x));

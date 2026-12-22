@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { toCentreLines, trimOrphanEnds } from '../src/plan.js';
-import { keys, copyData, removeData, markOpened, readList, lastProject, isHomeHidden, setHomeHidden, slug, blankPlan, LIST, cleanName } from '../src/projects.js';
+import { localIds, keys, copyData, removeData, markOpened, readList, lastProject, isHomeHidden, setHomeHidden, slug, blankPlan, LIST, cleanName } from '../src/projects.js';
 import { variantStore } from '../src/variants.js';
 import { project } from './helpers.mjs';
 
@@ -112,4 +112,10 @@ test('hiding the sample: only the list record changes; / skips it; opening it ag
   assert.equal(isHomeHidden(ls), false);
   setHomeHidden(ls, true); setHomeHidden(ls, false);
   assert.equal(isHomeHidden(ls), false);
+});
+
+test('localIds: projects with a design left in this browser, so a new project never reuses their id', () => {
+  const k = ['ev-tasarim-v1', 'ev-p:yazlik:tasarim-v1', 'ev-p:yazlik:tasarim-v1:v1', 'ev-p:ofis:variants', 'ev-projects', 'other'];
+  assert.deepEqual(localIds({ length: k.length, key: (i) => k[i] }), ['yazlik', 'ofis']);
+  assert.deepEqual(localIds(null), []);
 });

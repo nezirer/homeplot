@@ -1,6 +1,6 @@
 // Entry point: opens the project in ?p=<id> (app.js reads its plan via plan.js), or shows the start screen
 // (project cards, new project). A visit without ?p opens the last opened project; ?projeler always shows the list.
-import { ID, HOME, keys, copyData, removeData, markOpened, readList, lastProject, isHomeHidden, setHomeHidden, slug, blankPlan, drawPlan, cleanName } from './projects.js';
+import { ID, HOME, keys, copyData, removeData, markOpened, readList, lastProject, localIds, isHomeHidden, setHomeHidden, slug, blankPlan, drawPlan, cleanName } from './projects.js';
 import { initAI, initNewPhoto, openSettings, onRetry } from './ai-ui.js';
 import * as aiUi from './ai-ui.js'; // planJobs / openDock: guarded until they exist
 import { initNewDxf } from './dxf-ui.js';
@@ -27,6 +27,7 @@ function notConnected() {
 }
 const q = new URLSearchParams(location.search), pid = q.get('p');
 const ls = (() => { try { return localStorage; } catch { return null; } })();
+const takenIds = (list) => [...list.map((p) => p.id), ...localIds(ls)];
 const go = (id) => { location.href = '?p=' + encodeURIComponent(id); };
 let photo = null; // the "Kat planı fotoğrafından" fields of #newBox (ai-ui.js), wired by the first showStart
 let dxf = null; // the "CAD dosyasından (DXF)" fields (dxf-ui.js)
@@ -174,7 +175,7 @@ async function showStart(msg = '') {
     initAI({ page: 'start' });
     modals('#setModal', '#newModal'); // focus trap + focus back to the opener (Esc, ✕)
     photo = initNewPhoto($('#newBox'));
-    dxf = initNewDxf($('#newBox'), { list: serverList, put: putPlan, go });
+    dxf = initNewDxf($('#newBox'), { taken: async () => takenIds(await serverList()), put: putPlan, go });
     $('#startSet').onclick = () => openSettings();
     wireNew();
     import('./catalog-studio.js').then(({ initCatalogStudio }) => initCatalogStudio());
@@ -196,7 +197,7 @@ async function showStart(msg = '') {
       const pack = JSON.parse(await file.text());
       const name = cleanName(await ask('Geri yüklenecek projenin adı', { value: cleanName(pack?.plan?.name) }));
       if (!name) return;
-      const id = slug(name, (await serverList()).map((p) => p.id));
+      const id = slug(name, takenIds(await serverList()));
       await restoreProject(pack, id, name, putPlan);
       go(id);
     } catch (err) { await showStart(err.message); }
@@ -232,7 +233,7 @@ async function showStart(msg = '') {
     card.querySelector('[data-a=copy]').onclick = () => act(async () => {
       const name = cleanName(await ask('Kopyanın adı (proje kimliği bu addan oluşur)', { value: cleanName(`${p.name} (kopya)`) }));
       if (!name) return null; // cancelled
-      const id = slug(name, list.map((x) => x.id));
+      const id = slug(name, takenIds(list));
       await putPlan(id, { ...(await planOf(p.id)).plan, name }, { create: true });
       // every step runs even when one fails, so the message lists exactly what the copy is missing
       const missing = [];
@@ -361,7 +362,7 @@ function openNew() {
     if (f.elements.kind.value === 'dxf') return dxf.submit(name); // shows its own errors in the dialog
     const go_ = $('#newGo'); go_.disabled = true;
     try {
-      const id = slug(name, (await serverList()).map((x) => x.id));
+      const id = slug(name, takenIds(await serverList()));
       if (f.elements.kind.value === 'draw') { await putPlan(id, drawPlan(name), { create: true }); location.href = `?p=${encodeURIComponent(id)}&ciz`; return; }
       await putPlan(id, blankPlan(name, +f.elements.w.value / 100, +f.elements.d.value / 100), { create: true }); // kind 'rect'
       location.href = `?p=${encodeURIComponent(id)}&yapi`;

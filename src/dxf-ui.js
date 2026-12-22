@@ -80,7 +80,7 @@ const ink = (hex) => {
 };
 const fmt = (v) => (Math.round(v * 100) / 100).toLocaleString('tr-TR');
 
-export function initNewDxf(form, { list, put, go }) {
+export function initNewDxf(form, { taken, put, go }) {
   if (!document.getElementById('dxfCss')) { const st = document.createElement('style'); st.id = 'dxfCss'; st.textContent = CSS; document.head.append(st); }
   const box = $('#dxfFields'); box.innerHTML = HTML;
   const file = $('#dxfFile'), drop = $('#dxfDrop'), cv = $('#dxfCanvas'), err = (t) => { $('#dxfErr').textContent = t || ''; };
@@ -362,7 +362,7 @@ export function initNewDxf(form, { list, put, go }) {
       if (fresh && chk.warnings.length) return err('Plan denetiminin uyarılarına bak; uygunsa yeniden "Oluştur ve aç"a bas.');
       const go_ = $('#newGo'); go_.disabled = true;
       try {
-        const id = slug(name, (await list()).map((x) => x.id)); // a fresh id: never an existing project
+        const id = slug(name, await taken()); // a fresh id: never an existing project
         await put(id, plan, { create: true });
         go(id);
       } catch (e) { err(e.message); } finally { sync(); }

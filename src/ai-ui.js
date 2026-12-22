@@ -27,7 +27,7 @@ const markSeen = (ids) => {
 const seenBefore = Object.entries(readSeen()).filter(([, t]) => Date.now() - t > 30e3).map(([id]) => id);
 const retries = new Map(); // job id -> the plan-from-image inputs (images, hint, scale) this page sent, for "Yeniden dene"
 let retryHook = null; // start.js: (inputs) => reopens the new-project dialog with them
-const DEFAULTS = { runner: null, provider: null, baseUrl: null, model: null }; // "Varsayılanlara dön" (null = server default); never the key
+const DEFAULTS = { runner: null, model: null }; // "Varsayılanlara dön" (null = server default); provider and address stay: changing them drops the stored key
 
 let info = null, infoP = null, page = 'app', project = null, flash = () => {};
 let runnerChange = null;

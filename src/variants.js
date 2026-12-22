@@ -88,7 +88,7 @@ export function variantStore(ls, STORE, INDEX = DEFAULT_INDEX) {
     if (x.list.length < 2 || !x.list.some((v) => v.id === id)) return false;
     if (id === BASE) {
       const next = x.list.find((v) => v.id !== BASE);
-      set(STORE, JSON.stringify(read(next.id)));
+      set(STORE, JSON.stringify(read(next.id) ?? read(BASE))); // no save of its own: keep this one, never lose the notes
       ls().removeItem(key(next.id));
       if (bound === next.id) bound = BASE;
       if (x.active === next.id) x.active = BASE;

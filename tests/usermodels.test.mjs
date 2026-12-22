@@ -35,3 +35,11 @@ test('readPack keeps valid models with their ids and counts bad ones', () => {
   assert.ok(readPack({ format: 'x', models: [] }, cats).error);
   assert.ok(readPack(null, cats).error);
 });
+
+test('readPack keeps wall snapping, lamp, colour and product info, and drops bad values', () => {
+  const meta = { id: 'u-abc123', name: 'Aplik', cat: 'Salon', w: 1, d: 1, h: 1, wall: true, light: { kind: 'hang', y: 1 }, color: '#ffffff', link: 'https://example.com/a', price: 12.5, brand: 'X' };
+  const pack = (m) => readPack({ format: PACK, models: [{ meta: m, glb: 'AAAA' }] }, ['Salon']).ok[0].meta;
+  assert.deepEqual(pack(meta), meta);
+  const bad = pack({ ...meta, wall: 'yes', light: { kind: 'x' }, color: 'red', link: 'javascript:alert(1)', price: 'a', brand: 3 });
+  assert.deepEqual(bad, { id: meta.id, name: 'Aplik', cat: 'Salon', w: 1, d: 1, h: 1 });
+});
