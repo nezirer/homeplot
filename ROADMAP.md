@@ -106,6 +106,8 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 
 - **Project cards and sample project** — Each card shows the latest four render thumbnails; a click opens the viewer at
   that render. "Örnek daire" can be removed from the list (hidden only, nothing deleted) and restored from the start screen.
+- **Structure sidebar**: Yapı elemanları ordered walls, rooms, doors, windows, passages with counts; cards show the
+  plan symbol, size and a click / drag hint; the card of the running placing / drawing mode stays highlighted until it ends.
 
 ## In progress
 
@@ -148,6 +150,7 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   the settings dialog. (Image 6)
 - [ ] **Structure sidebar** — Redesign how users find and place doors, windows, passages, walls and rooms. Rework the
   category hierarchy and cards for click and drag interactions. (Image 7)
+- [ ] **Render framing** — Let users make small camera and framing adjustments directly in the render preview. (Image 8)
 - [ ] **App-wide redesign** — Use the Impeccable skill to redesign the full UI in a distinct, consistent style. (Image 9)
 - [ ] **Project card renders** — Show multiple saved render previews on each project card and keep the gallery accessible
   from there. (Image 10)
