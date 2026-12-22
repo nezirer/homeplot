@@ -112,6 +112,8 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - **Dropdowns and overflow** — Every native select shares one style (chevron, focus ring, disabled) and uses
   Chrome's customizable picker where `appearance: base-select` exists; the variants and file menus match its panel.
   Panels and dialogs were checked from 1280 to 360 px wide and the clipped ones fixed.
+- Audit cleanup: one Claude limit view, one photo store, shared Codex / Gemini runner with real error reasons, one catalog search rule, Yapı
+  drawing only from the cards, data-loss fixes in import, backup, project ids and variants.
 
 ## In progress
 

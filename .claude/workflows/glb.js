@@ -67,7 +67,7 @@ ${specText}
 
 1. Read ${REPO}/models/README.md (source contract) and skim ${REPO}/src/catalog.js for how existing builders use B/SOFT/Cy.
 2. Write ${REPO}/models/src/${spec.id}.mjs: meta = { name, cat, w, d, h, color, wall${spec.req != null ? `, req: ${spec.req}` : ''} } and build(g, { w, d, h, color }) built from the parametric w/d/h so it fills exactly w × d × h.
-3. Run: cd ${REPO} && node models/export.mjs ${spec.id} --ai. If it warns that the size differs from meta, fix the model and re-run until there is no warning.
+3. Run: cd ${REPO} && node models/export.mjs ${spec.id} --ai. It scales the model to meta; if the printed size differs from meta, fix the proportions and re-run.
 4. Run: cd ${REPO} && npm test (must pass).
 Do not edit any other file and do not commit. Return ok=false with the reason if it cannot be done.`, { label: 'model', schema: BUILT })
 if (!built?.ok) throw new Error('model build failed: ' + (built?.notes ?? 'agent died'))
@@ -84,7 +84,7 @@ Compare front, 3/4 and side views to the photos: silhouette and proportions firs
 const fixPrompt = (fixes) => `Improve the 3D model ${REPO}/models/src/${spec.id}.mjs so it looks more like its reference photos (${spec.photos.join(', ')}).
 Apply these fixes from a visual check, most important first:
 - ${fixes.join('\n- ')}
-Keep meta sizes unchanged. Then run: cd ${REPO} && node models/export.mjs ${spec.id} --ai (no size warning allowed) and npm test. Do not edit other files or commit.`
+Keep meta sizes unchanged. Then run: cd ${REPO} && node models/export.mjs ${spec.id} --ai and npm test. Do not edit other files or commit.`
 
 let verdict = await agent(verifyPrompt(1), { label: 'kontrol 1', schema: VERDICT })
 for (let round = 2; round <= 3 && verdict?.checked && verdict.score < 8 && verdict.fixes.length; round++) {

@@ -61,6 +61,7 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
 | `start.js` | Entry module: opens `?p=<id>` (imports `app.js`) or shows the start screen (project cards, new project) |
 | `dxf.js` / `dxf-plan.js` / `dxf-ui.js` | DXF import: ASCII DXF reader / wall, opening and room extraction into a plan (both pure, tested in Node) / the start screen's "CAD dosyasından (DXF)" fields (see DXF import) |
 | `usermodels.js` | User-added GLB models: validation/fit math (tested in Node) + IndexedDB `ev-models` |
+| `photos-db.js` | The project's photo IndexedDB (`photoTx`, `allPhotos`, `putPhotos`): the only code that opens `keys().photos` |
 | `reqparse.js` | Pure parser for the catalog-request box (name, `180 × 40 × 50` size, details); tested in Node |
 | `catalog.js` | `CATALOG` (built-in models: primitive builders), primitive kit, GLB loading (`loadModels`) |
 | `state.js` | Save format `VERSION` and `migrate()` steps (pure, tested in Node) |
@@ -89,7 +90,7 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
   screen; `?projeler` (🏠 Projeler, far left of the header) always shows the start screen. Ids: `^[a-z0-9-]{2,40}$`.
 - `plan.json` formats are the old `plan.js` arrays: `faceWalls` `[x1,y1,x2,y2,t,h?]` (wall body on the left of the
   face line), `openings` `[kind,x,y,sill,w,h,rotDeg]`, `rooms` `[name,floor,[x,y,…],opts]`, `defaultItems` (three
-  coords). Optional: `center`/`walk` (plan coords; default = walls' bbox centre), `north` (seeds Gün ışığı), `notes`.
+  coords). Optional: `center`/`walk` (plan coords; default = walls' bbox centre), `north` (checked by the validators, not read by the app), `notes`.
   `npm test` sets `EV_PLAN=tests/fixtures/ev-plan.json` (read by plan.js in Node), so every test sees a frozen copy of the sample flat and editing `projects/ev` with Yapı never breaks CI. Geometry tests (`plan.test.mjs`, `shoplist.test.mjs`) use that sample's rooms.
 - Storage keys (`projects.js` `keys()`): `ev` keeps `ev-tasarim-v1`, `ev-variants`, IndexedDB `ev-photos` (no
   migration). Other projects: `ev-p:<id>:tasarim-v1` (+ `:<variant>`), `ev-p:<id>:variants`, IndexedDB `ev-photos:<id>`.
@@ -151,6 +152,8 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
   Drag a door/window along its wall (`moveOpening`: as near the cursor as it fits, 5 cm clear of the wall's other openings via `freeAlong`, so it
   stops at a neighbour or hops past it, never overlaps). A wall drag that shortens a wall (its end rides on the moved wall) slides that wall's
   openings back inside it the same way; Del / Sil (not Backspace) removes the selected wall (with its openings; refused while electrical fittings sit on it in any variant or the default layout: the flash names the count per variant, `fittingsByVariant` in electrical.js; a selected fitting's panel adds "Ayrıca: <variants>" for the same spot elsewhere) or opening and flashes "… silindi · Geri al"; panel edits thickness (far face moves).
+  Drawing and adding start only from the Yapı elemanları cards: picking the Yapı tool opens that panel (not saved in `ev-noside`/`ev-sidetab`);
+  `#structPanel` shows the running step or the selection and is hidden otherwise.
   "Oda çiz" traces a room by clicking polygon corners and then its first corner; Esc cancels, Alt bypasses grid snap.
   It appends a named room without modifying existing rooms, and the selected room can be renamed. "Duvar çiz": click start, click end (grid step, axis-locked, ends snap onto a crossing wall's centre line; Alt = free), chains until Esc;
   the drawn line is the centre line. Panel: Dış duvar 25 cm / İç duvar 10 cm (outer by default on a plan with no walls, else the
@@ -172,7 +175,7 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
   Both return `rooms: [[index, newIndex]]`; `drawTo` copies the design's floor choice (`state.floors`) to each new part in every
   variant (`copyIndexed`, deps `designCopy`, before the commit); undo cuts those keys like any removed room key, redo restores them.
   Deleting the wall does not merge them back (undo does). Click inside a room (no wall/opening there) to select it: the panel renames it.
-  "Kapı ekle" / "Pencere ekle": click a wall (preview follows the cursor, Esc = cancel); the opening lands on its centre line as near the
+  Door / window cards: click a wall (preview follows the cursor, Esc = cancel); the opening lands on its centre line as near the
   click as it fits inside the wall, 5 cm clear of the wall's other openings (`addOpening`/`freeAlong`; door sill 0, 90 × 210 cm; window
   sill 90, 120 × 140 cm; rot = wall direction folded into [0, 180)). The selected opening's panel edits kind, width (shifts to fit or is
   refused, `setOpening`), height and sill (sill + height ≤ wall height).
@@ -248,7 +251,7 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
 - Note pins: `notlar/notlar.md` (+ `notlar/n<id>-*.jpg`). Read from disk, not from the browser. Only the user marks
   a note "yapıldı", so check `git log` before treating a note as open.
 - Catalog requests ("Katalog istekleri"): `notlar/istekler.md` (+ `notlar/k<id>-*.jpg`): name (first line of the one-box dialog), room (selected item's room, else "Belirtilmedi"), en × derinlik ×
-  yükseklik cm (parsed from the text by `reqparse.js`, else `?`), details, photos. A request shows "çizildi" when a catalog entry has the same project and request UUID. A model with only a numbered `req` stays in the catalog without an inferred request match.
+  yükseklik cm (parsed from the text by `reqparse.js`, else `?`), details, photos. A request shows "çizildi" when a catalog entry has the same request UUID (`requestKey`; a copied project keeps it, so its drawn requests stay drawn). A model with only a numbered `req` stays in the catalog without an inferred request match.
 
 ## DXF import (`dxf.js`, `dxf-plan.js`, `dxf-ui.js`)
 
@@ -262,8 +265,8 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
   coordinates are dropped. More than `MAX_SEGS` (200 000) attempted segments + texts (including collapsed segments), or 2 M entity visits (nested MINSERT arrays), throws `DxfError` `toobig`. Paper space is skipped. Out: segments in metres with layer and
   top-level insert index. DWG (magic `AC10xx`) and binary DXF throw `DxfError` codes `dwg` / `binary`; the UI explains
   converting (ODA File Converter, LibreDWG `dwg2dxf`). No conversion code.
-- `extractPlan(dxf, { walls, doors, windows, name, singleWidth?, centers?, centerWidth? })` (pure, deterministic): steps in the file's header comment.
-  The optional 0.05–0.60 m `singleWidth` treats selected wall-layer lines and arc chords as centre lines of that thickness; the UI also supports per-layer `centers` with a shared `centerWidth` alongside paired layers. Concentric arcs with matching spans are paired before line clustering. Chords under 10 cm are dropped. Door-swing arcs must be on a separately selected door layer: an arc on a selected wall layer becomes wall chords. Hatch-only layers with uninformative names may require manual selection as walls.
+- `extractPlan(dxf, { walls, doors, windows, name, centers?, centerWidth? })` (pure, deterministic): steps in the file's header comment.
+  `centers` layers hold single-line walls: their lines and arc chords are centre lines of `centerWidth` (0.05–0.60 m, default 0.1), alongside paired layers. Concentric arcs with matching spans are paired before line clustering. Chords under 10 cm are dropped. Door-swing arcs must be on a separately selected door layer: an arc on a selected wall layer becomes wall chords. Hatch-only layers with uninformative names may require manual selection as walls.
   Wall layers → parallel lines 5-60 cm apart → walls (directions cluster across 0°/180°; per stretch between line ends a DP
   pairs the lines present: most pairs, fewest lines left alone (a pair ≤ 40 cm may enclose lines: insulation, glass), then
   nearest; a pair whose lines carry on from next door wins over a shorter local pairing, so a niche back, sill or glass
@@ -297,7 +300,8 @@ Design: `ARCHITECTURE.md` → AI runners; HTTP: `docs/API.md` → AI jobs.
   headless in a throwaway work folder outside the repo (system temp, removed after the job) holding only copies of the
   job's inputs; `--restricted`, `--tools Read,Write,Edit,Glob,Grep` (no Bash, no web), `--permission-mode dontAsk`,
   `--strict-mcp-config` with no servers, `--safe-mode` when the CLI has it; a `claude` without these flags is refused.
-  `ai/codex_cli.py`: signed-in `codex exec` with a dedicated sandbox profile for the job folder and tool network
+  `ai/cli.py`: shared by the Codex and Gemini runners (find, cached probe, run in its own process group, kill on cancel, time limit or
+  server exit; the job error ends with the CLI's own reason). `ai/codex_cli.py`: signed-in `codex exec` with a dedicated sandbox profile for the job folder and tool network
   access disabled. `ai/gemini_cli.py`: signed-in Antigravity CLI (`agy`) headless (`--input-format stream-json`,
   `--output-format stream-json`, `--mode accept-edits`, `--sandbox`, `--disable-slash-commands`, and per-session
   `--settings` blocking outside-workspace access, shell, web and MCP). All CLI runners use the same output files.
@@ -340,9 +344,8 @@ Design: `ARCHITECTURE.md` → AI runners; HTTP: `docs/API.md` → AI jobs.
   model jobs show their request text and photos (`GET /api/jobs/<id>/input[/<n>]`, `showInput`), failed/cancelled
   plan jobs "Yeniden dene" (the dialog again with the same images, hint and scale; inputs kept in memory by the page that sent them).
   Running cards show `job.progress` (`jobProgress`: step n/of, stage, Claude's current tool call from the CLI's
-  stream-json, elapsed time, a bar), never the raw log line. `#claudeLimit` under "Katalog istekleri" shows the
-  subscription's usage limit (`limitText`; `claude_code.save_limit` keeps the CLI's `rate_limit_event`, "Yenile" =
-  `POST /api/ai/claude-limit`).
+  stream-json, elapsed time, a bar), never the raw log line. The Claude usage windows are shown only in the AI
+  sidebar (`quotaWindows`; `claude_code.save_limit` keeps the CLI's `rate_limit_event`, `#aiProbe` = `POST /api/ai/claude-limit`).
   The request button and `#noteFix` send their text/photos in the job input, so they work without the `notlar/` mirror (127.0.0.1).
 - Scale step (optional) of "Kat planı fotoğrafından": each thumbnail's Ölç (or "Görselde ölç") opens `#calib` (built by `ai-ui.js` inside
   `#newModal`, own injected CSS): the uploaded image large (wheel / pinch zoom, drag pans, + − ⤢ and keys), two clicks (points draggable),
@@ -366,8 +369,8 @@ New furniture is drawn as a GLB, not as a new builder in `catalog.js`.
    (per-triangle colours on a grid aligned to the band edges, re-merged), tested in `tests/puff.test.mjs`.
 2. `node models/export.mjs <id>` builds the source in the node permission sandbox (Node 22.15+), checks `meta` against the
    whitelist in `models/meta.mjs` (keys `name` ≤ 60 chars without `<>`, `cat` one of Salon/Hol/Yatak odası/Mutfak/Banyo,
-   `w/d/h` 0.01-6 m, `color` `#rrggbb`, `wall`, `req`, `light`, `link`, `price`, `brand`) and writes `models/<id>.glb` and its entry in `models/models.json`
-   (the regular repository exporter warns if the built size is more than 2 cm off `meta`).
+   `w/d/h` 0.01-6 m, `color` `#rrggbb`, `wall`, `req`, `light`, `link`, `price`, `brand`) and writes `models/<id>.glb` and its entry in `models/models.json`.
+   A build of another size is scaled to `meta`'s w × d × h.
 3. The app fetches `models/models.json` at start (`loadModels`) and adds each entry to `CATALOG`: catalog card with
    a rendered thumbnail, placeable like any item. Resizing stretches the GLB; the item colour picker does not recolour
    it (bake variants as separate models). A GLB entry with the same id as a built-in replaces it.
@@ -391,7 +394,7 @@ wrote, then commit and push `models/`.
 - Selects: every native `<select>` (also JS-built) gets the shared rule at the end of `index.html`'s style block (chevron, focus ring, `appearance: base-select` picker under `@supports`). Do not add per-select `background:` shorthands (they wipe the chevron; use `background-color`); the header's `#varMenu` / `#fileMenu` match the picker panel (radius 10, 4 px padding, 7 × 10 px items).
 - Shortcuts carry a `shortcut: <limit>, <when to upgrade>` comment.
 - The main view draws on demand (app.js loop): input events, camera moves, canvas size changes, `measure.update()` returning
-  true and `buildItem`/`buildWalls`/`rebuildStructure`/`resize` trigger a frame, plus a 1 s heartbeat. Code that changes the
+  true and `buildItem`/`buildWalls`/`rebuildStructure`/`resize` trigger a frame, plus a heartbeat (3 s, 1 s in Gez). Code that changes the
   scene later on its own (a timer, a fetch, an IndexedDB read) calls `invalidate()`. Rebuilds free what they drop:
   `dropItemObj` (items), `freeGroup` (walls, rooms, ceilings; per-build materials carry `userData.own`).
   Gerçekçi items merge meshes sharing a material into one (`mergeItemMeshes`, not GLB clones); the sun shadow box follows the walls' box (`fitSunShadow`). Numbers: `docs/performance.md`.

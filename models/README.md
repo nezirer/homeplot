@@ -4,8 +4,8 @@ Each catalog model drawn from a user request is a small three.js source file tha
 The app loads `models/models.json` at start and adds every entry to the catalog (thumbnail included).
 
 - Source: `models/src/<id>.mjs`, `<id>` = lowercase ascii and `-` (e.g. `tv-unitesi`).
-- Export: `node models/export.mjs <id>` writes `models/<id>.glb` and its `models.json` entry, and warns
-  when the built size differs from `meta` by more than 2 cm. The source runs in Node's permission sandbox (Node 22+:
+- Export: `node models/export.mjs <id>` writes `models/<id>.glb` and its `models.json` entry; a
+  build of another size is scaled to `meta`. The source runs in Node's permission sandbox (Node 22+:
   it can import only three.js and `../../catalog.js` (a fixed specifier that export.mjs maps to `src/catalog.js`), read no other file, write nothing, start no process), and `meta`
   must pass the whitelist in `models/meta.mjs` (cat Salon | Hol | Yatak odası | Mutfak | Banyo, w/d/h 0.01-6 m, …).
 - Product defaults: an entry may carry `link` (http/https), `price` (₺) and `brand`; items without their own value use these.
