@@ -260,7 +260,7 @@ function drawTo(pt) {
   if (createsOpeningConflict(before, next)) { A.flash('Duvar kapı veya pencere açıklığını kesiyor. Duvarın ucunu açıklığın dışına taşı.'); return false; }
   // a wall across a room splits it; deleting the wall later does not merge them back
   const { plan: p1, split, rooms } = splitRooms(next, drawing.a, pt);
-  const r = roomsAfterDraw(before, p1, undefined, { open: true }), closed = D.closes(drawing, pt), copies = [...rooms, ...r.rooms];
+  const r = roomsAfterDraw(before, p1, undefined, { open: true, cut: rooms }), closed = D.closes(drawing, pt), copies = [...rooms, ...r.rooms];
   // new parts of a split room take its floor choice in every variant; before the rebuild so it shows at once.
   // An undo of this step cuts the keys again (dropRemoved), redo puts them back.
   if (copies.length) A.designCopy('floors', copies);

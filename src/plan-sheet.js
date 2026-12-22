@@ -1,6 +1,8 @@
 // Vector plan for printing or sending with a project. Coordinates in the drawing are metres.
 import { footprint, labelPoint } from './measure-geo.js';
-import { frame, hostWall, local, polyArea } from './structure-geo.js';
+import { frame, hostWall, local } from './structure-geo.js';
+import { roomArea, roomHoles } from './rooms-geo.js';
+import { buildWalls } from './plan-geo.js';
 
 const escapeXml = (value) => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]);
 const pt = ([x, y]) => `${x},${-y}`;
@@ -9,8 +11,14 @@ const line = ([x, y], [u, v], attrs = '') => `<line x1="${x}" y1="${-y}" x2="${u
 const label = (text, x, y, extra = '') => `<text x="${x}" y="${-y}" ${extra}>${escapeXml(text)}</text>`;
 
 export function planSheet(plan, items, dimensions = [], swings = []) {
-  const walls = plan.faceWalls.map(frame);
-  const bounds = walls.flatMap((f) => [[f.x1, f.y1], [f.x1 + f.ux * f.L + f.nx * f.t, f.y1 + f.uy * f.L + f.ny * f.t]]);
+  const walls = plan.faceWalls.map(frame), solid = plan.faceWalls.filter((_, i) => walls[i].L > 0);
+  // each wall's ends with its joints closed (as in 3D), as distances along its face line
+  const ends = new Map(buildWalls({ ...plan, faceWalls: solid }).map((w, i) => {
+    const wi = plan.faceWalls.indexOf(solid[i]), along = (x, y) => local(walls[wi], x, y).along;
+    return [wi, [along(w[0], w[1]), along(w[2], w[3])]];
+  }));
+  const holes = roomHoles(solid, plan.rooms);
+  const bounds = walls.flatMap((f) => f.L > 0 ? [[f.x1, f.y1], [f.x1 + f.ux * f.L + f.nx * f.t, f.y1 + f.uy * f.L + f.ny * f.t]] : []);
   bounds.push(...dimensions.flat(), ...items.flatMap(footprint));
   if (!bounds.length) bounds.push([-2, -2], [2, 2]);
   const xs = bounds.map(([x]) => x), ys = bounds.map(([, y]) => y);
@@ -18,19 +26,20 @@ export function planSheet(plan, items, dimensions = [], swings = []) {
   const width = Math.max(4, Math.max(...xs) - left + 0.65), height = -Math.min(...ys) - top + 0.7;
   const doors = plan.openings.map((o) => hostWall(plan, o));
   const layers = [];
-  for (const [name, , pts] of plan.rooms) {
+  for (const [ri, [name, , pts]] of plan.rooms.entries()) {
     const poly = Array.from({ length: pts.length / 2 }, (_, i) => pts.slice(i * 2, i * 2 + 2));
     if (poly.length < 3) continue;
     layers.push(polygon(poly, 'fill="#f1f0eb"'));
     const [x, y] = labelPoint(pts);
-    layers.push(label(`${name} · ${polyArea(pts).toFixed(1)} m²`, x, y, 'text-anchor="middle"'));
+    layers.push(label(`${name} · ${roomArea(pts, holes[ri]).toFixed(1)} m²`, x, y, 'text-anchor="middle"'));
   }
   walls.forEach((f, wi) => {
     if (!(f.L > 0)) return;
     const at = (a, off) => [f.x1 + f.ux * a + f.nx * off, f.y1 + f.uy * a + f.ny * off];
     const block = (a, b) => { if (b > a) layers.push(polygon([at(a, 0), at(b, 0), at(b, f.t), at(a, f.t)], 'fill="#23282c"')); };
     const gaps = plan.openings.flatMap((o, i) => doors[i] === wi ? [{ o, a: local(f, o[1], o[2]).along }] : []).sort((x, y) => x.a - y.a);
-    let start = 0;
+    const [from, to] = ends.get(wi);
+    let start = from;
     for (const { o, a } of gaps) {
       const lo = Math.max(0, a - o[4] / 2), hi = Math.min(f.L, a + o[4] / 2);
       block(start, lo); start = Math.max(start, hi);
@@ -38,7 +47,7 @@ export function planSheet(plan, items, dimensions = [], swings = []) {
       const [x, y] = at(a, -0.12);
       layers.push(label(`${o[0] === 'W' ? 'Pencere' : o[0] === 'P' ? 'Geçiş' : 'Kapı'} ${Math.round(o[4] * 100)}`, x, y, 'text-anchor="middle" font-size=".10"'));
     }
-    block(start, f.L);
+    block(start, to);
     const [x, y] = at(f.L / 2, f.t + 0.14);
     layers.push(label(`${Math.round(f.L * 100)} cm`, x, y, 'text-anchor="middle" font-size=".11" fill="#36536a"'));
   });

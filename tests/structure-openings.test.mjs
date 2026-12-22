@@ -144,3 +144,12 @@ test('sliding panels occupy separate tracks and tilt-and-turn chooses just one a
   assert.ok(validOpeningStyle({ window: 'tilt', sash: 'tilt' }));
   assert.ok(!validOpeningStyle({ sash: 'invalid' }));
 });
+
+test('setOpening: a window turned into a door stands on the floor, a door turned into a window gets a sill', () => {
+  const p = { wallH: 2.7, faceWalls: [[0, 0, 5, 0, 0.2]], openings: [['W', 2.5, 0.1, 0.9, 1.2, 1.4, 0]], rooms: [] };
+  const door = setOpening(p, 0, { kind: 'D' });
+  assert.deepEqual(door.openings[0].slice(3, 6), [0, 1.2, 2.1]);
+  assert.deepEqual(setOpening(door, 0, { kind: 'W' }).openings[0].slice(3, 6), [0.9, 1.2, 1.4]);
+  assert.equal(setOpening(door, 0, { kind: 'P' }).openings[0][5], 2.1);
+  assert.equal(setOpening({ ...p, wallH: 2 }, 0, { kind: 'D' }).openings[0][5], 2);
+});

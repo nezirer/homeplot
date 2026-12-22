@@ -319,9 +319,9 @@ export function addManualRoom(plan, points) {
 // Returns { plan (new object, rooms copied), added: [names] }.
 // open: also the parts an open-plan divider splits a region into (roomsFromWalls); a part an existing (manual) room
 // already holds is skipped like any other region.
-export function addMissingRooms(plan, floor = 'Laminat meşe', { open = false } = {}) {
+export function addMissingRooms(plan, floor = 'Laminat meşe', { open = false, regions = roomsFromWalls(plan.faceWalls, 1, { open }) } = {}) {
   const rooms = plan.rooms.map((r) => r.slice()), added = [];
-  for (const pts of roomsFromWalls(plan.faceWalls, 1, { open })) {
+  for (const pts of regions) {
     if (coverage(pts, rooms.map((r) => r[2])) >= 0.5) continue;
     const name = nextName(rooms.map((r) => r[0]));
     rooms.push([name, floor, pts]); added.push(name);
@@ -337,9 +337,11 @@ export function addMissingRooms(plan, floor = 'Laminat meşe', { open = false } 
 // polygon (on the wall faces). Then addMissingRooms. Regions that existed before are not touched.
 // Returns { plan, added: [names], split: [[name, newName]], rooms: [[index, newIndex]] } (rooms: the new parts, to
 // copy the design's floor choice like splitRooms).
-export function roomsAfterDraw(before, plan, floor = 'Laminat meşe', { open = false } = {}) {
+// cut = splitRooms' `rooms` pairs: both parts of each go onto the faces, whatever share of the part the region is.
+export function roomsAfterDraw(before, plan, floor = 'Laminat meşe', { open = false, cut = [] } = {}) {
   const same = (p, q) => Math.abs(signedArea(p) - signedArea(q)) < 0.01 && Math.abs(cen(p)[0] - cen(q)[0]) < 0.02 && Math.abs(cen(p)[1] - cen(q)[1]) < 0.02;
-  const old = roomsFromWalls(before.faceWalls, 1, { open }), fresh = roomsFromWalls(plan.faceWalls, 1, { open }).filter((p) => !old.some((q) => same(p, q)));
+  const old = roomsFromWalls(before.faceWalls, MIN_CUT, { open }), regions = roomsFromWalls(plan.faceWalls, MIN_CUT, { open }).filter((p) => !old.some((q) => same(p, q)));
+  const fresh = regions.filter((p) => signedArea(p) >= 1), isCut = new Set(cut.flat());
   const rooms = plan.rooms.map((r) => r.slice()), split = [], pairs = [];
   const owner = fresh.map((p) => { // the old room covering most of this region (at least half), or -1
     let best = -1, bc = 0.5;
@@ -360,15 +362,23 @@ export function roomsAfterDraw(before, plan, floor = 'Laminat meşe', { open = f
     });
   }
   // a room that is (nearly) one new region, e.g. a part splitRooms cut along the wall's centre line: onto its faces
-  fresh.forEach((p, k) => {
-    const ri = owner[k];
-    if (ri < 0 || owner.filter((o) => o === ri).length > 1) return;
-    if (coverage(rooms[ri][2], [p]) < 0.9) return;
+  const ontoFaces = (ri, p) => {
     // coffer/drop that reached into the wall body (a part cut along the centre line) end on the face too
     if (rooms[ri][3]) { const o = partOptions(rooms[ri], [p])[0]; if (o) rooms[ri][3] = o; else rooms[ri].length = 3; }
     rooms[ri][2] = p;
+  };
+  fresh.forEach((p, k) => {
+    const ri = owner[k];
+    if (ri < 0 || isCut.has(ri) || owner.filter((o) => o === ri).length > 1) return;
+    if (coverage(rooms[ri][2], [p]) >= 0.9) ontoFaces(ri, p);
   });
-  const res = addMissingRooms({ ...plan, rooms }, floor, { open });
+  for (const ri of isCut) {
+    if (owner.filter((o) => o === ri).length > 1) continue; // split further above
+    const p = regions.find((q) => coverage(q, [rooms[ri][2]]) >= 0.9);
+    if (p) ontoFaces(ri, p);
+  }
+  const res = addMissingRooms({ ...plan, rooms }, floor, { regions: fresh });
   return { plan: res.plan, added: res.added, split, rooms: pairs };
 }
+const MIN_CUT = 0.1; // m²: smallest region a part cut by a wall is fitted to
 const cen = (p) => { let x = 0, y = 0; const n = p.length / 2; for (let i = 0; i < p.length; i += 2) { x += p[i]; y += p[i + 1]; } return [x / n, y / n]; };
