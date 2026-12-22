@@ -32,6 +32,7 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   scale, finish and bookmatching.
 - **Opening appearance**: per-opening door and window styles, colour and frame options, plus handle and glass choices.
 - **Electrical fittings**: wall-face snapping, height, and per-room counts in Liste for sockets, switches and thermostats.
+- **Fitting-aware wall delete**: deleting a wall that hosts fittings is refused with a count per variant; a selected fitting lists the other variants with one at the same spot.
 - **Notes and requests**: pins with photos on plan/3D, catalog requests with sizes and photos, mirrored to `notlar/`
   for agents.
 - **Render studio**: camera preview, gallery with download/delete and camera reuse, direct lighting and exposure

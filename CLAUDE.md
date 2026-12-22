@@ -147,7 +147,7 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
   Shift held at pointer down = only this wall.
   Drag a door/window along its wall (`moveOpening`: as near the cursor as it fits, 5 cm clear of the wall's other openings via `freeAlong`, so it
   stops at a neighbour or hops past it, never overlaps). A wall drag that shortens a wall (its end rides on the moved wall) slides that wall's
-  openings back inside it the same way; Del / Sil (not Backspace) removes the selected wall (with its openings) or opening and flashes "… silindi · Geri al"; panel edits thickness (far face moves).
+  openings back inside it the same way; Del / Sil (not Backspace) removes the selected wall (with its openings; refused while electrical fittings sit on it in any variant or the default layout: the flash names the count per variant, `fittingsByVariant` in electrical.js; a selected fitting's panel adds "Ayrıca: <variants>" for the same spot elsewhere) or opening and flashes "… silindi · Geri al"; panel edits thickness (far face moves).
   "Oda çiz" traces a room by clicking polygon corners and then its first corner; Esc cancels, Alt bypasses grid snap.
   It appends a named room without modifying existing rooms, and the selected room can be renamed. "Duvar çiz": click start, click end (grid step, axis-locked, ends snap onto a crossing wall's centre line; Alt = free), chains until Esc;
   the drawn line is the centre line. Panel: Dış duvar 25 cm / İç duvar 10 cm (outer by default on a plan with no walls, else the

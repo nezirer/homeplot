@@ -977,7 +977,7 @@ function refreshSelected() {
 function selSub() {
   if (!selected || $('#selPanel').hidden) return;
   const pr = props(selected);
-  $('#selRoom').textContent = `${roomOf(selected)} · ${Math.round(pr.w * 100)} × ${Math.round(pr.d * 100)} cm`;
+  $('#selRoom').textContent = `${roomOf(selected)} · ${Math.round(pr.w * 100)} × ${Math.round(pr.d * 100)} cm` + sameElsewhere(selected);
   if (document.activeElement?.id?.startsWith('sel-')) return; // a field being typed into keeps its text
   for (const k of ['w', 'd', 'h', 'y']) $(`#sel-${k}`).value = Math.round(pr[k] * 100);
 }
@@ -1767,6 +1767,14 @@ function placeSelPanel() { // item in the right part of the view (under the pane
   const x = (lblV.copy(obj.position).project(activeCam()).x + 1) / 2 * w;
   p.classList.toggle('left', x > R - 300 - 24 && x > 360);
 }
+// An electrical item: other variants with a fitting at the same spot (within 2 cm, same type).
+function sameElsewhere(it) {
+  if (!CATALOG[it.type]?.electrical) return '';
+  try {
+    const names = Object.fromEntries(variants.index().list.map((v) => [v.id, v.name])), at = variants.inactiveSnapshot().filter(({ items }) => items.some((o) => o.type === it.type && Math.hypot(o.x - it.x, o.z - it.z) < 0.02));
+    return at.length ? ` · Ayrıca: ${at.map(({ id }) => names[id] || id).join(', ')}` : '';
+  } catch { return ''; }
+}
 function renderSelPanel() {
   const p = $('#selPanel');
   p.hidden = !selected;
@@ -1777,7 +1785,7 @@ function renderSelPanel() {
   for (const k of ['w', 'd', 'h', 'y']) { $(`#sel-${k}`).value = Math.round(pr[k] * 100); $(`#sel-${k}`).disabled = !!d.electrical && k !== 'y'; }
   $('#sel-rot').textContent = `${Math.round(selected.rot || 0)}°`;
   const r = roomOf(selected);
-  $('#selRoom').textContent = `${r} · ${Math.round(pr.w * 100)} × ${Math.round(pr.d * 100)} cm`; // also selSub()
+  $('#selRoom').textContent = `${r} · ${Math.round(pr.w * 100)} × ${Math.round(pr.d * 100)} cm` + sameElsewhere(selected); // also selSub()
   const lk = isLocked(selected);
   $('#lockBtn').setAttribute('aria-pressed', lk); $('#lockBtn').classList.toggle('on', lk);
   $('#lockTxt').textContent = lk ? 'Kilitli' : 'Kilitle';
@@ -2504,6 +2512,7 @@ structure.init({ scene, renderer, PLAN, PLAN_ETAG, PROJECT, WALLS, OPENINGS, WAL
   itemPolys: () => state.items.filter((it) => CATALOG[it.type]).map((it) => ({ uid: it.uid, electrical: !!CATALOG[it.type]?.electrical, rot: it.rot || 0, poly: footprint({ ...props(it), x: it.x, z: it.z, rot: it.rot }) })),
   defaultPolys: () => (PLAN.defaultItems || []).map((d, uid) => ({ uid, d })).filter(({ d }) => CATALOG[d.type]).map(({ uid, d }) => ({ uid, electrical: !!CATALOG[d.type]?.electrical, rot: d.rot || 0, poly: footprint({ ...props(d), x: d.x, z: d.z, rot: d.rot || 0 }) })),
   activeVariant: () => variants.active(),
+  variantNames: () => Object.fromEntries(variants.index().list.map((v) => [v.id, v.name])),
   carryMetadata: (ids) => state.items.filter((it) => ids.includes(it.uid)).map(({ uid, type, x, z }) => ({ uid, type, x, z, electrical: !!CATALOG[type]?.electrical })),
   electricalPolys: () => {
     const poly = (items, variant) => (items || []).flatMap((it, i) => {
