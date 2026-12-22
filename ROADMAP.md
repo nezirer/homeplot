@@ -141,54 +141,22 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   `walls.js`, `items.js`, `catalog-ui.js`, `notes.js`, with `app.js` keeping only setup and wiring; parallel changes
   then stop colliding in one file. Shared state goes through a small context object, as `render.js` and `measure.js`
   already do; needs a browser pass of every mode after each step.
-- UI polish: keyboard access to file pickers.
 - **Catalog import pipeline** — Per `docs/catalog-sources.md`: licence and author fields in `meta`, `tools/catalog-import/`
   scripts (Poly Haven, Kenney, Quaternius CC0 first, then Poly Pizza CC-BY), a downloadable pack outside the main repo,
   an attribution screen, sub-categories.
-- Electrical fittings must be moved before their wall can be deleted. Show which variant contains each fitting.
 
 ### UI review and follow-up
 
-- [ ] **Dropdowns** — Replace dropdowns across the app with a consistent, keyboard-accessible design. (Image 3)
-- [ ] **Layout overflow** — Check for clipped or overflowing panels and controls across viewport sizes, starting with
-  the settings dialog. (Image 6)
-- [ ] **Completed model jobs** — Show previews of the products each job generated and link to their catalog entries. (Image 1)
-- [ ] **Failed model jobs** — Show the reference photos and original drawing request alongside the error and log. (Image 2)
-- [ ] **Model generation time** — Bring drawing and review together within 1–2 minutes. Enforce a two-minute maximum
-  and report timeouts clearly. The example job was still reviewing its output after six minutes. (Image 4)
-- [ ] **Usage limits** — Show Codex, Gemini and API usage or quota alongside Claude where the provider exposes it.
-  Explain any gaps in coverage in the panel. (Image 5)
-- [ ] **Structure sidebar** — Redesign how users find and place doors, windows, passages, walls and rooms. Rework the
-  category hierarchy and cards for click and drag interactions. (Image 7)
-- [ ] **Render framing** — Let users make small camera and framing adjustments directly in the render preview. (Image 8)
 - [ ] **App-wide redesign** — Use the Impeccable skill to redesign the full UI in a distinct, consistent style. (Image 9)
-- [ ] **Project card renders** — Show multiple saved render previews on each project card and keep the gallery accessible
-  from there. (Image 10)
-- [ ] **Sample project** — Allow users to delete “Örnek daire” from the Projects screen. (Image 11)
-- [ ] **Settings** — Expand the available settings and explain what each option controls. (Image 14)
-- [ ] **Guided tutorial** — Add a step-by-step walkthrough of the main workflows inside the app. (Image 12)
-- [ ] **Help reference** — Keep the existing help topics as a reference. Add screenshots and GIFs, and shorten the copy
-  with the Humanizer skill so it reads naturally. (Image 13)
-- [ ] **Ready-made catalog** — Research suitable 3D model libraries and redistribution licenses to grow the bundled catalog
-  to around 2,000 models. (Image 15)
 
 ## Technical risk TODOs
 
-- [ ] **Render lighting and materials** — Diagnose and fix cases where light-colored furniture appears black in the
-  render while its studio preview is correct. Reproduce with the white sofa in the supplied framing. In a follow-up
-  render, individual upholstery panels on the same sofa still appeared black after all 400 samples completed
-  (1600 × 1207 px, 4 min 18 s). (Images 16–17 and follow-up screenshot)
 - [ ] **3D performance** — Check GPU frame time on a real GPU (headless swiftshader only gives draw-call, triangle and memory
   counts; see `docs/performance.md`), then decide on merging static wall meshes per material and on the heavy upholstery models.
-- [ ] **3D performance** — Profile GPU frame time and memory use on large projects in dollhouse and walk modes.
 - [ ] **AI plan generation** — Compare generated plans with their source images to catch visually incorrect layouts that pass structural validation.
-- [ ] **DXF compatibility** — Test drawings from different CAD tools and layer conventions, then document unsupported cases and improve import feedback.
 - [ ] **Data durability (rest)** — The server backup of the design (done, see Done) does not cover note photos, the sky photo (IndexedDB) or user-added GLB models, and a backup is only written from a `localhost` tab; cover them under the server-side storage work below.
-- [ ] **3D performance** — Profile GPU frame time and memory use on large projects in dollhouse and walk modes.
 - [ ] **DXF compatibility** — Import real exports from AutoCAD, LibreCAD, QCAD, FreeCAD, ArchiCAD/Revit and SketchUp
   and check them against `docs/DXF-COMPAT.md` (its cases are hand-written fixtures, not real exports).
-- [ ] **AI plan generation** — Compare generated plans with their source images to catch visually incorrect layouts that pass structural validation.
-- [ ] **Data durability** — Test design recovery after browser storage is cleared and track backup and restore under the server-side storage work below.
 - [ ] **Distribution** — Revalidate Windows and Linux startup and packaging on `platform/windows-linux` before advertising support.
 
 ## Later (v0.3+)
