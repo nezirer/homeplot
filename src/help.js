@@ -14,12 +14,12 @@ const SECTIONS = [
     '3 ile Gez’i aç. Sahneye tıkla, fareyle bak, W, A, S, D ile yürü. Q ve E ile dön, Shift ile hızlan. Esc fareyi serbest bırakır. Dokunmatik ekranda parmağınla bak, sağ alttaki oklarla yürü.',
   ], IMG('gorunumler', 640, 488, 'Aynı daire sırayla Plan, 3D Dekor ve Gez görünümünde')],
   ['Duvar çizme ve düzenleme', [
-    'Sağdaki Yapı aracını aç ve Duvar çiz’i seç. Dış duvar 25 cm, iç duvar 10 cm kalınlığındadır. İlk köşeye, sonra sırayla diğer köşelere tıkla. İlk köşeye dönünce oda oluşur. Bitir ile çizimden çık.',
+    'Sağdaki Yapı aracını aç, soldaki Elemanlar’dan Dış duvar (25 cm) ya da İç duvar (10 cm) kartını seç. İlk köşeye, sonra sırayla diğer köşelere tıkla. İlk köşeye dönünce oda oluşur. Bitir ile çizimden çık.',
     'Ölçüyle çizmek için ilk köşeyi seç, uzunluğu santimetre olarak yaz ve açıyı gir. 250 cm ve 90° yukarı doğru 2,5 m duvar çizer. Sağ 0°, sol 180°, aşağı 270°. Uygula’ya ya da Enter’a bas. Yönü fareyle göstereceksen açıyı boş bırak.',
     'Duvarı seçip kalınlığını değiştir ya da sürükleyip taşı. Aynı hizadaki duvarlar yerinde kalsın istersen sürüklemeye Shift ile başla. Alt basılıyken duvar ızgaraya bağlı kalmadan taşınır.',
   ], IMG('duvar-surukle', 640, 488, 'Yapı aracıyla bir iç duvarı sürüklemek: duvarın iki yanındaki odaların alanı değişir')],
   ['Kapı, pencere ve oda ekleme', [
-    'Yapı’da Kapı ekle ya da Pencere ekle’yi seçip duvara tıkla. Başka türler için Elemanlar sekmesinden bir kartı duvara sürükle. Açıklığı duvar boyunca kaydırabilir, seçip ölçülerini değiştirebilirsin.',
+    'Elemanlar’da bir kapı ya da pencere kartına, sonra duvara tıkla. Kartı duvara sürüklemek de olur. Açıklığı duvar boyunca kaydırabilir, seçip ölçülerini değiştirebilirsin.',
     'Oda çiz ile köşeleri işaretle, sonra ilk köşeye dön. Yapı aracıyla odaya tıklayıp adını ve zeminini değiştir. Duvarlar zaten çiziliyse Odaları duvarlardan oluştur eksik odaları ekler.',
   ], IMG('yapi-elemanlari', 640, 457, 'Elemanlar sekmesi: kapı kartları solda, plan sağda')],
   ['Eşya yerleştirme ve tasarımları karşılaştırma', [

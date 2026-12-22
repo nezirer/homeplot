@@ -195,14 +195,9 @@ function showPanel() {
     panel.querySelector('button').onclick = stopPlacing;
     return;
   }
-  // row 1: actions; .br breaks the line so the selection's fields form row 2 (hidden when nothing is selected)
-  panel.innerHTML = '<button type="button" data-a="draw">Duvar çiz</button><button type="button" data-a="addD">Kapı ekle</button><button type="button" data-a="addW">Pencere ekle</button><button type="button" data-a="manual">Oda çiz</button><button type="button" data-a="rooms" title="Duvarların kapattığı, odası olmayan alanlara oda ekler (var olan odalara dokunmaz)">Odaları duvarlardan oluştur</button>';
+  // the selection's fields; drawing and adding start from the sidebar's Yapı elemanları cards (struct-tab.js)
+  panel.replaceChildren();
   rejectedPanel();
-  panel.insertAdjacentHTML('beforeend', '<span class="br"></span>');
-  panel.querySelector('[data-a=draw]').onclick = () => { sel = hov = null; drawing = D.newDrawing(A.PLAN.faceWalls.length === 0); refresh(); };
-  panel.querySelector('[data-a=rooms]').onclick = roomsFromWallsCmd;
-  panel.querySelector('[data-a=manual]').onclick = drawRoom;
-  for (const k of ['D', 'W']) panel.querySelector(`[data-a=add${k}]`).onclick = () => { sel = hov = null; place(k); };
   if (sel?.wall != null) {
     const w = A.PLAN.faceWalls[sel.wall], f = frame(w);
     const n = chainOf(sel).length;
@@ -213,6 +208,7 @@ function showPanel() {
   }
   else if (sel?.room != null) roomPanel();
   const del = panel.querySelector('[data-a=del]'); if (del) del.onclick = delSel;
+  panel.hidden = !panel.childElementCount;
 }
 // Close-time saves that were not applied (the server plan had changed meanwhile): a quiet link in row 1 opens the
 // list; each record can be downloaded as JSON, "Temizle" forgets them. Never applied from here.
@@ -275,7 +271,7 @@ function drawTo(pt) {
 }
 // Entry points of the sidebar's Yapı elemanları tab (struct-tab.js); the tool is already on.
 export function place(kind, dims) { if (!A.active()) return; sel = hov = drawing = roomDraw = null; placing = { kind, dims, at: null }; refresh(); }
-export function drawWalls(t) { if (!A.active()) return; sel = hov = placing = roomDraw = null; drawing = D.newDrawing(false); drawing.t = D.pref.t = t; refresh(); }
+export function drawWalls(t) { if (!A.active()) return; sel = hov = placing = roomDraw = null; drawing = D.newDrawing(!A.PLAN.faceWalls.length && t === D.OUTER_T); drawing.t = D.pref.t = t; refresh(); }
 export function drawRoom() { if (!A.active()) return; sel = hov = drawing = placing = null; roomDraw = { points: [], cursor: null }; refresh(); }
 export const roomsFromWalls = () => { if (A.active()) roomsFromWallsCmd(); };
 export function dropAt(kind, dims, e) {
@@ -333,7 +329,7 @@ function openingPanel(o) {
       else { A.flash('Açıklık bu mesafede sığmıyor.'); showPanel(); }
     };
   }
-  panel.querySelector('[data-f=kind]').onchange = (e) => commit(setOpening(plan(), sel.opening, { kind: e.target.value }));
+  panel.querySelector('[data-f=kind]').onchange = (e) => commit(setOpening(plan(), sel.opening, { kind: e.target.value, wallH: A.WALL_H }));
   panel.querySelectorAll('input[data-f]').forEach((inp) => { inp.onchange = () => {
     const f = inp.dataset.f, v = +inp.value / 100, cur = A.OPENINGS[sel.opening];
     const ok = Number.isFinite(v) && v >= +inp.min / 100 && v <= +inp.max / 100 && (f === 'w' || (f === 'h' ? cur[3] : cur[5]) + v <= A.WALL_H + 1e-9);
