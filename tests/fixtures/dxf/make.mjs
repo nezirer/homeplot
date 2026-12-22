@@ -196,5 +196,20 @@ function broken(layer, x1, y1, x2, y2, gaps, use = line) {
   writeFileSync(new URL('detay-m.dxf', dir), dxf({ units: 6, layers, blocks, ents }));
 }
 
+// ---------- tool-variant fixtures (small, raw text: what other CAD tools write) ----------
+// r12-bare.dxf     R12 style: no HEADER / TABLES / handles, codes right-aligned with spaces, BOM, CRLF, one layer, no units (mm size)
+// sketchup-3dface.dxf  only 3DFACE surfaces (SketchUp 3D export) + a 3DSOLID: nothing a plan can use
+const raw = (rows) => rows.flat().join('\r\n') + '\r\n';
+const R = (c) => String(c).padStart(3);
+{
+  const room = (x0, y0, x1, y1) => [[x0, y0, x1, y0], [x1, y0, x1, y1], [x1, y1, x0, y1], [x0, y1, x0, y0]];
+  const rows = [[R(0), 'SECTION', R(2), 'ENTITIES']];
+  for (const [a, b, c, d] of [...room(0, 0, 4000, 3000), ...room(200, 200, 3800, 2800)]) rows.push([R(0), 'LINE', R(8), '0', R(10), a, R(20), b, R(11), c, R(21), d]);
+  rows.push([R(0), 'ENDSEC', R(0), 'EOF']);
+  writeFileSync(new URL('r12-bare.dxf', dir), Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(raw(rows))]));
+  const face = (z) => ['0', '3DFACE', '8', 'Group_1', '10', 0, '20', 0, '30', z, '11', 3, '21', 0, '31', z, '12', 3, '22', 2, '32', z, '13', 0, '23', 2, '33', z];
+  writeFileSync(new URL('sketchup-3dface.dxf', dir), raw([['0', 'SECTION', '2', 'ENTITIES'], face(0), face(2.7), ['0', '3DSOLID', '8', 'Group_1'], ['0', 'ENDSEC', '0', 'EOF']]));
+}
+
 writeFileSync(new URL('plan.dwg', dir), Buffer.concat([Buffer.from('AC1032'), Buffer.alloc(122, 0)]));
 writeFileSync(new URL('binary.dxf', dir), Buffer.concat([Buffer.from('AutoCAD Binary DXF\r\n\x1a\x00', 'latin1'), Buffer.alloc(40, 0)]));

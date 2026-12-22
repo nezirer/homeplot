@@ -230,3 +230,37 @@ test('SOLID and TRACE follow perimeter order and incomplete corners never create
   assert.deepEqual(d.segments.map(({ x2, y2 }) => [x2, y2]), [[5, 2], [5, 3], [1, 3], [1, 2], [5, 2], [1, 3], [1, 2]]);
   assert.deepEqual(d.warnings, ['1 × SOLID skipped']);
 });
+
+// ---- other CAD tools (fixtures: r12-bare.dxf, sketchup-3dface.dxf) ----
+import { importNotes } from '../src/dxf-plan.js';
+
+test('R12-style file: no HEADER/TABLES, padded codes, BOM, CRLF, no units → guessed mm', () => {
+  const d = parseDXF(fx('r12-bare.dxf'));
+  assert.equal(d.segments.length, 8);
+  assert.equal(d.units.source, 'guess');
+  assert.equal(d.units.name, 'mm');
+  assert.deepEqual(d.layers.map((l) => l.name), ['0']);
+  const n = importNotes(d);
+  assert.ok(n.some((t) => /birim yok/.test(t)) && n.some((t) => /tek katmanda/.test(t)));
+});
+
+test('SketchUp 3DFACE and 3DSOLID are counted, never silently dropped', () => {
+  const d = parseDXF(fx('sketchup-3dface.dxf'));
+  assert.equal(d.segments.length, 0);
+  assert.deepEqual(d.notes.filter((n) => n.code === 'skipped').map((n) => [n.type, n.n]), [['3DFACE', 2], ['3DSOLID', 1]]);
+  const n = importNotes(d);
+  assert.match(n[0], /3DFACE/);
+  assert.ok(n.some((t) => /Okunabilen çizgi yok/.test(t)));
+});
+
+test('an entities-only file (no SECTION) is read; plain text is still refused', () => {
+  const d = parseDXF(['0', 'LINE', '8', 'A', '10', 0, '20', 0, '11', 1, '21', 0, '0', 'EOF'].join('\n'));
+  assert.equal(d.segments.length, 1);
+  assert.throws(() => parseDXF('0\nEOF\n'), (e) => e.code === 'notdxf');
+});
+
+test('3D POLYLINE (flag 8) is read from its x/y; REGION is counted', () => {
+  const d = parseDXF(doc({ ents: [['0', 'POLYLINE', '8', 'A', '66', 1, '70', 8, '0', 'VERTEX', '10', 0, '20', 0, '30', 1, '70', 32, '0', 'VERTEX', '10', 2, '20', 0, '30', 5, '70', 32, '0', 'SEQEND'], ['0', 'REGION', '8', 'A']] }));
+  assert.equal(d.segments.length, 1);
+  assert.deepEqual(d.notes.map((n) => n.type), ['REGION']);
+});

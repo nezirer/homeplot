@@ -91,7 +91,7 @@ function pairs(text) {
     if (c === '' && i === lines.length - 1) break;
     const code = +c;
     if (!Number.isInteger(code)) throw new DxfError('notdxf', `not a DXF file (line ${i + 1})`);
-    out.push([code, lines[i + 1].replace(/\s+$/, '')]);
+    out.push([code, code === 0 ? lines[i + 1].trim() : lines[i + 1].replace(/\s+$/, '')]); // entity / section names: R12 writers pad them
   }
   return out;
 }
@@ -237,6 +237,8 @@ function structure(P) {
       while (i < P.length && !(P[i][0] === 0 && P[i][1] === 'ENDSEC')) i++;
     }
   }
+  // Entities-only file (no SECTION, e.g. a hand-trimmed export): read the pairs as the ENTITIES section.
+  if (!P.some((q) => q[0] === 0 && q[1] === 'SECTION')) { i = 0; entities.push(...entityList(['EOF'])); }
   return { header, layers, blocks, entities };
 }
 
@@ -305,11 +307,11 @@ export function guessUnits(span, imperial = false) {
 
 export function parseDXF(input, opts = {}) {
   const text = sniff(input);
-  if (!/^\s*0\s*\r?\n\s*SECTION/.test(text.slice(0, 2000)) && !/\n\s*0\s*\r?\n\s*SECTION/.test(text.slice(0, 20000))) {
-    if (!text.trim()) throw new DxfError('empty', 'empty file');
+  if (!text.trim()) throw new DxfError('empty', 'empty file');
+  const { header, layers: lt, blocks, entities } = structure(pairs(text));
+  if (!entities.length && !blocks.size && !/^\s*0\s*\r?\n\s*SECTION/.test(text.slice(0, 2000)) && !/\n\s*0\s*\r?\n\s*SECTION/.test(text.slice(0, 20000))) {
     throw new DxfError('notdxf', 'not a DXF file (no SECTION)');
   }
-  const { header, layers: lt, blocks, entities } = structure(pairs(text));
   const warnings = [], notes = [], arcs = [], xrefSeen = new Set();
   let paperN = 0;
   for (const b of blocks.values()) if (b.flags & 12) b.xref = true; // 4 = external reference, 8 = xref overlay
@@ -466,7 +468,7 @@ export function parseDXF(input, opts = {}) {
         }
         for (const be of b.ents) emit(be, mm, layer, k, depth + 1);
       }
-    } else if (!['POINT', 'HATCH', 'SOLID', 'VIEWPORT', 'ATTRIB', 'ATTDEF', 'SEQEND', 'IMAGE', 'WIPEOUT', 'LEADER', 'MLEADER', '3DFACE', 'REGION'].includes(t)) {
+    } else if (!['POINT', 'HATCH', 'SOLID', 'VIEWPORT', 'ATTRIB', 'ATTDEF', 'SEQEND', 'IMAGE', 'WIPEOUT', 'LEADER', 'MLEADER'].includes(t)) {
       skipped.set(t, (skipped.get(t) || 0) + 1);
     }
   }
