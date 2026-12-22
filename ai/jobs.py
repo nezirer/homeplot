@@ -81,13 +81,13 @@ def decode_image(s):
         raise BadInput('images must be JPEG, PNG or WebP data URLs')
     kind = 'jpeg' if m[1] == 'jpg' else m[1]
     if len(m[2]) > IMAGE_MAX * 4 // 3 + 16:
-        raise BadInput('image larger than 8 MB')
+        raise BadInput('image larger than 7 MB')
     try:
         b = base64.b64decode(re.sub(r'\s', '', m[2]), validate=True)
     except (binascii.Error, ValueError):
         raise BadInput('image data is not base64')
     if len(b) > IMAGE_MAX:
-        raise BadInput('image larger than 8 MB')
+        raise BadInput('image larger than 7 MB')
     if not b.startswith(SIGS[kind]):
         raise BadInput('image data does not match its type')
     return kind, b
@@ -907,7 +907,7 @@ class Manager:
             self.log(jid, f'scale: image {g["image"] + 1} {g["mpp"]:.6f} m/px from {g["n"]} measurement' + ('s' if g['n'] > 1 else ''))
         cli = j['runner'] in config.CLI_RUNNERS
         values = {'SAMPLE_PLAN': self.sample_plan(), 'HINT': inp['hint'] or '(none)', 'NAME': inp['name'], 'SCALE': scale_prompt(scale, sizes),
-                  'OUTPUT_PATH': 'plan.json' if cli else '', 'FLOORS': self.floors(), 'IMAGES': ', '.join(imgs), 'RUNNER': j['runner']}
+                  'OUTPUT_PATH': 'plan.json' if cli else '', 'FLOORS': self.floors(), 'IMAGES': ', '.join(imgs)}
         prompt = self.prompt('plan-from-image', values)
         candidate = os.path.join(d, 'candidate.json')
 
@@ -1033,7 +1033,7 @@ class Manager:
             errs.append('bare imports not allowed')
         return errs
 
-    def meta_errors(self, meta, size, inp):
+    def meta_errors(self, meta, inp):
         """Validate catalog metadata and the request association."""
         errs = sandbox.meta_rule_errors(meta)
         if errs:
@@ -1123,7 +1123,7 @@ class Manager:
             req = f'istek {inp["request"]} (set meta.req: {inp["request"]})\n\n' + req
         cli = j['runner'] in config.CLI_RUNNERS
         values = {'REQUEST': req, 'REQUEST_ID': inp.get('request') if inp.get('request') is not None else 'none', 'SIZE': size,
-                  'MODEL_ID': mid, 'OUTPUT_PATH': f'{mid}.mjs' if cli else '', 'IMAGES': ', '.join(photos) or '(none)', 'RUNNER': j['runner']}
+                  'MODEL_ID': mid, 'OUTPUT_PATH': f'{mid}.mjs' if cli else '', 'IMAGES': ', '.join(photos) or '(none)'}
         prompt = self.prompt('model-from-request', values)
         kit = '## File contract' + prompt.split('## File contract', 1)[-1]  # the review rounds get the same rules and kit
         self.log(jid, f'model id {mid}')
@@ -1153,7 +1153,7 @@ class Manager:
             if not errs and glb_external(glb):
                 errs = ['the GLB refers to outside files (a uri that is not data:); embed everything']
             if not errs:
-                errs = self.meta_errors(meta, got, inp)
+                errs = self.meta_errors(meta, inp)
             if not errs:
                 built.update(src=src, meta=meta, glb=glb)
             return errs
@@ -1321,7 +1321,7 @@ class Manager:
             name = json.loads(before).get('name') or project
         except (ValueError, AttributeError):
             name = project
-        values = {'PROJECT': project, 'NAME': name, 'HINT': priv['input'].get('hint') or '(none)', 'NOTES': notes, 'RUNNER': j['runner']}
+        values = {'PROJECT': project, 'NAME': name, 'HINT': priv['input'].get('hint') or '(none)', 'NOTES': notes}
         prompt = self.prompt('fix-notes', values)
         work = self.work_dir()
         try:

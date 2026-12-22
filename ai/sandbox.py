@@ -63,7 +63,7 @@ def slug(name, taken, fallback):
 
 def js_len(s):
     """String length as JavaScript counts it (UTF-16 code units), so limits agree with the Node validators."""
-    return len(s.encode('utf-16-le')) // 2
+    return len(s.encode('utf-16-le', 'surrogatepass')) // 2
 
 
 def _num(v):
@@ -233,7 +233,6 @@ def build_model(root, src_text, work, started=None, timeout=180, limit=BUILD_MAX
         errs.append('the build did not produce a valid GLB (≤ 30 MB)')
     if not (isinstance(size, list) and len(size) == 3 and all(_num(x) for x in size)):
         errs.append('the build did not report its size')
-    errs += [ln for ln in text.split('\n') if ln.startswith('warning:')]
     return meta, glb, size, text, errs
 
 

@@ -22,7 +22,7 @@ if sys.version_info < (3, 9):
 import base64, errno, hashlib, hmac, http.server, json, os, re, secrets, shutil, signal, socketserver, tempfile, time
 import urllib.parse, urllib.request, webbrowser
 
-from ai import claude_code as ai_claude, config as ai_config, jobs as ai_jobs
+from ai import claude_code as ai_claude, config as ai_config, jobs as ai_jobs, sandbox
 from ai.files import lock_for, write_atomic  # shared with ai/jobs.py: one lock per project for every plan write
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -49,7 +49,7 @@ JOB_INPUT = re.compile(r'^/api/jobs/([a-z0-9-]{6,40})/input(?:/([1-8]))?$')
 REFERENCE_PATH = re.compile(r'^/api/catalog/([a-z0-9-]{1,64})/references(?:/([1-8]))?$')
 JOB_CANCEL = re.compile(r'^/api/jobs/([a-z0-9-]{6,40})/cancel$')
 JOB_UNDO = re.compile(r'^/api/jobs/([a-z0-9-]{6,40})/undo$')
-JOBS_MAX = 40 * 1024 * 1024  # a job body carries up to 4 images of 8 MB as base64
+JOBS_MAX = 40 * 1024 * 1024  # a job body carries up to 4 images of 7 MB as base64
 CONFIG_MAX = 64 * 1024
 JOBS = None  # ai.jobs.Manager, made in main() (one worker thread per server)
 TOKEN = ''  # the access token, set in main()
@@ -158,7 +158,7 @@ BAD_NAME = re.compile(r'[<>\x00-\x1f\x7f-\x9f]')  # names end up in the page: no
 
 
 def good_name(n):
-    return isinstance(n, str) and 0 < len(n) <= 80 and not BAD_NAME.search(n)
+    return isinstance(n, str) and 0 < sandbox.js_len(n) <= 80 and not BAD_NAME.search(n)
 
 
 def valid_plan(p):
