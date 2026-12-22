@@ -776,6 +776,14 @@
     #structPanel input[data-a=lengthInput] { width: 65px; }
     #structPanel select { max-width: 150px; }
   }
+  /* Kısa tur (tour.js) */
+  #tourRing { position: fixed; z-index: 900; pointer-events: none; border-radius: 8px; box-shadow: 0 0 0 3px var(--acc), 0 0 0 9999px rgba(15,17,20,.35); transition: all .15s; }
+  #tourPop, #tourPrompt { position: fixed; z-index: 901; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 48px rgba(0,0,0,.28); }
+  #tourPop { width: 300px; padding: 14px 16px; } #tourPop h2 { margin: 0 0 6px; font-size: 15px; } #tourPop p { margin: 0 0 12px; line-height: 1.5; color: #41474c; }
+  #tourPop .row { display: flex; align-items: center; gap: 6px; } #tourPop .n { flex: 1; color: var(--mute); font-size: 12px; }
+  #tourPop.sheet { left: 8px; right: 8px; width: auto; } #tourPop.sheet button { min-height: 40px; }
+  #tourPrompt { left: 12px; bottom: 56px; max-width: min(360px, calc(100vw - 24px)); padding: 10px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  #tourPrompt span { flex: 1 1 100%; }
   /* Nasıl kullanılır (help.js) */
   .help-dialog { width: min(640px, calc(100vw - 24px)); max-width: none; max-height: calc(100vh - 32px); padding: 0; display: none; flex-direction: column; overflow: hidden; }
   .help-dialog[open] { display: flex; }
@@ -784,6 +792,7 @@
   .help-body details { border-bottom: 1px solid var(--line); padding: 2px 0; } .help-body details:last-child { border-bottom: 0; }
   .help-body summary { cursor: pointer; font-weight: 600; padding: 10px 0; min-height: 24px; } .help-body summary:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: 4px; }
   .help-body summary::marker { color: var(--acc); }
+  .help-body img { display: block; box-sizing: border-box; width: calc(100% - 24px); max-width: 640px; height: auto; margin: 0 12px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card, #fff); }
   .help-body p { margin: 0 12px 10px; line-height: 1.55; color: #41474c; white-space: normal; }
   /* Yapı / Duvar çiz panel: compact, beside the rail at its top edge; wraps only when needed */
   #structPanel { gap: 6px; padding: 8px; }
