@@ -66,7 +66,7 @@ const HTML = `
 <div class="dxfhead" id="dxfHead" hidden><span id="dxfName"></span><label>Birim <select id="dxfUnits"></select></label><small id="dxfUnitSrc"></small><span id="dxfSize"></span></div>
 <small id="dxfHatchWarning" role="status"></small>
 <div class="dxfwrap" id="dxfWrap" hidden><canvas id="dxfCanvas" aria-label="DXF çizimi önizleme (tekerlek: yakınlaştır, sürükle: kaydır)"></canvas><div id="dxfLayers" aria-label="Katmanlar"></div></div>
-<div class="dxfbar" id="dxfBar" hidden><button type="button" class="on" id="dxfExtract">Duvarları çıkar</button><label class="chk" style="margin:0"><input type="checkbox" id="dxfSingle"> Tüm duvar katmanları tek çizgi</label><label id="dxfWidthLabel" hidden>Kalınlık <input id="dxfWidth" type="number" min="5" max="60" step="1" value="10" style="width:52px"> cm</label><label class="chk" style="margin:0"><input type="checkbox" id="dxfShowPlan" checked disabled> Çıkarılan planı göster</label><button type="button" id="dxfFit">Sığdır</button><span id="dxfStats" role="status"></span></div>
+<div class="dxfbar" id="dxfBar" hidden><button type="button" class="on" id="dxfExtract">Duvarları çıkar</button><label id="dxfWidthLabel" hidden>Kalınlık <input id="dxfWidth" type="number" min="5" max="60" step="1" value="10" style="width:52px"> cm</label><label class="chk" style="margin:0"><input type="checkbox" id="dxfShowPlan" checked disabled> Çıkarılan planı göster</label><button type="button" id="dxfFit">Sığdır</button><span id="dxfStats" role="status"></span></div>
 <div id="dxfPoor" hidden><span id="dxfPoorTxt"></span></div>
 <div id="dxfCheck" role="status" hidden></div>
 <details id="dxfAiMore" hidden><summary>Sonuç kötüyse: yapay zekâya gönder</summary><div class="dxfbar" id="dxfAiBar"><button type="button" id="dxfAI" title="Görünen katmanları görsel olarak yapay zekâya gönderir; ölçek çizimden bilinir">Yapay zekâya gönder</button><small style="color:var(--mute)">Çıkarma zayıfsa: görünen katmanlar ölçekli bir görsel olarak gider.</small></div></details>
@@ -94,7 +94,7 @@ export function initNewDxf(form, { taken, put, go }) {
     $('#dxfAiMore').hidden = !!t || !dxf; if (t) $('#dxfAiMore').open = false;
   }
   const on = () => form.elements.kind.value === 'dxf';
-  const usesWidth = () => $('#dxfSingle').checked || [...roles.values()].includes('centers');
+  const usesWidth = () => [...roles.values()].includes('centers');
   const sync = () => {
     const d = on(); box.hidden = !d; form.classList.toggle('dxf', d); form.classList.toggle('wide', d && !!dxf); if (d && dxf) requestAnimationFrame(draw);
     $('#dxfWidthLabel').hidden = !usesWidth();
@@ -120,7 +120,7 @@ export function initNewDxf(form, { taken, put, go }) {
   function reset() {
     seq++; bytes = dxf = res = null; fname = ''; roles = new Map(); hidden = new Set(); err(''); drop.classList.remove('bad'); setPoor(''); setStep(1); $('#dxfStats').textContent = ''; showCheck(null);
     $('#dxfHatchWarning').textContent = '';
-    $('#dxfSingle').checked = false; $('#dxfWidth').value = '10'; $('#dxfWidthLabel').hidden = true;
+    $('#dxfWidth').value = '10'; $('#dxfWidthLabel').hidden = true;
     ['#dxfHead', '#dxfWrap', '#dxfBar', '#dxfAiMore', '#dxfSteps'].forEach((s) => { $(s).hidden = true; }); sync();
     return seq;
   }
@@ -203,7 +203,7 @@ export function initNewDxf(form, { taken, put, go }) {
       res = null; $('#dxfShowPlan').disabled = true; draw(); err('Duvar kalınlığı 5–60 cm olmalı.'); return;
     }
     res = extractPlan(dxf, { walls: pick('walls'), centers: pick('centers'), centerWidth: width / 100, doors: pick('doors'), windows: pick('windows'),
-      singleWidth: $('#dxfSingle').checked ? width / 100 : null, name: form.elements.name.value.trim() || fname });
+      name: form.elements.name.value.trim() || fname });
     const s = res.stats;
     $('#dxfStats').textContent = res.plan ? `${s.walls} duvar · ${s.doors} kapı · ${s.windows} pencere${s.passages ? ` · ${s.passages} geçiş` : ''} · ${s.rooms} oda` : 'Duvar bulunamadı.';
     const poor = res.plan ? poorResult(s)
@@ -217,7 +217,6 @@ export function initNewDxf(form, { taken, put, go }) {
     draw();
   }
   $('#dxfExtract').onclick = extract;
-  $('#dxfSingle').onchange = () => { sync(); if (res) extract(); };
   $('#dxfWidth').onchange = () => { if (dxf && usesWidth()) extract(); };
   $('#dxfShowPlan').onchange = draw;
   $('#dxfFit').onclick = () => { view = null; draw(); };

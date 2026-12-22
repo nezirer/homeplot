@@ -90,26 +90,6 @@ export function jobProgress(job, now = Date.now()) {
   return { text, detail, elapsed: job.started ? clock(now - job.started) : '', done: step ? ((step - 1) / of) * 100 : 0, cur: step ? 100 / of : 0 };
 }
 
-// The Claude subscription's usage limit (GET /api/ai → runners['claude-code'].limit) as one line for the catalog panel.
-const WIN = { five_hour: '5 saat', seven_day: 'Hafta' };
-export function limitText(lim, now = Date.now()) {
-  const wins = lim && typeof lim.windows === 'object' && lim.windows ? lim.windows : {};
-  const parts = [], hhmm = (s) => new Date(s * 1000).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
-  let used = null, warn = false;
-  for (const k of Object.keys(WIN)) {
-    const w = wins[k]; if (!w || typeof w !== 'object') continue;
-    const u = typeof w.used === 'number' && Number.isFinite(w.used) ? Math.round(w.used * 100) : null;
-    if (k === 'five_hour') used = u;
-    warn ||= (u ?? 0) >= 80 || w.status === 'rejected';
-    const reset = k === 'five_hour' && typeof w.resetsAt === 'number' && w.resetsAt * 1000 > now ? ` (${hhmm(w.resetsAt)}'da sıfırlanır)` : '';
-    parts.push(`${WIN[k]} %${u ?? '?'}${w.status === 'rejected' ? ' · doldu' : ''}${reset}`);
-  }
-  if (!parts.length) return { text: 'Claude limiti henüz bilinmiyor', age: '', used: null, warn: false };
-  const min = typeof lim.at === 'number' ? Math.round((now - lim.at) / 60000) : null;
-  const age = min == null ? '' : min < 1 ? 'az önce' : min < 60 ? `${min} dk önce` : `${Math.round(min / 60)} sa önce`;
-  return { text: 'Claude limiti: ' + parts.join(' · '), age, used, warn };
-}
-
 // What a finished job offers: open the new project (by its name), say where the model went, undo a fix-notes plan.
 export function jobResult(job) {
   if (job.state !== 'done' || !job.result) return null;
@@ -137,9 +117,8 @@ export function visibleJobs(jobs, hidden = [], now = Date.now(), hours = 12) {
 // The dock's list: active jobs of any project; finished ones only of this project (in the app; the start screen shows
 // every project's) that were not yet seen when this page loaded (`seen` = ids seen in an earlier page: a finished job
 // stays until the page that showed it is left, then hides itself). A plan-from-image job belongs to the project it made.
-export function dockJobs(jobs, { project = null, hidden = [], seen = [], now = Date.now(), hours = 12 } = {}) {
-  const mine = (j) => project == null || j.project === project || j.result?.project === project;
-  return visibleJobs(jobs, hidden, now, hours).filter((j) => isActive(j) || (mine(j) && !seen.includes(j.id)));
+export function dockJobs(jobs, { hidden = [], seen = [], now = Date.now(), hours = 12 } = {}) {
+  return visibleJobs(jobs, hidden, now, hours).filter((j) => isActive(j) || !seen.includes(j.id));
 }
 // The pill's text: what runs, else how many finished jobs are new (not seen yet), else just the name.
 export function dockLabel(list, seen = []) {
@@ -278,6 +257,7 @@ export function historySummary(list, total, failed = false) {
   return [error, counts.join(' · ')].filter(Boolean).join(' ');
 }
 
+const WIN = { five_hour: '5 saat', seven_day: 'Hafta' };
 export function quotaWindows(limit, now = Date.now()) {
   return Object.entries(WIN).map(([key, name]) => {
     const w = limit?.windows?.[key], reset = w?.resetsAt * 1000;

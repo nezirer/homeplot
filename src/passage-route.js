@@ -1,9 +1,9 @@
-import { edgesOf, pointInPoly } from './measure-geo.js';
+import { edgesOf, pointInPoly, segDist } from './measure-geo.js';
 import { frame, hostWall, local } from './structure-geo.js';
 
 // A pedestrian envelope on a 10 cm grid. Walls are solid except at floor-level openings.
-export function passageRoute(plan, items, start, end, width = 0.8) {
-  const radius = width / 2, step = 0.1, cells = 20000;
+export function passageRoute(plan, items, start, end) {
+  const radius = 0.4, step = 0.1, cells = 20000;
   const rooms = plan.rooms.map(([, , pts]) => pts);
   const openings = plan.openings.map((o) => hostWall(plan, o));
   const portals = [], solids = [...items], hubs = [];
@@ -40,11 +40,7 @@ export function passageRoute(plan, items, start, end, width = 0.8) {
   }));
   const open = (x, y) => floors.some((p) => pointInPoly(x, y, p)) && !obstacles.some((o) => {
     if (x < o.x0 || x > o.x1 || y < o.y0 || y > o.y1) return false;
-    return pointInPoly(x, y, o.poly) || o.edges.some(([[a, b], [c, d]]) => {
-      const dx = c - a, dy = d - b, sq = dx * dx + dy * dy;
-      const t = sq ? Math.max(0, Math.min(1, ((x - a) * dx + (y - b) * dy) / sq)) : 0;
-      return Math.hypot(x - a - t * dx, y - b - t * dy) < radius - 1e-6;
-    });
+    return pointInPoly(x, y, o.poly) || o.edges.some(([a, b]) => segDist(x, y, a, b) < radius - 1e-6);
   });
   if (!open(...start) || !open(...end)) return { path: null, endpoint: true };
   // Search a box around start/end first and grow it only when no route is found (a far door zone must not make a short route "too large").

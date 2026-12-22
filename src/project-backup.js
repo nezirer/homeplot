@@ -3,6 +3,7 @@ import { cleanName, keys, removeData } from './projects.js';
 import { readModels, storeModel, deleteModel, makeId, checkSize, extraMeta, ID_RE } from './usermodels.js';
 import { readCatalogProduct, saveCatalogProduct } from './catalog-products.js';
 import { PHOTO_KEY } from './skies.js';
+import { allPhotos, putPhotos } from './photos-db.js';
 import { validOpeningStyle } from './opening-style.js';
 import { isHttpUrl } from './shoplist.js';
 
@@ -24,28 +25,6 @@ async function response(url, options) {
   const r = await fetch(url, options);
   if (!r.ok) throw new Error(`Proje dosyası işlenemedi (HTTP ${r.status}).`);
   return r;
-}
-const photoStore = (id) => new Promise((resolve, reject) => {
-  const request = indexedDB.open(keys(id).photos, 1);
-  request.onupgradeneeded = () => request.result.createObjectStore('p');
-  request.onsuccess = () => resolve(request.result);
-  request.onerror = () => reject(request.error);
-});
-async function photos(id, entries) {
-  const db = await photoStore(id);
-  try {
-    return await new Promise((resolve, reject) => {
-      const t = db.transaction('p', entries ? 'readwrite' : 'readonly'), store = t.objectStore('p');
-      if (entries) {
-        for (const [key, blob] of entries) store.put(blob, key);
-        t.oncomplete = () => resolve();
-      } else {
-        const keys = store.getAllKeys(), values = store.getAll();
-        t.oncomplete = () => resolve(keys.result.map((key, i) => [key, values.result[i]]));
-      }
-      t.onabort = () => reject(t.error);
-    });
-  } finally { db.close(); }
 }
 function designData(id) {
   const k = keys(id), index = JSON.parse(localStorage.getItem(k.index) || 'null');
@@ -121,7 +100,7 @@ export async function exportProject(id, plan, catalog, live, ask) {
   }
   const renders = await projectRenders(id);
   const pictureData = [];
-  const stored = new Map(await photos(id)), localPhotos = new Map();
+  const stored = new Map(await allPhotos(keys(id).photos)), localPhotos = new Map();
   const shared = designs.main;
   // only photos the project still uses: removed notes' pictures stay in this browser (undo) but never leave it
   const referenced = new Set([...(shared?.notes || []), ...(shared?.requests || [])].flatMap((n) => n.photos || []));
@@ -236,7 +215,7 @@ export async function restoreProject(pack, id, name, putPlan) {
       const to = replacements.get(type) || type, { link, price, brand } = extraMeta(p);
       if (p && !readCatalogProduct(to)) saveCatalogProduct(to, { link, brand, price: price ?? null });
     }
-    await photos(id, images);
+    await putPhotos(k.photos, images);
     for (const { file, cam, image } of rendered) {
       await response(`projects/${id}/renders/${file}`, { method: 'PUT', body: image, headers: cam ? { 'X-Cam': JSON.stringify(cam) } : {} });
     }

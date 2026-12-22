@@ -414,14 +414,11 @@ function curvedWalls(segments, arcs) {
 // ---------- the plan ----------
 export function extractPlan(dxf, opts = {}) {
   const wallSet = new Set(opts.walls || []), doorSet = new Set(opts.doors || []), winSet = new Set(opts.windows || []);
-  const wallH = opts.wallH || 2.8, name = cleanName(opts.name) || 'DXF planı';
+  const wallH = 2.8, name = cleanName(opts.name) || 'DXF planı';
   const ins = dxf.inserts || [];
   const isDoor = (s) => doorSet.has(s.layer) || (s.ins >= 0 && DOOR_RE.test(ins[s.ins].name));
   const isWin = (s) => !isDoor(s) && (winSet.has(s.layer) || (s.ins >= 0 && WINDOW_RE.test(ins[s.ins].name)));
-  const singleWidth = Number(opts.singleWidth);
-  const single = Number.isFinite(singleWidth) && singleWidth >= 0.05 && singleWidth <= 0.6;
   const centers = new Set(opts.centers || []);
-  if (single) for (const layer of wallSet) centers.add(layer);
   for (const layer of centers) wallSet.add(layer);
   const wallSegs = dxf.segments.filter((s) => wallSet.has(s.layer) && !isDoor(s) && !isWin(s));
   const double = wallSegs.filter((s) => !centers.has(s.layer));
@@ -429,7 +426,7 @@ export function extractPlan(dxf, opts = {}) {
   const lines = mergeLines(double.filter((s) => !curves.used.has(s.arc)));
   const pieces = pairLines(lines).concat(curves.pieces);
   if (centers.size) {
-    const width = single ? singleWidth : Number(opts.centerWidth ?? 0.1);
+    const width = Number(opts.centerWidth ?? 0.1);
     if (width >= MIN_T && width <= MAX_T) {
       const offset = lines.length;
       for (const l of mergeLines(wallSegs.filter((s) => centers.has(s.layer) && ['line', 'poly', 'arc'].includes(s.kind)))) {

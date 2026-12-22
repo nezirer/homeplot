@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { snapElectrical, electricalThicknessMoves, affectedElectrical, eligibleElectrical, hostedElectrical } from '../src/electrical.js';
+import { snapElectrical, electricalThicknessMoves, eligibleElectrical, hostedElectrical } from '../src/electrical.js';
 import { listRows } from '../src/shoplist.js';
 
 const plan = { faceWalls: [[0, 0, 4, 0, 0.2]], openings: [['D', 2, 0.1, 0, 0.9, 2, 0]] };
@@ -33,15 +33,15 @@ test('thickness moves only fittings on the far face, and the delta can be revers
   assert.ok(Math.abs(-moves[0][2] - 0.1) < 1e-9);
 });
 
-test('thickness guard ignores near-face fittings and checks far-face fittings on undo and redo', () => {
+test('a thickness change moves only far-face fittings, both ways', () => {
   const polys = [
     { uid: 1, rot: 0, poly: [[0.96, -0.02], [1.04, -0.02], [1.04, -0.005], [0.96, -0.005]] },
     { uid: 2, rot: 180, poly: [[0.96, 0.205], [1.04, 0.205], [1.04, 0.22], [0.96, 0.22]] },
   ];
-  assert.deepEqual(affectedElectrical(plan, 0, polys, [0, 0, 4, 0, 0.3]), [2]);
+  assert.deepEqual(electricalThicknessMoves(plan, 0, polys, 0.3).map(([uid]) => uid), [2]);
   const newPlan = { ...plan, faceWalls: [[0, 0, 4, 0, 0.3]] };
   const moved = [polys[0], { ...polys[1], poly: polys[1].poly.map(([x, y]) => [x, y + 0.1]) }];
-  assert.deepEqual(affectedElectrical(newPlan, 0, moved, plan.faceWalls[0]), [2]);
+  assert.deepEqual(electricalThicknessMoves(newPlan, 0, moved, plan.faceWalls[0][4]).map(([uid]) => uid), [2]);
 });
 test('carry rejects reused types and moved fittings', () => {
   const meta = [{ uid: 2, type: 'socket1', x: 1, z: -0.215 }], moves = [[2, 0, -0.1]];

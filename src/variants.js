@@ -3,7 +3,7 @@
 // the others live under STORE + ':' + id. Without an index there is only BASE, so the app works exactly as before.
 // Notes and catalog requests belong to the house, not to a variant: only the BASE save holds them, and every
 // variant reads them from there and writes them back there.
-export const INDEX = 'ev-variants', DEFAULT_INDEX = INDEX, BASE = 'main', SHARED = ['notes', 'requests'];
+export const INDEX = 'ev-variants', BASE = 'main', SHARED = ['notes', 'requests'];
 
 // ls: () => localStorage (a function, so a blocked storage throws inside the caller's try, not at import).
 // STORE/INDEX come from the active project (projects.js keys()); the defaults are project 'ev'.
@@ -11,7 +11,7 @@ export const INDEX = 'ev-variants', DEFAULT_INDEX = INDEX, BASE = 'main', SHARED
 // index, and write() refuses (VariantConflict) to overwrite a key another tab changed since this store last read or
 // wrote it, or to write a variant another tab deleted.
 export class VariantConflict extends Error {}
-export function variantStore(ls, STORE, INDEX = DEFAULT_INDEX) {
+export function variantStore(ls, STORE, INDEX = 'ev-variants') {
   const seen = new Map(); // key -> raw text this store last read or wrote
   const get = (k) => { const v = ls().getItem(k); seen.set(k, v); return v; };
   const set = (k, v) => { ls().setItem(k, v); seen.set(k, v); };

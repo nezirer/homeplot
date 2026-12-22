@@ -84,9 +84,8 @@ test('dock: other projects\' finished jobs and jobs seen before this page are le
     { id: 'd', kind: 'plan-from-image', project: null, state: 'done', result: { project: 'mine' }, created: now - 3 * h },
     { id: 'e', kind: 'fix-notes', project: 'mine', state: 'done', created: now - 4 * h },
   ];
-  assert.deepEqual(dockJobs(jobs, { project: 'mine', seen: ['e'], now }).map((j) => j.id), ['a', 'c', 'd']);
   assert.deepEqual(dockJobs(jobs, { seen: ['e'], now }).map((j) => j.id), ['a', 'b', 'c', 'd']); // start screen: every project
-  assert.equal(dockLabel(dockJobs(jobs, { project: 'mine', now })), 'Yapay zekâ · 1 çalışıyor');
+  assert.equal(dockLabel(dockJobs(jobs, { now })), 'Yapay zekâ · 1 çalışıyor');
   assert.equal(dockLabel(jobs.slice(2), ['d']), 'Yapay zekâ · 2 yeni (1 başarısız)');
   assert.equal(dockLabel([]), 'Yapay zekâ');
 });
@@ -220,17 +219,6 @@ test('jobProgress: step line, Claude activity, elapsed time and bar; nothing for
   const q = jobProgress({ state: 'running', progress: { stage: '<x>', step: 99, of: 3, activity: { tool: 'Bash' } } });
   assert.equal(q.text, 'Adım 3/3 · Çalışıyor'); assert.equal(q.detail, 'Claude: Bash'); assert.equal(q.elapsed, '');
   assert.equal(jobProgress({ state: 'running' }).text, 'Çalışıyor');
-});
-
-test('limitText: usage of the 5-hour and weekly windows, reset time, warning, age', async () => {
-  const { limitText } = await import('../src/ai-ui-logic.js');
-  assert.equal(limitText(null).text, 'Claude limiti henüz bilinmiyor');
-  const now = 1797110000000, lim = { at: now - 5 * 60000, windows: { five_hour: { used: 0.74, resetsAt: 1797120000, status: 'allowed' }, seven_day: { used: 0.452, resetsAt: 1797314400 } } };
-  const t = limitText(lim, now);
-  assert.match(t.text, /^Claude limiti: 5 saat %74 \(\d\d:\d\d'da sıfırlanır\) · Hafta %45$/);
-  assert.equal(t.age, '5 dk önce'); assert.equal(t.used, 74); assert.equal(t.warn, false);
-  const full = limitText({ at: now, windows: { five_hour: { used: 1, status: 'rejected', resetsAt: 1 } } }, now);
-  assert.equal(full.text, 'Claude limiti: 5 saat %100 · doldu'); assert.equal(full.warn, true); assert.equal(full.age, 'az önce');
 });
 
 test('explicit model runner and request key survive submission preparation', () => {

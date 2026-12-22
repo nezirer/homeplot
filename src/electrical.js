@@ -58,13 +58,6 @@ export function electricalThicknessMoves(plan, wi, polys, thickness) {
     .map(({ uid }) => [uid, f.nx * dt, -f.ny * dt]);
 }
 
-// For thickness-only edits the near face does not move. Other wall edits affect both faces.
-export function affectedElectrical(plan, wi, polys, nextWall) {
-  const wall = plan.faceWalls[wi];
-  if (nextWall && wall.slice(0, 4).every((v, i) => v === nextWall[i]) && wall[4] !== nextWall[4])
-    return electricalThicknessMoves(plan, wi, polys, nextWall[4]).map(([uid]) => uid);
-  return hostedElectrical(plan, wi, polys);
-}
 // Refuse reused ids and leave fittings that have been moved since the original edit untouched.
 export function eligibleElectrical(meta, moves, items, sign) {
   const byId = new Map(items.map((item) => [item.uid, item])), out = new Set();

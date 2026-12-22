@@ -2,7 +2,7 @@
 // fields and the small app hooks (catalog request → model, notes → fix). Talks to serve.py's /api/ai and /api/jobs
 // (docs/API.md); the AI settings live on the server (~/.homeplot/config.json), not in this browser.
 // Without /api/ai (older server, static file) everything here stays off and says so.
-import { jobHistory, historySummary, quotaWindows, otherUsage, KINDS, STATES, RUNNERS, BASE_HINT, MAX_IMAGES, isActive, runnerStatus, jobLine, jobProgress, limitText, jobResult, dockJobs, dockLabel, jobTitle, canRetry, errorText,
+import { jobHistory, historySummary, quotaWindows, otherUsage, KINDS, STATES, RUNNERS, BASE_HINT, MAX_IMAGES, isActive, runnerStatus, jobLine, jobProgress, jobResult, dockJobs, dockLabel, jobTitle, canRetry, errorText,
   fitSize, requestInput, postError,
   SCALE_MAX, SCALE_MIN_PX, segPx, mpp, toImage, toScreen, fitView, zoomAt, pinchView, clampPt, parseLength, trNum, mppText, pctText,
   scaleReport, scaleWarning, scaleInput, dropImage } from './ai-ui-logic.js';
@@ -325,7 +325,7 @@ function renderDock() {
     return;
   }
   const dock = $('#aiJobs'); if (!dock) { dispatchEvent(new CustomEvent('ai-jobs')); return; }
-  const list = dockJobs([...jobs.values()], { project: page === 'app' ? project : null, hidden: hidden(), seen: seenBefore });
+  const list = dockJobs([...jobs.values()], { hidden: hidden(), seen: seenBefore });
   dock.hidden = !list.length;
   // left open last time: open again only while something runs or is new (else a finished list would cover the view on every load)
   const fresh = list.filter((j) => isActive(j) || !seenBefore.includes(j.id));
@@ -534,37 +534,14 @@ function initAppHooks() {
     catch (e) { flash(e.message); }
     fix.disabled = false; fix.textContent = label;
   };
-  const lim = $('#claudeLimit');
-  if (lim) {
-    lim.innerHTML = '<span class="lt"></span><span class="lbar"><i></i></span><small class="la"></small><button type="button" class="btnlike">Yenile</button>';
-    const b = lim.querySelector('button');
-    $('#aiProbe').onclick = () => b.click();
-    b.title = 'Claude Code\'a tek kelimelik bir soru sorup aboneliğin kullanım limitini okur';
-    b.onclick = async () => {
-      const probe = $('#aiProbe');
-      b.disabled = probe.disabled = true; probe.textContent = b.textContent = 'Okunuyor…';
-      const r = await fetch('/api/ai/claude-limit', { method: 'POST' }).catch(() => null);
-      const message = r?.ok ? 'Sorgu tamamlandı.' : 'Claude limiti okunamadı' + (r ? `: ${errorText((await json(r))?.error).text}` : '.');
-      $('#aiProbeMsg').textContent = message;
-      if (!r?.ok) flash(message);
-      probe.disabled = false; probe.textContent = 'Claude limitini sorgula';
-      b.disabled = false; b.textContent = 'Yenile';
-      await aiInfo(true);
-    };
-  }
-  const showLimit = (i) => {
-    const cc = i?.runners?.['claude-code'];
-    if (!lim) return;
-    lim.hidden = !cc?.available;
-    if (lim.hidden) return;
-    const t = limitText(cc.limit);
-    lim.querySelector('.lt').textContent = t.text;
-    lim.querySelector('.la').textContent = t.age ? `(${t.age})` : '';
-    lim.querySelector('.lbar').hidden = t.used == null;
-    lim.querySelector('.lbar i').style.width = Math.min(100, t.used ?? 0) + '%';
-    lim.classList.toggle('warn', t.warn);
+  $('#aiProbe').onclick = async () => {
+    const probe = $('#aiProbe'), label = probe.textContent;
+    probe.disabled = true; probe.textContent = 'Okunuyor…';
+    const r = await fetch('/api/ai/claude-limit', { method: 'POST' }).catch(() => null);
+    $('#aiProbeMsg').textContent = r?.ok ? 'Sorgu tamamlandı.' : 'Claude limiti okunamadı' + (r ? `: ${errorText((await json(r))?.error).text}` : '.');
+    probe.disabled = false; probe.textContent = label;
+    await aiInfo(true);
   };
-  setInterval(() => showLimit(info), 60e3); // "5 dk önce" keeps up
   const saveRunner = async (runner) => {
     const r = await fetch('/api/ai/config', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ runner }) }).catch(() => null);
     if (!r?.ok) {
@@ -645,7 +622,6 @@ function initAppHooks() {
     });
   });
   onInfo((i) => {
-    showLimit(i);
     syncPicks(i);
     if (fix) fix.hidden = !runnerStatus(i, 'fix-notes').usable;
     document.querySelectorAll('.req .ai').forEach((b) => { b.hidden = !i; });
@@ -658,9 +634,9 @@ export async function requestRunner(preferred) {
   return st.runner;
 }
 export async function drawRequest(r, photos, runner, showJobs = true) {
-  const pics = await photos().catch(() => []);
-  await startJob('model-from-request', requestInput(r, await Promise.all(pics.filter(Boolean).slice(0, MAX_IMAGES).map(shrinkData))), { runner, model: r.aiRunner === runner ? r.aiModel : undefined, showJobs });
-  if (showJobs) flash(`Model çizimi başladı (${RUNNERS[runner] || runner}): ${r.name}`);
+  const sent = (await photos().catch(() => [])).filter(Boolean);
+  await startJob('model-from-request', requestInput(r, await Promise.all(sent.slice(0, MAX_IMAGES).map(shrinkData))), { runner, model: r.aiRunner === runner ? r.aiModel : undefined, showJobs });
+  if (showJobs) flash(`Model çizimi başladı (${RUNNERS[runner] || runner}): ${r.name}${sent.length > MAX_IMAGES ? ` · ilk ${MAX_IMAGES} fotoğraf gönderildi` : ''}`);
 }
 // "Yapay zekâ ile çiz" / "Yeniden çiz" for one catalog request row; photos() resolves to the request's photos as data URLs.
 export function reqButton(r, photos, ensureKey, isDrawn = false) {

@@ -1,4 +1,6 @@
 import { roomArea, roomHoles } from './rooms-geo.js';
+import { normalize, matchesSearch } from './catalog-filter.js';
+import { photoTx as projectPhotos } from './photos-db.js';
 import { downloadBlob, exportPresentation, exportProject } from './project-backup.js';
 import { planSheet } from './plan-sheet.js';
 import { listRows } from './shoplist.js';
@@ -1030,7 +1032,6 @@ function setMode(m) {
   const was = mode;
   mode = m;
   if (m !== 1 && tool === 'struct') $('#tools [data-tool=move]').click();
-  stopPT();
   if (m !== 3 && plc.isLocked) plc.unlock();
   planCtl.enabled = m === 1; orbit.enabled = m === 2;
   ceilGroup.visible = m === 3;
@@ -1163,14 +1164,12 @@ new ResizeObserver(() => { resize(); refit(); }).observe(view);
 // ---------- render studio (render.js): full-screen overlay, path tracer, saved viewpoints, daylight ----------
 const R = initRender({ renderer, scene, sun, noteGroup, labelR, $, flash, getMode: () => mode, setMode, activeCam, activeCtl, walkCam,
   getState: () => state, save, renderFrame, syncSel, CX, CZ, project: PROJECT, variants, ceilGroup, photoDB: KEYS.photos, invalidate });
-const stopPT = () => R.stopPT();
 new MutationObserver(applyWallHeight).observe($('#rpStudio'), { attributes: true, attributeFilter: ['hidden'] });
 
 // ---------- pointer: select / drag / paint ----------
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hitP = new THREE.Vector3();
-let tool = 'move', drag = null, layoutSidebar = () => {};
+let tool = 'move', drag = null, openStructTab = () => {};
 export function beginLayout() {
-  if (matchMedia('(min-width: 761px)').matches) layoutSidebar();
   $('#tools [data-tool=struct]').click();
 }
 const SNAP = { step: 0.02 }; // grid step in metres, set in ⚙ Ayarlar
@@ -1447,7 +1446,7 @@ function rebuildStructure() { // WALLS / OPENINGS / ROOMS were edited in place (
   BOX.splice(0, 4, ...wallBox()); // Görünümü sıfırla fits the edited walls
   fitSunShadow();
   measure.refresh();
-  stopPT(); R.sync(); invalidate();
+  R.sync(); invalidate();
 }
 
 // ---------- walk ----------
@@ -1515,7 +1514,7 @@ function buildUI() {
     document.body.dataset.tool = tool;
     document.querySelectorAll('#tools button').forEach((x) => x.setAttribute('aria-pressed', x === b));
     if (tool !== 'move') select(null);
-    if (tool === 'struct' && mode !== 1) setMode(1); // Yapı works on the plan only
+    if (tool === 'struct') { if (mode !== 1) setMode(1); openStructTab(); } // Yapı works on the plan only; its cards are in the sidebar
     structure.sync(); syncUndo(); paintMarks();
     if (mode === 1 && matchMedia('(min-width: 761px)').matches) refit();
     if (tool === 'move') showHint(); else flash(hintText()); // flash: shown even with the hint bar off or on a phone; then it stays as the tool's hint
@@ -1558,17 +1557,17 @@ function buildUI() {
   // left edge tabs: Katalog and Yapı each open their own panel in the sidebar slot; the open one's tab closes it
   let sidePanel = 'cat';
   const EDGE = { cat: '#sideToggle', struct: '#structToggle', ai: '#aiToggle' };
-  const setSide = (hide, panel = sidePanel) => {
+  const setSide = (hide, panel = sidePanel, keep = true) => { // keep: remember it as the user's choice
     if (panel !== sidePanel) $('#side').scrollTop = 0;
     $('#tabAi').hidden = panel !== 'ai';
     sidePanel = panel; $('#tabCat').hidden = panel !== 'cat'; $('#tabStruct').hidden = panel !== 'struct';
     document.body.classList.toggle('noside', hide);
     for (const [k, b] of Object.entries(EDGE)) $(b).setAttribute('aria-expanded', String(!hide && k === panel));
-    resize(); try { localStorage.setItem('ev-noside', hide ? '1' : ''); localStorage.setItem('ev-sidetab', panel); } catch {}
+    resize(); if (keep) try { localStorage.setItem('ev-noside', hide ? '1' : ''); localStorage.setItem('ev-sidetab', panel); } catch {}
   };
   for (const [k, b] of Object.entries(EDGE)) $(b).onclick = () => setSide(!document.body.classList.contains('noside') && sidePanel === k, k);
   try { const last = localStorage.getItem('ev-sidetab'); setSide(!!localStorage.getItem('ev-noside'), Object.hasOwn(EDGE, last) ? last : 'cat'); } catch { setSide(false, 'cat'); }
-  layoutSidebar = () => setSide(true);
+  openStructTab = () => setSide(false, 'struct', false);
   const setFov = (f) => { walkCam.fov = +f; walkCam.updateProjectionMatrix(); $('#fov').value = f; $('#fovVal').textContent = f; try { localStorage.setItem('ev-fov', f); } catch {} };
   $('#fov').oninput = (e) => setFov(e.target.value);
   setFov((() => { try { return localStorage.getItem('ev-fov'); } catch { return null; } })() || walkCam.fov);
@@ -1875,12 +1874,12 @@ function renderCatalog() {
     if (!e.isIntersecting) return;
     thumbIO.unobserve(e.target); e.target.onvisible();
   }), { rootMargin: '200px' });
-  const q = $('#catSearch').value.trim().toLocaleLowerCase('tr'), cat = $('#catalog');
+  const q = normalize($('#catSearch').value.trim()), cat = $('#catalog');
   cat.innerHTML = '';
   const groups = {};
   for (const [id, d] of Object.entries(CATALOG)) {
     if (catFilter !== 'Tümü' && d.cat !== catFilter) continue;
-    if (q && !(d.name + ' ' + d.cat).toLocaleLowerCase('tr').includes(q)) continue;
+    if (q && !matchesSearch(d, q)) continue;
     (groups[d.cat] ||= []).push([id, d]);
   }
   if (!Object.keys(groups).length) { cat.innerHTML = '<div class="empty">Sonuç yok.</div>'; return; }
@@ -2156,15 +2155,7 @@ async function syncPhotosToFolder() { // one-off upload of photos added before t
     if (b && !(await putNoteFile(id + '.jpg', b))) return; // no PUT support here: stop trying
   }
 }
-const photoDB = new Promise((ok, fail) => {
-  const r = indexedDB.open(KEYS.photos, 1);
-  r.onupgradeneeded = () => r.result.createObjectStore('p');
-  r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error);
-});
-async function photoTx(fn, rw = 'readonly') {
-  const db = await photoDB;
-  return new Promise((ok, fail) => { const t = db.transaction('p', rw), q = fn(t.objectStore('p')); t.oncomplete = () => ok(q?.result); t.onerror = t.onabort = () => fail(t.error || new Error('IndexedDB işlemi iptal edildi')); });
-}
+const photoTx = (fn, rw) => projectPhotos(KEYS.photos, fn, rw);
 const photoURLs = new Map();
 async function photoURL(id) {
   if (!photoURLs.has(id)) { const b = await photoTx((st) => st.get(id)).catch(() => null); photoURLs.set(id, b ? URL.createObjectURL(b) : `${NOTES_DIR}${id}.jpg`); } // other browser: fall back to the folder copy
@@ -2454,11 +2445,11 @@ function switchVariant(id, saveFirst = true) { // save the current design, load 
   if (id) variants.setActive(id);
   state = load() || blankState(); lastSaved = JSON.stringify(state);
   history.length = future.length = 0; shiftPend.clear();
-  select(null); applyAll(); syncUndo(); stopPT();
+  select(null); applyAll(); syncUndo();
 }
 // Renders each variant once from the current camera and mode, then puts the active design back without saving.
 async function captureVariants(ids, viewMode = mode) {
-  stopPT(); select(null);
+  select(null);
   const keep = state, keepActive = variants.active(), list = ids.map((id) => (id === keepActive ? state : load(id) || blankState()));
   const glbs = new Set(list.flatMap((s) => s.items.map((i) => CATALOG[i.type]?.glb).filter(Boolean)));
   const failed = [];
@@ -2495,7 +2486,7 @@ initAI({ page: 'app', project: PROJECT, flash, notesInput: async () => { // the 
   if (PROJECT !== HOME) b.append(Object.assign(document.createElement('small'), { className: 'pid', textContent: PROJECT, title: 'Proje kimliği: bu bir kopya ya da ayrı bir proje' }));
 }
 initVariants({ store: variants, save: () => save(false), design: () => JSON.stringify(state), fresh: () => JSON.stringify(freshState()), switchTo: switchVariant, capture: captureVariants, mode: () => mode, flash });
-onSaved = () => { stopPT(); R.lamps(); syncUndo(); syncNotesFile(); syncReqFile(); backupSoon(); };
+onSaved = () => { R.lamps(); syncUndo(); syncNotesFile(); syncReqFile(); backupSoon(); };
 // ev's istekler.md is taken as current at start (only changes are written); a copied project gets its istekler.md at once
 if (PROJECT === HOME && reqs().length) mirrorQ.seed('istekler.md', reqText());
 syncPhotosToFolder(); syncNotesFile(); syncReqFile();

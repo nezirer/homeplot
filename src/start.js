@@ -1,11 +1,11 @@
 // Entry point: opens the project in ?p=<id> (app.js reads its plan via plan.js), or shows the start screen
 // (project cards, new project). A visit without ?p opens the last opened project; ?projeler always shows the list.
 import { ID, HOME, keys, copyData, removeData, markOpened, readList, lastProject, localIds, isHomeHidden, setHomeHidden, slug, blankPlan, drawPlan, cleanName } from './projects.js';
-import { initAI, initNewPhoto, openSettings, onRetry } from './ai-ui.js';
-import * as aiUi from './ai-ui.js'; // planJobs / openDock: guarded until they exist
+import { initAI, initNewPhoto, openSettings, onRetry, planJobs, openDock } from './ai-ui.js';
 import { initNewDxf } from './dxf-ui.js';
 import { modals, ask } from './dialogs.js';
 import { restoreProject } from './project-backup.js';
+import { allPhotos, putPhotos } from './photos-db.js';
 
 const $ = (s) => document.querySelector(s);
 // Access token (serve.py): a tab opened without the launcher's ?t= link has no token cookie. Viewing still works; every
@@ -238,7 +238,7 @@ async function showStart(msg = '') {
       // every step runs even when one fails, so the message lists exactly what the copy is missing
       const missing = [];
       try { copyData(ls, p.id, id); } catch { missing.push('tasarım (tarayıcı depolaması dolu)'); }
-      try { await copyPhotos(keys(p.id).photos, keys(id).photos); } catch (e) { console.error(e); missing.push('not fotoğrafları'); }
+      try { await putPhotos(keys(id).photos, await allPhotos(keys(p.id).photos)); } catch (e) { console.error(e); missing.push('not fotoğrafları'); }
       const r = await fetch(`projects/${id}/copy-from/${p.id}`, { method: 'POST' }).catch(() => null); // renders are copied on the server
       if (!r?.ok) missing.push('renderlar' + (r ? ` (HTTP ${r.status})` : ''));
       if (missing.length) return `"${name}" kopyası oluşturuldu ama eksik: ${missing.join(', ')}. Yeniden denemeden önce bu eksik kopyayı silebilirsin.`;
@@ -262,41 +262,15 @@ async function showStart(msg = '') {
 function ghosts() {
   const grid = $('#projGrid');
   grid.querySelectorAll('.proj.ghost').forEach((c) => c.remove());
-  for (const j of [...(aiUi.planJobs?.() ?? [])].reverse()) {
+  for (const j of [...(planJobs())].reverse()) {
     const c = document.createElement('div'), btn = Object.assign(document.createElement('button'), { type: 'button', textContent: 'İlerlemeyi göster' });
     c.className = 'proj ghost';
     c.innerHTML = '<div class="np-wait"><svg viewBox="0 0 40 30" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="34" height="24"/><path d="M3 15h14v12M17 10h20"/></svg></div><b></b><small>Yapay zekâ planı çiziyor… Birkaç dakika sürebilir; bu sayfayı kapatabilirsin.</small>';
     c.querySelector('b').textContent = j.title || 'Yeni proje';
-    btn.onclick = () => aiUi.openDock?.();
+    btn.onclick = () => openDock();
     c.append(btn);
     grid.prepend(c);
   }
-}
-// Note/request photos live in one IndexedDB per project (store 'p', same schema as app.js photoDB).
-const openPhotos = (name) => new Promise((ok, fail) => {
-  const r = indexedDB.open(name, 1);
-  r.onupgradeneeded = () => r.result.createObjectStore('p');
-  r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error);
-});
-async function copyPhotos(from, to) {
-  const aborted = (t) => t.error || new Error('IndexedDB işlemi iptal edildi');
-  const src = await openPhotos(from);
-  let all;
-  try {
-    all = await new Promise((ok, fail) => {
-      const t = src.transaction('p'), st = t.objectStore('p'), ks = st.getAllKeys(), vs = st.getAll();
-      t.oncomplete = () => ok(ks.result.map((k, i) => [k, vs.result[i]])); t.onerror = t.onabort = () => fail(aborted(t));
-    });
-  } finally { src.close(); }
-  if (!all.length) return;
-  const dst = await openPhotos(to);
-  try {
-    await new Promise((ok, fail) => {
-      const t = dst.transaction('p', 'readwrite'), st = t.objectStore('p');
-      for (const [k, v] of all) st.put(v, k);
-      t.oncomplete = ok; t.onerror = t.onabort = () => fail(aborted(t)); // a quota abort at commit fires only abort
-    });
-  } finally { dst.close(); }
 }
 // Runs a card action, then redraws the list; a returned string or thrown error is shown above the cards.
 async function act(fn) {

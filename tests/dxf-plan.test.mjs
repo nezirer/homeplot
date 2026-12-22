@@ -25,7 +25,7 @@ test('wall-layer HATCH rectangles extract a room but do not become single-line w
     assert.equal(p.faceWalls.length, 4);
     assert.equal(p.rooms.length, 1);
     assert.deepEqual(checkPlan(p).errors, []);
-    assert.equal(extractPlan(dxf, { walls: ['W'], singleWidth: 0.15 }).plan, null);
+    assert.equal(extractPlan(dxf, { centers: ['W'], centerWidth: 0.15 }).plan, null);
   }
 });
 
@@ -33,12 +33,12 @@ test('single centre lines become walls only with an explicit thickness', () => {
   const dxf = { segments: [S(0, 0, 4, 0), S(4, 0, 4, 3), S(4, 3, 0, 3), S(0, 3, 0, 0),
     { ...S(1, 1, 1.3, 1.2), kind: 'circle' }], texts: [], inserts: [] };
   assert.equal(extractPlan(dxf, { walls: ['W'] }).plan, null);
-  const p = extractPlan(dxf, { walls: ['W'], singleWidth: 0.15 }).plan;
+  const p = extractPlan(dxf, { centers: ['W'], centerWidth: 0.15 }).plan;
   assert.equal(p.faceWalls.length, 4);
   assert.ok(p.faceWalls.every((w) => w[4] === 0.15));
   assert.equal(p.rooms.length, 1);
   assert.deepEqual(checkPlan(p).errors, []);
-  const thin = extractPlan(dxf, { walls: ['W'], singleWidth: 0.05 }).plan;
+  const thin = extractPlan(dxf, { centers: ['W'], centerWidth: 0.05 }).plan;
   assert.ok(thin.faceWalls.every((w) => w[4] === 0.05));
   assert.deepEqual(checkPlan(thin).errors, []);
 });
@@ -50,7 +50,7 @@ test('an opt-in single-line semicircle closes a room as chord walls', () => {
     segments.push({ ...S(3 * Math.cos(a), 3 * Math.sin(a), 3 * Math.cos(b), 3 * Math.sin(b)), kind: 'arc' });
   }
   const dxf = { segments, texts: [], inserts: [] };
-  const { plan } = extractPlan(dxf, { walls: ['W'], singleWidth: 0.15 });
+  const { plan } = extractPlan(dxf, { centers: ['W'], centerWidth: 0.15 });
   assert.equal(plan.faceWalls.length, 25);
   assert.equal(plan.rooms.length, 1);
   assert.deepEqual(checkPlan(plan).errors, []);

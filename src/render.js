@@ -9,6 +9,7 @@ import { lampPoints } from './lamps.js';
 import { ROOMS, WALL_H } from './plan.js';
 import { CATALOG, rgbaColors } from './catalog.js';
 import { downloadBlob } from './project-backup.js';
+import { photoTx as projectPhotos } from './photos-db.js';
 
 const DEG = Math.PI / 180;
 // Evening lamps: point lights in physical units (cd, decay 2), the same in the raster view and the path tracer.
@@ -269,15 +270,7 @@ export function initRender(ctx) {
   }
   // The photo lives in the project's note-photo IndexedDB (projects.js keys().photos, store 'p', key PHOTO_KEY),
   // so Kopyala / Sil on the start screen copy and delete it with the project.
-  let photoDB = null;
-  function photoTx(fn, rw = 'readonly') {
-    photoDB ||= new Promise((ok, fail) => {
-      const r = indexedDB.open(ctx.photoDB, 1);
-      r.onupgradeneeded = () => r.result.createObjectStore('p');
-      r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error);
-    });
-    return photoDB.then((db) => new Promise((ok, fail) => { const t = db.transaction('p', rw), q = fn(t.objectStore('p')); t.oncomplete = () => ok(q?.result); t.onerror = t.onabort = () => fail(t.error || new Error('IndexedDB işlemi iptal edildi')); }));
-  }
+  const photoTx = (fn, rw) => projectPhotos(ctx.photoDB, fn, rw);
   function tick() {
     raf = requestAnimationFrame(tick);
     const done = pathTracer.samples >= PT.max;
@@ -516,7 +509,6 @@ export function initRender(ctx) {
     $(el).onchange = (e) => { PT[k] = +e.target.value; applyPTSettings(); syncPT(); };
   }
   new ResizeObserver(() => { if (!studio.hidden) refreshPreview(); }).observe(renderer.domElement);
-  const saveKeep = () => save();
 
   // ---------- saved viewpoints: state.views ----------
   const views = () => (getState().views ||= []);
@@ -587,7 +579,7 @@ export function initRender(ctx) {
     if (vs.length >= MAX_VIEWS) return flash(`En fazla ${MAX_VIEWS} bakış açısı; önce birini sil.`);
     const id = Math.max(0, ...vs.map((v) => v.id)) + 1;
     vs.push({ id, name: `Görünüm ${id}`, ...pose(), thumb: thumb() });
-    saveKeep(); renderViews();
+    save(); renderViews();
   }
   function goView(v) {
     if (v.mode !== getMode()) setMode(v.mode);
@@ -610,12 +602,12 @@ export function initRender(ctx) {
       const goBtn = document.createElement('button'); goBtn.type = 'button'; goBtn.className = 'vw-go'; goBtn.title = 'Bu açıya git (stüdyo kapanır)'; goBtn.setAttribute('aria-label', `${v.name} açısına git`);
       goBtn.onclick = () => { goView(v); openStudio(false); }; goBtn.append(img);
       const name = document.createElement('input'); name.value = v.name; name.setAttribute('aria-label', 'Görünüm adı');
-      name.onchange = () => { v.name = name.value.trim() || `Görünüm ${v.id}`; saveKeep(); };
+      name.onchange = () => { v.name = name.value.trim() || `Görünüm ${v.id}`; save(); };
       const sub = document.createElement('small'); sub.textContent = ['', 'Plan', '3D Dekor', 'Gez'][v.mode];
       const go = document.createElement('button'); go.textContent = 'Kullan'; go.disabled = v.mode === 1; go.title = v.mode === 1 ? 'Plan açısı render edilmez' : 'Bu kadrajı stüdyoya yükle';
       go.onclick = () => useFrame(v);
       const del = document.createElement('button'); del.textContent = '✕'; del.className = 'danger'; del.setAttribute('aria-label', `${v.name} sil`);
-      del.onclick = () => { getState().views = vs.filter((x) => x !== v); saveKeep(); renderViews(); };
+      del.onclick = () => { getState().views = vs.filter((x) => x !== v); save(); renderViews(); };
       const row = document.createElement('div'); row.className = 'row'; row.append(go, del);
       card.append(goBtn, name, sub, row);
       list.append(card);
@@ -645,7 +637,7 @@ export function initRender(ctx) {
   }
   function editLight(changes) {
     setRenderLight(getState(), changes);
-    applyLight(); saveKeep(); refreshPreview();
+    applyLight(); save(); refreshPreview();
   }
   for (const [key, selector, label] of ranges) {
     const input = $(selector);
@@ -702,7 +694,7 @@ export function initRender(ctx) {
           : `Normal fotoğraf ${photoInfo.w}×${photoInfo.h}: ufka dört kez (aynalanarak) döşenir, güneşi yok.`;
     $('#eveInfo').textContent = evening ? `${lampCount} ışık açık` : 'Lambalar kapalı';
   }
-  const editSky = (k, v, commit = true) => { setSky(getState(), k, v); applyLight(); if (commit) saveKeep(); };
+  const editSky = (k, v, commit = true) => { setSky(getState(), k, v); applyLight(); if (commit) save(); };
   $('#skyCards').onclick = (e) => {
     const v = e.target.closest('[role=radio]')?.dataset.v;
     if (!v) return;
@@ -710,7 +702,7 @@ export function initRender(ctx) {
     editSky('bg', v);
   };
   $('#skyEve').onclick = (e) => { const v = e.target.closest('[role=radio]')?.dataset.v; if (v) editLight({ lamps: v }); };
-  $('#skyTurn').oninput = (e) => editSky('turn', +e.target.value, false); $('#skyTurn').onchange = () => saveKeep();
+  $('#skyTurn').oninput = (e) => editSky('turn', +e.target.value, false); $('#skyTurn').onchange = () => save();
   $('#skyPhotoIn').onchange = async (e) => {
     const f = e.target.files[0]; e.target.value = '';
     if (!f) return;
@@ -728,7 +720,6 @@ export function initRender(ctx) {
   applyLight();
   return {
     get on() { return ptOn; },
-    stopPT() {}, // a running render lives in its own modal and ends only there
     get studio() { return !studio.hidden; },
     sync() { applyLight(); if (!studio.hidden) { renderViews(); refreshPreview(); } }, // state replaced (undo, import)
     lamps() { if (evening && !ptOn) syncLamps(true); }, // items changed: lamps follow (no-op in daylight)
