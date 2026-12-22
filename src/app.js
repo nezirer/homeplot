@@ -336,6 +336,9 @@ function stoneTexture(spec) {
 
 // ---------- walls ----------
 const wallMats = {};
+// A wall paint value is a colour or a stone spec ({ name, … }): the flat colour that stands for it, and the one picked in Duvar boya
+const paintCss = (c) => FLOORS[typeof c === 'object' ? c?.name : c]?.c || (typeof c === 'string' ? c : '#aaaaaa');
+const pickedPaint = () => ($('#paintMaterial').value ? stoneSpec($('#paintMaterial').value, 'wallStone') : $('#paintColor').value);
 const wallMat = (c) => (c && typeof c === 'object') || FLOORS[c]?.k === 'stone' ? floorTexture(c) : (wallMats[c] ||= new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 }));
 const TOP_MAT = new THREE.MeshStandardMaterial({ color: '#4a4a4a' });
 const GLASS_MAT = new THREE.MeshStandardMaterial({ color: '#bcd8e6', transparent: true, opacity: 0.3, roughness: 0.05, depthWrite: false });
@@ -739,7 +742,7 @@ function strip(list, e, s, t, y0, y1, depth, mat, off = 0, uvScale) { // box on 
 }
 function buildTrim() {
   const trim = new THREE.Group(), list = []; // strips are merged per material below
-  const frameMat = wallMat('#' + new THREE.Color(state.wallColor).offsetHSL(0, 0, 0.04).getHexString());
+  const frameMat = wallMat('#' + new THREE.Color(paintCss(state.wallColor)).offsetHSL(0, 0, 0.04).getHexString());
   ROOMS.forEach(([name, , pts, opt = {}]) => {
     if (name.startsWith('Balkon')) return;
     for (const e of roomEdges(pts)) for (const [fa, fb, off] of wallFaces(e)) {
@@ -959,6 +962,7 @@ function rebuildItems() {
   for (const uid of [...itemObjs.keys()]) dropItemObj(uid);
   itemGroup.clear();
   state.items.forEach(buildItem);
+  if (mode === 3) buildItemColliders(); // undo / redo in Gez
   select(findItem(selected?.uid) ? selected.uid : null);
 }
 const findItem = (uid) => state.items.find((i) => i.uid === uid && CATALOG[i.type]); // items of an unavailable model stay in the save but are never selectable
@@ -1187,7 +1191,7 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
   if (tool === 'paint') {
     const f = paintTarget();
     if (f) {
-      state.paint[`${f.wall}:${f.face}`] = $('#paintMaterial').value ? stoneSpec($('#paintMaterial').value, 'wallStone') : $('#paintColor').value;
+      state.paint[`${f.wall}:${f.face}`] = pickedPaint();
       buildWalls(); save(); paintMarks(f); // buildWalls drew them without the hover strip
     } else if (mode === 1) flash('Boyamak için duvarın boyanacak yüzüne yakın tıkla');
     return;
@@ -1296,8 +1300,8 @@ function paintMarks(hov = null) {
     const m = boxAlongWall([x1 + nx, y1 + ny, x2 + nx, y2 + ny], d, 0, L, WALL_H + 0.02 + lift, WALL_H + 0.03 + lift, STRIP_MATS.get(color));
     m.castShadow = m.receiveShadow = false; m.renderOrder = 5 + lift * 100; paintGroup.add(m);
   };
-  for (const [k, c] of Object.entries(state.paint)) { const [wi, f] = k.split(':').map(Number); strip(wi, f, FLOORS[typeof c === 'object' ? c?.name : c]?.c || (typeof c === 'string' ? c : '#aaaaaa'), 0.06); }
-  if (hov) { strip(hov.wall, hov.face, '#2f6fde', 0.14, 0.01); strip(hov.wall, hov.face, $('#paintColor').value, 0.08, 0.02); } // blue frame, picked colour inside
+  for (const [k, c] of Object.entries(state.paint)) { const [wi, f] = k.split(':').map(Number); strip(wi, f, paintCss(c), 0.06); }
+  if (hov) { strip(hov.wall, hov.face, '#2f6fde', 0.14, 0.01); strip(hov.wall, hov.face, paintCss(pickedPaint()), 0.08, 0.02); } // blue frame, picked colour inside
 }
 renderer.domElement.addEventListener('pointerleave', () => { if (tool === 'paint') paintMarks(); });
 function hover(e) { // grab cursor over furniture (pointer over locked built-ins)
@@ -1360,17 +1364,19 @@ const keys = {};
 // typing into a field (note, request, panel inputs…) must never trigger a shortcut
 const typing = (e) => e.target instanceof Element && !!e.target.closest('input, select, textarea, [contenteditable]:not([contenteditable="false"])');
 addEventListener('keydown', (e) => {
-  if (typing(e) || overlayOpen(e) || e.target.closest?.('#cameraMenu, #ptBtn')) return;
-  keys[e.code] = true;
-  if (['Digit1', 'Digit2', 'Digit3'].includes(e.code)) return setMode(+e.code.slice(5));
-  if ((e.metaKey || e.ctrlKey) && e.code === 'KeyZ') { e.preventDefault(); return e.shiftKey ? redo() : undo(); }
-  if ((e.metaKey || e.ctrlKey) && e.code === 'KeyY') { e.preventDefault(); return redo(); }
-  if ((e.metaKey || e.ctrlKey) && e.code === 'KeyD' && selected && mode !== 3) { e.preventDefault(); return dupSel(); }
-  if (e.code === 'KeyH' && mode === 2 && !(e.metaKey || e.ctrlKey || e.altKey)) return toggleLow();
+  if (e.defaultPrevented || typing(e) || overlayOpen(e) || e.target.closest?.('#cameraMenu, #ptBtn')) return; // defaultPrevented: a menu already used this key
+  const mod = e.metaKey || e.ctrlKey;
+  if (!mod) keys[e.code] = true; // macOS sends no keyup for a letter released while ⌘ is held
+  if (!mod && ['Digit1', 'Digit2', 'Digit3'].includes(e.code)) return setMode(+e.code.slice(5));
+  if (mod && e.code === 'KeyZ') { e.preventDefault(); return e.shiftKey ? redo() : undo(); }
+  if (mod && e.code === 'KeyY') { e.preventDefault(); return redo(); }
+  if (mod && e.code === 'KeyD' && selected && mode !== 3) { e.preventDefault(); return dupSel(); }
+  if (mod || e.altKey) return; // ⌘R, ⌥← … belong to the browser
+  if (e.code === 'KeyH' && mode === 2) return toggleLow();
   if (mode === 3 || !selected) return;
   const step = e.shiftKey ? 0.01 : 0.05;
   const act = {
-    KeyL: () => { if (!e.metaKey && !e.ctrlKey && !e.altKey) toggleLock(); }, KeyR: () => rotateSel(e.shiftKey ? 15 : 90), Delete: delSel, Backspace: delSel, Escape: () => select(null),
+    KeyL: toggleLock, KeyR: () => rotateSel(e.shiftKey ? 15 : 90), Delete: delSel, Backspace: delSel, Escape: () => select(null),
     ArrowLeft: () => nudge(-step, 0), ArrowRight: () => nudge(step, 0), ArrowUp: () => nudge(0, -step), ArrowDown: () => nudge(0, step),
   }[e.code];
   if (act) { e.preventDefault(); act(); }
@@ -1536,7 +1542,7 @@ function buildUI() {
     sw.appendChild(b);
   });
   $('#paintColor').oninput = () => { $('#paintMaterial').value = ''; };
-  $('#allWalls').onclick = () => { state.wallColor = $('#paintColor').value; state.paint = {}; buildWalls(); save(); };
+  $('#allWalls').onclick = () => { state.wallColor = pickedPaint(); state.paint = {}; buildWalls(); save(); };
   initStoneControls($('#wallStone'), 'wallStone');
   const fo = $('#floorOpts');
   initStoneControls($('#floorStone'), 'floorStone');
@@ -1587,7 +1593,6 @@ function buildUI() {
   modals('#setModal', '#reqModal', '#umModal', '#modelModal', '#listModal', '#rpStudio', '#rpView', '#rpModal'); // focus in on open, Tab stays inside, back on close
   $('#setBtn').onclick = () => { $('#setModal').hidden = false; };
   $('#setModal').onclick = (e) => { if (e.target.id === 'setModal' || e.target.classList.contains('x')) $('#setModal').hidden = true; };
-  addEventListener('keydown', (e) => { if (e.code === 'Escape') $('#setModal').hidden = true; });
   $('#lowWalls').checked = pref('ev-lowwalls', '1') === '1';
   $('#lowBtn').setAttribute('aria-pressed', String($('#lowWalls').checked));
   $('#snapStep').value = String(SNAP.step = +pref('ev-snap', '0.02') || 0.02);
@@ -1765,7 +1770,7 @@ function addItem(type) {
   const spot = freeSpot({ x: it.x, z: it.z, ...props(it), rot: 0 }, { rooms: ROOMS, walls: WALLS, items: others });
   if (spot) { it.x = snap(spot.x); it.z = snap(spot.z); }
   if (!wallSnap(it) && CATALOG[it.type]?.electrical) return flash('Bu yükseklikte uygun duvar yok');
-  state.items.push(it); buildItem(it); select(it.uid); save();
+  state.items.push(it); buildItem(it); if (mode === 3) buildItemColliders(); select(it.uid); save();
   if (tool !== 'move') $('#tools [data-tool=move]').click();
 }
 
@@ -2029,6 +2034,7 @@ function buildNotes() {
 }
 function setNotesPanel(on) { $('#notesPanel').hidden = !on; $('#notesBtn').setAttribute('aria-expanded', String(on)); }
 function openNote(n, fresh = false) {
+  if (editNote && editNote !== n) closeNote(); // drops the previous pin if it was left empty
   editNote = n;
   const box = $('#noteBox'); box.hidden = false; setNotesPanel(false); // the two dock in the same corner
   $('#noteNum').textContent = `Not ${n.id} · ${roomOf(n)}`;
@@ -2380,8 +2386,10 @@ function bindNoteBox() {
   $('#modelModal').onclick = (e) => { if (e.target.id === 'modelModal' || e.target.classList.contains('x')) $('#modelModal').hidden = true; };
   addEventListener('keydown', (e) => { // Esc closes the topmost overlay first
     if (e.code !== 'Escape' || $('#catalogDetail').open) return;
-    const top = ['#lightbox', '#viewer', '#modelModal', '#reqModal', '#umModal', '#notesPanel'].map($).find((x) => !x.hidden);
-    if (top) top.hidden = true; else if (!$('#noteBox').hidden) closeNote();
+    const top = ['#lightbox', '#viewer', '#modelModal', '#reqModal', '#umModal', '#setModal', '#listModal'].map($).find((x) => !x.hidden);
+    if (top) { top.hidden = true; return; }
+    if (overlayOpen(e)) return; // a window with its own Esc (compare, render…): the notes behind it stay
+    if (!$('#notesPanel').hidden) setNotesPanel(false); else if (!$('#noteBox').hidden) closeNote();
   });
   $('#viewer .x').onclick = () => ($('#viewer').hidden = true);
   $('#umFile').onchange = (e) => { pickUserModel(e.target.files[0]); e.target.value = ''; };

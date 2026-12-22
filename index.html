@@ -341,9 +341,8 @@
   #viewer canvas { display: block; cursor: grab; touch-action: none; }
   #viewer header { position: absolute; top: 0; left: 0; right: 0; padding: 12px 16px; height: auto; background: none; border: 0; box-shadow: none; display: flex; gap: 12px; align-items: center; color: #fff; pointer-events: none; }
   #viewer header b { flex: 1; } #viewer header small { opacity: .7; } #viewer .x { pointer-events: auto; }
-  #umBox { width: min(460px, calc(100vw - 32px)); }
-  #reqBox { width: min(460px, calc(100vw - 32px)); }
   #modelBox, #reqBox, #umBox { background: var(--panel); border-radius: 12px; padding: 16px; width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; }
+  #reqBox, #umBox { width: min(460px, calc(100vw - 32px)); }
   #modelBox header, #reqBox header, #umBox header { display: flex; gap: 8px; align-items: center; } #modelBox h2, #reqBox h2, #umBox h2 { margin: 0; flex: 1; }
   /* design variants (variants-ui.js) */
   #variants { position: relative; }
@@ -1019,7 +1018,7 @@
         <div id="catChips"></div>
         <div id="catalog"></div>
         <label id="umOpen" class="btnlike" style="display:block;margin-top:8px;cursor:pointer">+ Model ekle (.glb)<input id="umFile" type="file" accept=".glb,model/gltf-binary" hidden></label>
-        <div class="row" style="margin-top:6px"><button id="umExport" title="Bu tarayıcıdaki kendi modellerini tek dosyaya yedekle">Modelleri dışa aktar</button><label class="btnlike" style="cursor:pointer" title="Model yedeğini bu tarayıcıya yükle">Modelleri içe aktar<input id="umImport" type="file" accept=".json,application/json" hidden></label></div>
+        <div class="row" style="margin-top:6px"><button id="umExport" title="Bu tarayıcıdaki kendi modellerini tek dosyaya yedekle">Modelleri dışa aktar</button><label class="btn" title="Model yedeğini bu tarayıcıya yükle">Modelleri içe aktar<input id="umImport" type="file" accept=".json,application/json" hidden></label></div>
         <div id="umModal" hidden><div id="umBox" role="dialog" aria-label="Model ekle"><header><h2>Model ekle</h2><button class="x" aria-label="Kapat">✕</button></header>
           <div class="reqf">
             <input id="umName" placeholder="Ad" aria-label="Ad">
