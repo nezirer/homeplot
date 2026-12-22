@@ -72,6 +72,8 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 
 - **Project gallery and catalog** — Preview and browse saved renders from each project card. Catalog sections
   fold individually. The batch dialog supports photo drops, named cards, pasted lists and a queue count.
+- **Keyboard access to file pickers**: every label around a hidden file input (notes/request photos, Model ekle / içe aktar,
+  sky photo) is a focusable button (Enter / Space opens the picker, focus ring); chosen files are announced ("2 fotoğraf seçildi").
 
 - **3D performance** — Large synthetic home profiled (draw calls, triangles, GPU objects, heap), no leaks in rebuild-heavy
   actions. Built-in items merge meshes per material (-20% draw calls in 3D); the sun shadow box fits big plans.
