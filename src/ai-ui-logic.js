@@ -34,6 +34,7 @@ const ERRORS = [
   [/drawing is already queued or running/i, 'Bu model için sırada veya çalışan bir çizim var.'],
   [/catalog drawing reference not found/i, 'Bu modelin çizim kaydı bulunamadı.'],
   [/^cancelled$/i, 'İş iptal edildi.'],
+  [/model time limit exceeded/i, '2 dakika sınırı aşıldı: model bu sürede çizilemedi. Yeniden dene ya da isteği sadeleştir.'],
   [/changed while the job ran/i, 'Plan iş sürerken değişti (uygulamada bir düzenleme?); hiçbir şey değiştirilmedi.'],
   [/did not pass validation|adds plan errors|is not JSON|did not write|output did not/i, 'Yapay zekânın sonucu denetimden geçmedi; hiçbir şey değiştirilmedi. Yeniden dene ya da ipucunu netleştir.'],
   [/has no notes/i, 'Bu projede açık not yok (ya da notlar sunucuya ulaşmadı).'],
@@ -284,4 +285,33 @@ export function quotaWindows(limit, now = Date.now()) {
     const used = !expired && Number.isFinite(w?.used) ? Math.round(w.used * 100) : null;
     return { name, used, reset: reset > now ? reset : null, expired, full: !expired && w?.status === 'rejected' };
   });
+}
+
+// Codex, Gemini and model-API usage for the usage panel (GET /api/ai → runners[..].usage, ai/usage.py): lines of
+// { name, text, used? (0-100), warn }. Only for runners that are set up; a provider that reports nothing says so in one line.
+const hm = (sec) => new Date(sec * 1000).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+const span = (min) => (!min ? 'Pencere' : min % 10080 === 0 ? 'Hafta' : min % 60 === 0 ? `${min / 60} saat` : `${min} dk`);
+const fmt = (n) => Math.round(n).toLocaleString('tr-TR');
+export function otherUsage(runners, now = Date.now()) {
+  const out = [], live = (t) => typeof t === 'number' && t * 1000 > now;
+  const codex = runners?.codex;
+  if (codex?.available) {
+    const wins = Object.values(codex.usage?.windows || {}).filter((w) => w && Number.isFinite(w.used));
+    if (!wins.length) out.push({ name: 'Codex', text: 'Codex CLI limit bilgisi vermiyor; kota için Codex uygulamasına bak.', used: null, warn: false });
+    for (const w of wins) {
+      const expired = typeof w.resetsAt === 'number' && !live(w.resetsAt), used = expired ? null : Math.round(w.used * 100);
+      out.push({ name: 'Codex', text: `${span(w.minutes)} ${used == null ? 'veri eskidi' : '%' + used + ' kullanıldı'}${live(w.resetsAt) ? ` · ${hm(w.resetsAt)}'da sıfırlanır` : ''}`, used, warn: (used ?? 0) >= 80 });
+    }
+  }
+  if (runners?.gemini?.available) out.push({ name: 'Gemini', text: 'Gemini CLI (agy) kullanım limitini paylaşmıyor.', used: null, warn: false });
+  if (runners?.api?.configured) {
+    const u = runners.api.usage, parts = [];
+    for (const [k, label] of [['requests', 'istek'], ['tokens', 'token']]) {
+      const w = u?.[k]; if (!w || !Number.isFinite(w.remaining)) continue;
+      parts.push(`${label} ${fmt(w.remaining)}${Number.isFinite(w.limit) ? '/' + fmt(w.limit) : ''} kaldı`);
+    }
+    const low = ['requests', 'tokens'].some((k) => { const w = u?.[k]; return w && Number.isFinite(w.limit) && w.limit > 0 && w.remaining / w.limit <= 0.2; });
+    out.push({ name: 'API', text: parts.length ? `${parts.join(' · ')}${u.host ? ` (${u.host})` : ''}` : 'Sağlayıcı sınırı, ilk istekten sonra görünür (bazı sağlayıcılar vermez).', used: null, warn: low });
+  }
+  return out;
 }

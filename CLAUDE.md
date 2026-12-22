@@ -283,12 +283,12 @@ Design: `ARCHITECTURE.md` → AI runners; HTTP: `docs/API.md` → AI jobs.
   `--output-format stream-json`, `--mode accept-edits`, `--sandbox`, `--disable-slash-commands`, and per-session
   `--settings` blocking outside-workspace access, shell, web and MCP). All CLI runners use the same output files.
   The server reads back ONE output file from that folder and runs its own validators on it (never a copy the job could edit).
-  `ai/sandbox.py`: minimal subprocess env (`env()`, `claude_env()`: no `*_API_KEY`/`*_TOKEN`; never `ANTHROPIC_API_KEY` to
+  `ai/usage.py`: free usage info in `~/.homeplot/usage.json` (API rate-limit response headers, a Codex `rate_limits` event; shown by `otherUsage`, never probed; agy reports none). `ai/sandbox.py`: minimal subprocess env (`env()`, `claude_env()`: no `*_API_KEY`/`*_TOKEN`; never `ANTHROPIC_API_KEY` to
   claude, or it bills that key instead of the subscription; `CLAUDE_CODE_OAUTH_TOKEN` passes), the node sandbox for model
   sources, the meta whitelist (= `models/meta.mjs`), `slug()` (= `projects.js` slug, `tests/models-sandbox.test.mjs` runs both).
   `ai/jobs.py`: one worker thread, jobs in memory (last 50) and in `jobs/<id>/` (gitignored, 0700, ids from `secrets`);
   kinds `plan-from-image` (new project only, never `ev`/existing), `model-from-request` (regex first filter, then the
-  sandboxed build, metadata whitelist, and geometry fitted to its catalog dimensions; then up to `REVIEW_ROUNDS` (2) review rounds: `ai/render.py` renders the
+  sandboxed build, metadata whitelist, and geometry fitted to its catalog dimensions; then up to `REVIEW_ROUNDS` (2) review rounds within the job's 2-minute limit (`MODEL_DEADLINE`, env `HOMEPLOT_MODEL_DEADLINE`; the runners' `cancelled()` is `Manager.stop`; rounds need a quarter of it left; a timeout in review keeps the last good build, before that the job fails `model time limit exceeded`): `ai/render.py` renders the
   GLB in headless Chrome (`ai/render.html`, four views, file:// page, three.js from the CDN; `HOMEPLOT_CHROME` = path or `off`,
   tests use `tests/fixtures/ai/fake-chrome.mjs`), prompt `model-review.md` shows it beside the photos, a changed source is
   rebuilt and checked the same way, anything failing keeps the last good build; id = slug of the built `meta.name`; a GLB
@@ -316,8 +316,9 @@ Design: `ARCHITECTURE.md` → AI runners; HTTP: `docs/API.md` → AI jobs.
   Start screen only: the bottom-left dock shows recent notifications (ev-ai-dock, ev-ai-seen, ev-ai-hidden).
   In the editor the AI sidebar shows the server's last 50 jobs including seen and dismissed jobs, filtered by project
   and state. It shows Claude usage windows, settings, job timing and logs. Only an explicit probe uses the subscription
-  to check limits. Cards: kind · `title`, Turkish error
+  to check limits. Cards: kind · `title`, a done model job's catalog thumbnail (`modelPreview`, opens `openCatalogDetail`), Turkish error
   (`errorText`, raw text under "Ayrıntı"), "Projeyi aç", fix-notes "Önceki plana dön" (`POST /api/jobs/<id>/undo`), failed/cancelled
+  model jobs show their request text and photos (`GET /api/jobs/<id>/input[/<n>]`, `showInput`), failed/cancelled
   plan jobs "Yeniden dene" (the dialog again with the same images, hint and scale; inputs kept in memory by the page that sent them).
   Running cards show `job.progress` (`jobProgress`: step n/of, stage, Claude's current tool call from the CLI's
   stream-json, elapsed time, a bar), never the raw log line. `#claudeLimit` under "Katalog istekleri" shows the

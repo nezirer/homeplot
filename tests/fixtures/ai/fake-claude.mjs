@@ -6,6 +6,8 @@
 //   fake:escape        try to leave the work folder: plant a validator, settings, write into the repo; then a bad plan
 //   fake:model=<name>  write tests/fixtures/models/<name>.mjs (with __MARKER__ = the path after "marker=") as the model
 //   fake:limit         also print a rate_limit_event line (usage limit), like the real CLI (the limit probe always does)
+//   fake:reviewslow    sleep 30 s in a review round only (model time limit test)
+//   fake:codexlimit    (Codex) also print a token_count event with rate_limits
 //   fake:review        model review rounds: the first one adds a `// reviewed` line to the source, later ones change nothing
 // Plan jobs get the plan fixture; fix-notes gets its plan.json edited (wallH 2.6) with a report in `notes`.
 import fs from 'node:fs';
@@ -100,9 +102,14 @@ if (prompt.includes('fake:limit') || prompt.includes('Reply with the single word
   console.log(JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', resetsAt: 1797120000, rateLimitType: 'five_hour',
     unifiedWindows: { five_hour: { utilization: 0.74, resetsAt: 1797120000, status: 'allowed' }, seven_day: { utilization: 0.45, resetsAt: 1797314400, status: 'allowed', extra: '<b>' } } } }));
 }
+if (codex && prompt.includes('fake:codexlimit')) {
+  console.log(JSON.stringify({ type: 'token_count', info: { total: 1 }, rate_limits: { primary: { used_percent: 12.5, window_minutes: 300, resets_in_seconds: 3600 },
+    secondary: { used_percent: 40, window_minutes: 10080, resets_at: 1797314400, extra: '<b>' } } }));
+}
 if (prompt.includes('Reply with the single word ok')) done(true, 'ok');
 const reviewOut = prompt.match(/edit (\S+\.mjs) \(change no other file\)/)?.[1];
 if (reviewOut) {
+  if (prompt.includes('fake:reviewslow')) await new Promise((r) => setTimeout(r, 30000));
   const src = fs.readFileSync(path.join(cwd, reviewOut), 'utf8');
   const shot = fs.readdirSync(cwd).some((n) => /^render-\d\.png$/.test(n));
   if (prompt.includes('fake:review') && shot && !src.includes('// reviewed')) write(reviewOut, src + '// reviewed\n');

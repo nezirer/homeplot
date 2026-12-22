@@ -2,7 +2,7 @@
 // fields and the small app hooks (catalog request → model, notes → fix). Talks to serve.py's /api/ai and /api/jobs
 // (docs/API.md); the AI settings live on the server (~/.homeplot/config.json), not in this browser.
 // Without /api/ai (older server, static file) everything here stays off and says so.
-import { jobHistory, historySummary, quotaWindows, KINDS, STATES, RUNNERS, BASE_HINT, MAX_IMAGES, isActive, runnerStatus, jobLine, jobProgress, limitText, jobResult, dockJobs, dockLabel, jobTitle, canRetry, errorText,
+import { jobHistory, historySummary, quotaWindows, otherUsage, KINDS, STATES, RUNNERS, BASE_HINT, MAX_IMAGES, isActive, runnerStatus, jobLine, jobProgress, limitText, jobResult, dockJobs, dockLabel, jobTitle, canRetry, errorText,
   fitSize, requestInput, postError,
   SCALE_MAX, SCALE_MIN_PX, segPx, mpp, toImage, toScreen, fitView, zoomAt, pinchView, clampPt, parseLength, trNum, mppText, pctText,
   scaleReport, scaleWarning, scaleInput, dropImage } from './ai-ui-logic.js';
@@ -277,7 +277,11 @@ function showQuota(i) {
       if (w.reset) add('small', 'Sıfırlanma · ' + stamp(w.reset));
     }
   } else add('p', 'Claude Code kullanılamıyor.');
-  add('small', 'Codex, Gemini ve API için kota verisi alınamıyor.');
+  for (const u of otherUsage(i.runners)) {
+    const row = add('div', u.name + ' · ' + u.text);
+    if (u.warn) row.className = 'warn';
+    if (u.used != null) { const bar = document.createElement('progress'); bar.max = 100; bar.value = u.used; bar.setAttribute('aria-label', u.name); row.append(bar); }
+  }
 }
 
 function initHistory() {
@@ -334,6 +338,42 @@ function renderDock() {
   renderCards(dock.querySelector('ul'), list);
 }
 
+// A failed or cancelled model job's own request: its text and reference photos (GET /api/jobs/<id>/input), cached per job.
+const inputs = new Map();
+function showInput(box, id, data) {
+  const text = String(data.text || data.requestText || '').trim();
+  if (text) { const p = document.createElement('p'); p.className = 'jreq'; p.textContent = text.slice(0, 400); p.title = 'Çizim isteği'; box.append(p); }
+  if (data.photos) {
+    const row = document.createElement('div'); row.className = 'jphotos';
+    for (let i = 1; i <= data.photos; i++) {
+      const href = `/api/jobs/${encodeURIComponent(id)}/input/${i}`, a = document.createElement('a'), img = document.createElement('img');
+      Object.assign(a, { href, target: '_blank', rel: 'noopener noreferrer' }); Object.assign(img, { src: href, alt: `İstek fotoğrafı ${i}`, loading: 'lazy' });
+      a.append(img); row.append(a);
+    }
+    box.append(row);
+  }
+}
+function modelInput(j, li) {
+  const box = document.createElement('div'); box.className = 'jin'; li.append(box);
+  if (inputs.has(j.id)) { if (inputs.get(j.id)) showInput(box, j.id, inputs.get(j.id)); return; }
+  inputs.set(j.id, null);
+  fetch(`/api/jobs/${encodeURIComponent(j.id)}/input`).then((r) => (r.ok ? json(r) : null), () => null).then((d) => {
+    if (d) { inputs.set(j.id, d); showInput(box, j.id, d); } else inputs.delete(j.id);
+  });
+}
+
+// A finished model job: the catalog thumbnail of what it drew; a click opens that catalog entry's detail window.
+// Dynamic imports: catalog-studio.js imports this file, and the editor does not need three.js here until a card shows it.
+async function modelPreview(id, box) {
+  const [{ CATALOG, loadGlb }, { thumb }, { openCatalogDetail }] = await Promise.all([import('./catalog.js'), import('./catalog-thumbs.js'), import('./catalog-studio.js')]);
+  const m = CATALOG[id]; if (!m) return;
+  const b = document.createElement('button'), img = document.createElement('img');
+  b.type = 'button'; b.className = 'jthumb'; b.dataset.a = 'catalog'; b.title = `${m.name}: katalogda aç`; b.setAttribute('aria-label', `${m.name} modelini katalogda aç`);
+  img.alt = ''; b.append(img, Object.assign(document.createElement('span'), { textContent: m.name })); b.onclick = () => openCatalogDetail(id);
+  box.append(b);
+  try { if (m.glb) await loadGlb(m.glb); img.src = await thumb(id); } catch { img.remove(); }
+}
+
 function renderCards(ul, list) {
   const expanded = new Map([...ul.querySelectorAll('details[open]')].map((d) => [d.closest('.job').dataset.id, d.querySelector('pre').scrollTop]));
   const focusId = document.activeElement?.closest?.('.job')?.dataset.id, focusA = document.activeElement?.dataset?.a;
@@ -385,6 +425,8 @@ function renderCards(ul, list) {
       cause.textContent = raw.replace(/^.*?did not pass validation: /i, '').slice(0, 240);
       li.append(cause);
     }
+    if (j.kind === 'model-from-request' && j.state === 'done' && j.result?.model) { const box = document.createElement('div'); box.className = 'jin'; li.append(box); modelPreview(j.result.model, box).catch(() => {}); }
+    if (j.kind === 'model-from-request' && (j.state === 'failed' || j.state === 'cancelled')) modelInput(j, li);
     const detail = () => page === 'app' ? [
       'İş · ' + j.id, 'Proje · ' + (j.project || j.result?.project || 'Yeni proje'),
       j.started && 'Başlangıç · ' + stamp(j.started), j.finished && 'Bitiş · ' + stamp(j.finished),
