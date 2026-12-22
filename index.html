@@ -738,9 +738,11 @@
   .np-area { margin: 6px 0 0; font-weight: 600; } .np-help, .np-how { margin: 8px 0; color: var(--mute); }
   .drop.big { padding: 22px 12px; } .drop.big b { display: block; } .np-up { width: 32px; height: 32px; color: var(--acc); }
   #newBox .foot .err { margin-right: auto; align-self: center; }
-  .proj-renders { display: flex; align-items: center; gap: 10px; padding: 5px 10px 5px 5px; font-size: 13px; }
-  .proj-renders img { width: 80px; height: 48px; object-fit: cover; border-radius: 5px; }
-  .proj-renders::after { content: "›"; margin-left: auto; color: var(--mute); font-size: 20px; }
+  .proj-renders { display: flex; align-items: center; gap: 4px; }
+  .proj-renders button { padding: 0; border: 0; background: none; cursor: pointer; font-size: 13px; }
+  .proj-renders img { display: block; width: 52px; height: 36px; object-fit: cover; border-radius: 4px; background: var(--soft); }
+  .proj-renders button:last-child { margin-left: auto; padding: 4px 6px; color: var(--mute); }
+  #showHome { margin: 10px 18px 0; padding: 0; border: 0; background: none; color: var(--acc); text-decoration: underline; cursor: pointer; font: inherit; }
   #projectGallery { box-sizing: border-box; width: min(1440px, calc(100vw - 24px)); height: min(960px, calc(100vh - 24px)); height: min(960px, calc(100dvh - 24px), calc(100vw + 112px)); max-width: none; max-height: none; padding: 0; border: 0; border-radius: 12px; color: var(--ink); background: var(--panel); }
   #projectGallery::backdrop { background: #111b; }
   #projectGallery[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); }
@@ -1190,6 +1192,7 @@
 <div id="start" hidden>
   <header><h1 class="brand">Homeplot · Projeler</h1><button type="button" data-help title="Nasıl kullanılır?" aria-keyshortcuts="?">Yardım</button><button id="startSet" title="Yapay zekâ ayarları">Ayarlar</button><button id="restoreProject">Yedekten aç</button><input id="restoreFile" type="file" accept=".json,application/json" hidden><button id="newProj" class="on">Yeni proje</button></header>
   <p id="startMsg" role="alert"></p>
+  <button id="showHome" type="button" hidden>Örnek daireyi geri getir</button>
   <div id="projGrid" aria-label="Projeler"></div>
   <dialog id="projectGallery" aria-labelledby="projectGalleryTitle">
     <div><h2 id="projectGalleryTitle"></h2><button type="button" id="projectGalleryClose" aria-label="Kapat" autofocus>✕</button></div>

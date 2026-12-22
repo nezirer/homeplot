@@ -104,6 +104,9 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - **Settings** — Every option in Ayarlar has a one-line explanation linked with `aria-describedby`. Gez gained walking
   speed and eye height.
 
+- **Project cards and sample project** — Each card shows the latest four render thumbnails; a click opens the viewer at
+  that render. "Örnek daire" can be removed from the list (hidden only, nothing deleted) and restored from the start screen.
+
 ## In progress
 
 - **AI runners**: jobs API, Claude Code, Codex and Gemini headless runners (subscriptions), model API runner (Anthropic,
