@@ -994,7 +994,10 @@ const planCtl = new OrbitControls(ortho, renderer.domElement);
 planCtl.target.set(CX, 0, CZ); planCtl.enableRotate = false; planCtl.screenSpacePanning = true;
 
 const walkCam = new THREE.PerspectiveCamera(72, 1, 0.05, 100);
-walkCam.position.set(...(PLAN.walk ? [PLAN.walk[0], 1.6, -PLAN.walk[1]] : [CX, 1.6, CZ])); // plan.json "walk": start point in plan coords
+// ⚙ Gez: eye height (m) and walking speed factor, per browser; a stored value outside the lists is ignored
+const walkPref = (k, ok, d) => { try { const v = localStorage.getItem(k); return ok.includes(v) ? +v : d; } catch { return d; } };
+const WALK = { eye: walkPref('ev-eye', ['1.2', '1.5', '1.6', '1.7', '1.8'], 1.6), speed: walkPref('ev-speed', ['0.6', '1', '1.6'], 1) };
+walkCam.position.set(...(PLAN.walk ? [PLAN.walk[0], WALK.eye, -PLAN.walk[1]] : [CX, WALK.eye, CZ])); // plan.json "walk": start point in plan coords
 const plc = new PointerLockControls(walkCam, renderer.domElement);
 const OPT = { shadows: true, collide: true }; // ⚙ Ayarlar toggles read by the render/walk code
 plc.addEventListener('lock', () => $('#hint').classList.add('dim'));
@@ -1049,8 +1052,8 @@ function setMode(m) {
               [[x0, -z0], [x1, -z0], [x1, -z1], [x0, -z1]])
           });
           if (point && !blocked(point.x, point.z)) {
-            walkCam.position.set(point.x, 1.6, point.z);
-            walkCam.lookAt(point.x, 1.6, point.z - 1);
+            walkCam.position.set(point.x, WALK.eye, point.z);
+            walkCam.lookAt(point.x, WALK.eye, point.z - 1);
           }
         }
       }
@@ -1462,7 +1465,7 @@ function updateWalk(dt) {
   if (keys.KeyA || keys.ArrowLeft) { mx += fwd.z; mz -= fwd.x; }
   const len = Math.hypot(mx, mz);
   if (!len) return;
-  const sp = ((keys.ShiftLeft || keys.ShiftRight) ? 3.2 : 1.5) * dt / len;
+  const sp = ((keys.ShiftLeft || keys.ShiftRight) ? 3.2 : 1.5) * WALK.speed * dt / len;
   const p = walkCam.position;
   if (!blocked(p.x + mx * sp, p.z)) p.x += mx * sp;
   if (!blocked(p.x, p.z + mz * sp)) p.z += mz * sp;
@@ -1600,6 +1603,10 @@ function buildUI() {
   sun.castShadow = OPT.shadows && DETAIL.hq && mode !== 1;
   $('#setCollide').checked = OPT.collide = pref('ev-collide', '1') === '1';
   $('#setCollide').onchange = (e) => { OPT.collide = e.target.checked; setPref('ev-collide', e.target.checked ? '1' : '0'); };
+  $('#setSpeed').value = String(WALK.speed);
+  $('#setSpeed').onchange = (e) => { WALK.speed = +e.target.value; setPref('ev-speed', e.target.value); };
+  $('#setEye').value = String(WALK.eye);
+  $('#setEye').onchange = (e) => { WALK.eye = +e.target.value; walkCam.position.y = WALK.eye; setPref('ev-eye', e.target.value); invalidate(); };
   const MOUSE = { low: 0.5, normal: 1, high: 1.6 };
   $('#setMouse').value = MOUSE[pref('ev-mouse', 'normal')] ? pref('ev-mouse', 'normal') : 'normal';
   plc.pointerSpeed = MOUSE[$('#setMouse').value];
