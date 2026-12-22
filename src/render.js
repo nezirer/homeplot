@@ -6,7 +6,7 @@ import { LIGHT_PRESETS, renderLight, setRenderLight } from './render-light.js';
 import { SKIES, PHOTO, PHOTO_KEY, skyThumb, skyOf, setSky, isEvening, isPanorama, photoLayout } from './skies.js';
 import { lampPoints } from './lamps.js';
 import { ROOMS, WALL_H } from './plan.js';
-import { CATALOG } from './catalog.js';
+import { CATALOG, rgbaColors } from './catalog.js';
 import { downloadBlob } from './project-backup.js';
 
 const DEG = Math.PI / 180;
@@ -210,7 +210,7 @@ export function initRender(ctx) {
       noteGroup.visible = false;
       labelR.domElement.style.display = 'none';
       syncSel();
-      splitMultiMaterial();
+      splitMultiMaterial(); rgbaColors(scene);
       pathTracer.setScene(scene, snapCam(W, H)); ptPose = pose(); // the live camera may move during the render
       $('#rpRunTitle').textContent = 'Render alınıyor';
       $('#rpBar').value = 0;

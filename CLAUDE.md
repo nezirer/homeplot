@@ -217,6 +217,8 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
   (degrees clockwise from plan up), elevation, daylight power, exposure, lamp mode, lamp power and colour.
   Older `state.site` and `state.sky.evening` values drive the scene until the first lighting edit seeds the direct
   controls. In the path tracer the HDRI is rotated to the selected sun direction.
+- Path-tracer colours: `rgbaColors(scene)` (catalog.js) turns RGB vertex-colour attributes (GLB `COLOR_0`, PUFF stripes) into RGBA
+  right before `setScene`; three-gpu-pathtracer 0.0.23 otherwise mixes item sizes in one merged buffer (black panels, or a throw).
 - Window view (`skies.js`, pure, tested): `state.sky` stores the optional `bg` and `turn` per variant. `bg` is a
   built-in HDRI id or `photo`. The path tracer shows it, and the raster view uses a flat background.
   New HDRI: drop the 1k `.hdr` into `assets/polyhaven/`, `node tools/hdri.mjs <file>` prints the brightest texel's

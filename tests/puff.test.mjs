@@ -48,3 +48,15 @@ test('PUFF survives bad options: non-finite numbers, unknown axes, huge band cou
     assert.equal(warned, 0, 'no colour warnings');
   } finally { console.warn = warn; }
 });
+
+test('rgbaColors turns RGB colour attributes into RGBA for the path tracer (it mixes item sizes in one buffer)', async () => {
+  const { rgbaColors } = await import('../src/catalog.js');
+  const g = new THREE.Group(), geo = new THREE.BoxGeometry(1, 1, 1);
+  geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count * 3).fill(0.5), 3));
+  g.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial()), new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1)));
+  rgbaColors(g); rgbaColors(g); // idempotent; meshes without colours stay as they are
+  const c = geo.attributes.color;
+  assert.equal(c.itemSize, 4);
+  assert.deepEqual([c.getX(3), c.getY(3), c.getZ(3), c.getW(3)], [0.5, 0.5, 0.5, 1]);
+  assert.equal(g.children[1].geometry.attributes.color, undefined);
+});

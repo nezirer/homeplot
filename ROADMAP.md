@@ -10,6 +10,8 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   (views, dragging a wall, placing furniture). Images live in `assets/help/` (≤ 30 KB each, 640 px).
 - **Home model**: walls at real thickness, doors with swing, windows, glazed balcony doors, parapets, rooms with floor
   materials, ceilings (coffers, drops, beams), a made-up sample flat as the default project.
+- **Render colours**: GLB / PUFF vertex colours (RGB) are converted to RGBA before path tracing (`rgbaColors`), so light
+  upholstery no longer renders black panels (three-gpu-pathtracer 0.0.23 mixed colour item sizes in one buffer).
 - **Views**: 2D plan, 3D dollhouse with lowered walls, first-person walk with collisions.
 - **Yapı (structure) tool**: move walls (doors, windows, rooms and furniture follow), change thickness, draw walls
   (splits rooms, with their ceiling options and floor choice), add/remove doors and windows (never overlapping, also
@@ -154,6 +156,7 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   (1600 × 1207 px, 4 min 18 s). (Images 16–17 and follow-up screenshot)
 - [ ] **3D performance** — Check GPU frame time on a real GPU (headless swiftshader only gives draw-call, triangle and memory
   counts; see `docs/performance.md`), then decide on merging static wall meshes per material and on the heavy upholstery models.
+- [ ] **3D performance** — Profile GPU frame time and memory use on large projects in dollhouse and walk modes.
 - [ ] **AI plan generation** — Compare generated plans with their source images to catch visually incorrect layouts that pass structural validation.
 - [ ] **DXF compatibility** — Test drawings from different CAD tools and layer conventions, then document unsupported cases and improve import feedback.
 - [ ] **Data durability (rest)** — The server backup of the design (done, see Done) does not cover note photos, the sky photo (IndexedDB) or user-added GLB models, and a backup is only written from a `localhost` tab; cover them under the server-side storage work below.
