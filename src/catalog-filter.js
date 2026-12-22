@@ -3,6 +3,7 @@ import { parseSize } from './reqparse.js';
 
 export const CATS = ['Salon', 'Hol', 'Yatak odası', 'Mutfak', 'Banyo']; // = models/meta.mjs CATS
 export const normalize = (text) => String(text ?? '').toLocaleLowerCase('tr').normalize('NFD').replace(/\p{M}/gu, '').replaceAll('ı', 'i');
+export const matchesSearch = (d, q) => normalize([d.name, d.cat, d.brand].join(' ')).includes(q); // q: normalized
 export const compare = (a, b) => a.localeCompare(b, 'tr', { numeric: true });
 
 // [start, end) of the first match of query in text, in text's own characters (normalize may change lengths), or null.
@@ -26,7 +27,7 @@ export function groupModels(entries, { query = '', cat = '', source = '', source
   for (const [id, d] of entries) {
     if (cat && d.cat !== cat) continue;
     if (source && sourceOf(d) !== source) continue;
-    if (q && !normalize([d.name, d.cat, d.brand].join(' ')).includes(q)) continue;
+    if (q && !matchesSearch(d, q)) continue;
     if (!groups.has(d.cat)) groups.set(d.cat, []);
     groups.get(d.cat).push([id, d]);
   }

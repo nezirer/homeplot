@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { splitRooms } from '../src/structure-geo.js';
 import { roomsFromWalls, addMissingRooms, addManualRoom, roomsAfterDraw, signedArea, coverage, centreOf } from '../src/rooms-geo.js';
 
 test('manual rooms can be added repeatedly and reject invalid outlines', () => {
@@ -223,4 +224,24 @@ test('sample flat: a wall across Salon gives both halves; an L partition there s
   const { plan, split, added } = roomsAfterDraw(before, after);
   assert.deepEqual([split, added], [[['Salon', 'Salon 2']], []]);
   near(signedArea(plan.rooms[0][2]) + signedArea(plan.rooms.at(-1)[2]), 6.45 * 4.95 - (3.05 + 3.4) * 0.1, 1e-6); // minus the partition (centre line, 10 cm)
+});
+
+const walledBox = (x, y, w, h, t = 0.25) => [[x + w, y, x, y, t], [x + w, y + h, x + w, y, t], [x, y + h, x + w, y + h, t], [x, y, x, y + h, t]];
+test('roomsAfterDraw: a wall elsewhere never adds a room to an old room-less area', () => {
+  const before = { faceWalls: [...walledBox(0, 0, 4, 3), ...walledBox(10, 0, 4, 3)], openings: [], rooms: [['A', 'Meşe', [0, 0, 4, 0, 4, 3, 0, 3]]] };
+  const { plan, added } = roomsAfterDraw(before, { ...before, faceWalls: [...before.faceWalls, [20, 0, 22, 0, 0.1]] });
+  assert.deepEqual(added, []);
+  assert.equal(plan.rooms.length, 1);
+});
+test('roomsAfterDraw: both parts of a split room end on the wall faces at every divider position', () => {
+  const shell = { faceWalls: walledBox(0, 0, 6, 4), openings: [], rooms: [['A', 'Meşe', [0, 0, 6, 0, 6, 4, 0, 4]]] };
+  for (const t of [0.1, 0.25]) for (let x = 0.5; x < 5.55; x += 0.1) {
+    const next = { ...shell, faceWalls: [...shell.faceWalls, [x + t / 2, -0.125, x + t / 2, 4.125, t]] };
+    const { plan: cut, rooms } = splitRooms(next, [x, 0], [x, 4]);
+    const { plan } = roomsAfterDraw(shell, cut, undefined, { cut: rooms });
+    const areas = plan.rooms.map((r) => Math.abs(signedArea(r[2]))).sort((a, b) => a - b);
+    const want = [(x - t / 2) * 4, (6 - x - t / 2) * 4].sort((a, b) => a - b);
+    assert.equal(areas.length, 2);
+    areas.forEach((a, i) => assert.ok(Math.abs(a - want[i]) < 0.02, `x ${x.toFixed(1)} t ${t}: ${a} instead of ${want[i]}`));
+  }
 });

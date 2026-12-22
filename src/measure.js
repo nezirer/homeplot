@@ -1,5 +1,6 @@
 // Saved dimension lines, distances from the selected item, and layout checks.
 // Everything is drawn on top (no depth test) in plan coords lifted to three (x, y, -planY).
+import { overlayOpen } from './dialogs.js';
 import { passageRoute } from './passage-route.js';
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
@@ -69,7 +70,7 @@ export function init(deps) {
     if (routeMode) A.flash('80 cm geçişi kontrol etmek için başlangıca, sonra varışa tıkla.');
   };
   addEventListener('keydown', (e) => {
-    if (e.code !== 'Escape') return;
+    if (e.code !== 'Escape' || overlayOpen(e)) return;
     pending = cursor = null;
     if (routeMode) route.click();
   });

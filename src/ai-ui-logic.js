@@ -34,6 +34,7 @@ const ERRORS = [
   [/drawing is already queued or running/i, 'Bu model için sırada veya çalışan bir çizim var.'],
   [/catalog drawing reference not found/i, 'Bu modelin çizim kaydı bulunamadı.'],
   [/^cancelled$/i, 'İş iptal edildi.'],
+  [/model time limit exceeded/i, '2 dakika sınırı aşıldı: model bu sürede çizilemedi. Yeniden dene ya da isteği sadeleştir.'],
   [/changed while the job ran/i, 'Plan iş sürerken değişti (uygulamada bir düzenleme?); hiçbir şey değiştirilmedi.'],
   [/did not pass validation|adds plan errors|is not JSON|did not write|output did not/i, 'Yapay zekânın sonucu denetimden geçmedi; hiçbir şey değiştirilmedi. Yeniden dene ya da ipucunu netleştir.'],
   [/has no notes/i, 'Bu projede açık not yok (ya da notlar sunucuya ulaşmadı).'],
@@ -89,26 +90,6 @@ export function jobProgress(job, now = Date.now()) {
   return { text, detail, elapsed: job.started ? clock(now - job.started) : '', done: step ? ((step - 1) / of) * 100 : 0, cur: step ? 100 / of : 0 };
 }
 
-// The Claude subscription's usage limit (GET /api/ai → runners['claude-code'].limit) as one line for the catalog panel.
-const WIN = { five_hour: '5 saat', seven_day: 'Hafta' };
-export function limitText(lim, now = Date.now()) {
-  const wins = lim && typeof lim.windows === 'object' && lim.windows ? lim.windows : {};
-  const parts = [], hhmm = (s) => new Date(s * 1000).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
-  let used = null, warn = false;
-  for (const k of Object.keys(WIN)) {
-    const w = wins[k]; if (!w || typeof w !== 'object') continue;
-    const u = typeof w.used === 'number' && Number.isFinite(w.used) ? Math.round(w.used * 100) : null;
-    if (k === 'five_hour') used = u;
-    warn ||= (u ?? 0) >= 80 || w.status === 'rejected';
-    const reset = k === 'five_hour' && typeof w.resetsAt === 'number' && w.resetsAt * 1000 > now ? ` (${hhmm(w.resetsAt)}'da sıfırlanır)` : '';
-    parts.push(`${WIN[k]} %${u ?? '?'}${w.status === 'rejected' ? ' · doldu' : ''}${reset}`);
-  }
-  if (!parts.length) return { text: 'Claude limiti henüz bilinmiyor', age: '', used: null, warn: false };
-  const min = typeof lim.at === 'number' ? Math.round((now - lim.at) / 60000) : null;
-  const age = min == null ? '' : min < 1 ? 'az önce' : min < 60 ? `${min} dk önce` : `${Math.round(min / 60)} sa önce`;
-  return { text: 'Claude limiti: ' + parts.join(' · '), age, used, warn };
-}
-
 // What a finished job offers: open the new project (by its name), say where the model went, undo a fix-notes plan.
 export function jobResult(job) {
   if (job.state !== 'done' || !job.result) return null;
@@ -136,9 +117,8 @@ export function visibleJobs(jobs, hidden = [], now = Date.now(), hours = 12) {
 // The dock's list: active jobs of any project; finished ones only of this project (in the app; the start screen shows
 // every project's) that were not yet seen when this page loaded (`seen` = ids seen in an earlier page: a finished job
 // stays until the page that showed it is left, then hides itself). A plan-from-image job belongs to the project it made.
-export function dockJobs(jobs, { project = null, hidden = [], seen = [], now = Date.now(), hours = 12 } = {}) {
-  const mine = (j) => project == null || j.project === project || j.result?.project === project;
-  return visibleJobs(jobs, hidden, now, hours).filter((j) => isActive(j) || (mine(j) && !seen.includes(j.id)));
+export function dockJobs(jobs, { hidden = [], seen = [], now = Date.now(), hours = 12 } = {}) {
+  return visibleJobs(jobs, hidden, now, hours).filter((j) => isActive(j) || !seen.includes(j.id));
 }
 // The pill's text: what runs, else how many finished jobs are new (not seen yet), else just the name.
 export function dockLabel(list, seen = []) {
@@ -277,6 +257,7 @@ export function historySummary(list, total, failed = false) {
   return [error, counts.join(' · ')].filter(Boolean).join(' ');
 }
 
+const WIN = { five_hour: '5 saat', seven_day: 'Hafta' };
 export function quotaWindows(limit, now = Date.now()) {
   return Object.entries(WIN).map(([key, name]) => {
     const w = limit?.windows?.[key], reset = w?.resetsAt * 1000;
@@ -284,4 +265,33 @@ export function quotaWindows(limit, now = Date.now()) {
     const used = !expired && Number.isFinite(w?.used) ? Math.round(w.used * 100) : null;
     return { name, used, reset: reset > now ? reset : null, expired, full: !expired && w?.status === 'rejected' };
   });
+}
+
+// Codex, Gemini and model-API usage for the usage panel (GET /api/ai → runners[..].usage, ai/usage.py): lines of
+// { name, text, used? (0-100), warn }. Only for runners that are set up; a provider that reports nothing says so in one line.
+const hm = (sec) => new Date(sec * 1000).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+const span = (min) => (!min ? 'Pencere' : min % 10080 === 0 ? 'Hafta' : min % 60 === 0 ? `${min / 60} saat` : `${min} dk`);
+const fmt = (n) => Math.round(n).toLocaleString('tr-TR');
+export function otherUsage(runners, now = Date.now()) {
+  const out = [], live = (t) => typeof t === 'number' && t * 1000 > now;
+  const codex = runners?.codex;
+  if (codex?.available) {
+    const wins = Object.values(codex.usage?.windows || {}).filter((w) => w && Number.isFinite(w.used));
+    if (!wins.length) out.push({ name: 'Codex', text: 'Codex CLI limit bilgisi vermiyor; kota için Codex uygulamasına bak.', used: null, warn: false });
+    for (const w of wins) {
+      const expired = typeof w.resetsAt === 'number' && !live(w.resetsAt), used = expired ? null : Math.round(w.used * 100);
+      out.push({ name: 'Codex', text: `${span(w.minutes)} ${used == null ? 'veri eskidi' : '%' + used + ' kullanıldı'}${live(w.resetsAt) ? ` · ${hm(w.resetsAt)}'da sıfırlanır` : ''}`, used, warn: (used ?? 0) >= 80 });
+    }
+  }
+  if (runners?.gemini?.available) out.push({ name: 'Gemini', text: 'Gemini CLI (agy) kullanım limitini paylaşmıyor.', used: null, warn: false });
+  if (runners?.api?.configured) {
+    const u = runners.api.usage, parts = [];
+    for (const [k, label] of [['requests', 'istek'], ['tokens', 'token']]) {
+      const w = u?.[k]; if (!w || !Number.isFinite(w.remaining)) continue;
+      parts.push(`${label} ${fmt(w.remaining)}${Number.isFinite(w.limit) ? '/' + fmt(w.limit) : ''} kaldı`);
+    }
+    const low = ['requests', 'tokens'].some((k) => { const w = u?.[k]; return w && Number.isFinite(w.limit) && w.limit > 0 && w.remaining / w.limit <= 0.2; });
+    out.push({ name: 'API', text: parts.length ? `${parts.join(' · ')}${u.host ? ` (${u.host})` : ''}` : 'Sağlayıcı sınırı, ilk istekten sonra görünür (bazı sağlayıcılar vermez).', used: null, warn: low });
+  }
+  return out;
 }

@@ -103,3 +103,24 @@ export function ask(message, { value, confirmLabel = 'Onayla' } = {}) {
     dialog.showModal(); (input || cancel).focus(); if (input) input.select();
   });
 }
+
+// File pickers: a label around a hidden <input type=file> is not focusable, so make it a keyboard button
+// (Enter / Space opens the picker), and announce every chosen file for screen readers. Inputs that are not
+// hidden (batch drop zones) and drops with their own tabindex/handler (plan, DXF) already work.
+export function filePickers() {
+  document.querySelectorAll('label:not([tabindex]) > input[type=file][hidden]').forEach((i) => {
+    const l = i.parentElement; l.tabIndex = 0; l.setAttribute('role', 'button'); l.dataset.fp = '';
+  });
+  document.addEventListener('keydown', (e) => {
+    const l = e.target.closest?.('label[data-fp]');
+    if (l && e.target === l && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); l.querySelector('input').click(); }
+  });
+  const say = Object.assign(document.createElement('div'), { className: 'sr-only' });
+  say.setAttribute('role', 'status'); say.setAttribute('aria-live', 'polite'); document.body.append(say);
+  document.addEventListener('change', (e) => { // capture: runs before handlers that clear the input
+    const i = e.target, n = i.files?.length;
+    if (i.type !== 'file' || !n) return;
+    say.textContent = /image/.test(i.accept) ? `${n} fotoğraf seçildi` : `${i.files[0].name} seçildi`;
+  }, true);
+}
+filePickers();

@@ -462,7 +462,7 @@ export function addOpening(plan, kind, x, y, dims = {}) {
 
 // Change opening oi's kind / sill / w / h ({ kind?, sill?, w?, h? }). A wider opening shifts along its wall to the
 // nearest spot where it fits; null if it fits nowhere on that wall.
-export function setOpening(plan, oi, { kind, sill, w, h, style, start } = {}) {
+export function setOpening(plan, oi, { kind, sill, w, h, style, start, wallH = plan.wallH ?? Infinity } = {}) {
   const p = clone(plan), o = p.openings[oi], wi = hostWall(plan, plan.openings[oi]);
   if (wi >= 0 && (start != null || (w != null && w !== o[4]))) {
     const f = frame(p.faceWalls[wi]), width = w ?? o[4];
@@ -472,7 +472,13 @@ export function setOpening(plan, oi, { kind, sill, w, h, style, start } = {}) {
     const cur = local(f, o[1], o[2]).along;
     o[1] = mm(o[1] + f.ux * (a - cur)); o[2] = mm(o[2] + f.uy * (a - cur));
   }
-  if (kind != null && kind !== o[0]) { o[0] = kind; o.length = 7; }
+  if (kind != null && kind !== o[0]) {
+    if ((kind === 'W') !== (o[0] === 'W')) { // window <-> door / passage: its own sill and height, as a new one gets
+      const d = OPENING_DEFAULTS[kind === 'W' ? 'W' : 'D'];
+      o[3] = d.sill; o[5] = Math.min(d.h, mm(wallH - d.sill));
+    }
+    o[0] = kind; o.length = 7;
+  }
   if (style != null) o[7] = { ...o[7], ...style };
   if (sill != null) o[3] = sill;
   if (w != null) o[4] = w;

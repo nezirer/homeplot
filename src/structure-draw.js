@@ -15,7 +15,7 @@ export const closes = (d, [x, y]) => !!(d.start && d.n >= 2 && Math.hypot(x - d.
 // After a closed chain: a new chain; after the outline, inner walls.
 export function afterClose(d) {
   if (d.outline) pref.t = INNER_T;
-  return { ...newDrawing(false), t: d.outline ? INNER_T : d.t, inner: d.outline || d.inner };
+  return { ...newDrawing(false), t: d.outline ? INNER_T : d.t };
 }
 
 // A key while a segment is being drawn: digits / , . build the length, Backspace edits, Enter = 'go', Escape clears.

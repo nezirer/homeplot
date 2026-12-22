@@ -5,7 +5,7 @@
 // "Yapay zekâya gönder" rasterises the visible layers to a PNG and starts a plan-from-image job with the exact scale.
 // Parsing and extraction are pure: dxf.js, dxf-plan.js. Styles live here so index.html only carries the hook.
 import { parseDXF, UNITS } from './dxf.js';
-import { extractPlan, guessRoles, poorResult } from './dxf-plan.js';
+import { extractPlan, guessRoles, poorResult, importNotes } from './dxf-plan.js';
 import { slug } from './projects.js';
 import { checkPlan } from '../tools/check-plan.mjs';
 import { startJob } from './ai-ui.js';
@@ -66,7 +66,7 @@ const HTML = `
 <div class="dxfhead" id="dxfHead" hidden><span id="dxfName"></span><label>Birim <select id="dxfUnits"></select></label><small id="dxfUnitSrc"></small><span id="dxfSize"></span></div>
 <small id="dxfHatchWarning" role="status"></small>
 <div class="dxfwrap" id="dxfWrap" hidden><canvas id="dxfCanvas" aria-label="DXF çizimi önizleme (tekerlek: yakınlaştır, sürükle: kaydır)"></canvas><div id="dxfLayers" aria-label="Katmanlar"></div></div>
-<div class="dxfbar" id="dxfBar" hidden><button type="button" class="on" id="dxfExtract">Duvarları çıkar</button><label class="chk" style="margin:0"><input type="checkbox" id="dxfSingle"> Tüm duvar katmanları tek çizgi</label><label id="dxfWidthLabel" hidden>Kalınlık <input id="dxfWidth" type="number" min="5" max="60" step="1" value="10" style="width:52px"> cm</label><label class="chk" style="margin:0"><input type="checkbox" id="dxfShowPlan" checked disabled> Çıkarılan planı göster</label><button type="button" id="dxfFit">Sığdır</button><span id="dxfStats" role="status"></span></div>
+<div class="dxfbar" id="dxfBar" hidden><button type="button" class="on" id="dxfExtract">Duvarları çıkar</button><label id="dxfWidthLabel" hidden>Kalınlık <input id="dxfWidth" type="number" min="5" max="60" step="1" value="10" style="width:52px"> cm</label><label class="chk" style="margin:0"><input type="checkbox" id="dxfShowPlan" checked disabled> Çıkarılan planı göster</label><button type="button" id="dxfFit">Sığdır</button><span id="dxfStats" role="status"></span></div>
 <div id="dxfPoor" hidden><span id="dxfPoorTxt"></span></div>
 <div id="dxfCheck" role="status" hidden></div>
 <details id="dxfAiMore" hidden><summary>Sonuç kötüyse: yapay zekâya gönder</summary><div class="dxfbar" id="dxfAiBar"><button type="button" id="dxfAI" title="Görünen katmanları görsel olarak yapay zekâya gönderir; ölçek çizimden bilinir">Yapay zekâya gönder</button><small style="color:var(--mute)">Çıkarma zayıfsa: görünen katmanlar ölçekli bir görsel olarak gider.</small></div></details>
@@ -80,7 +80,7 @@ const ink = (hex) => {
 };
 const fmt = (v) => (Math.round(v * 100) / 100).toLocaleString('tr-TR');
 
-export function initNewDxf(form, { list, put, go }) {
+export function initNewDxf(form, { taken, put, go }) {
   if (!document.getElementById('dxfCss')) { const st = document.createElement('style'); st.id = 'dxfCss'; st.textContent = CSS; document.head.append(st); }
   const box = $('#dxfFields'); box.innerHTML = HTML;
   const file = $('#dxfFile'), drop = $('#dxfDrop'), cv = $('#dxfCanvas'), err = (t) => { $('#dxfErr').textContent = t || ''; };
@@ -94,7 +94,7 @@ export function initNewDxf(form, { list, put, go }) {
     $('#dxfAiMore').hidden = !!t || !dxf; if (t) $('#dxfAiMore').open = false;
   }
   const on = () => form.elements.kind.value === 'dxf';
-  const usesWidth = () => $('#dxfSingle').checked || [...roles.values()].includes('centers');
+  const usesWidth = () => [...roles.values()].includes('centers');
   const sync = () => {
     const d = on(); box.hidden = !d; form.classList.toggle('dxf', d); form.classList.toggle('wide', d && !!dxf); if (d && dxf) requestAnimationFrame(draw);
     $('#dxfWidthLabel').hidden = !usesWidth();
@@ -120,7 +120,7 @@ export function initNewDxf(form, { list, put, go }) {
   function reset() {
     seq++; bytes = dxf = res = null; fname = ''; roles = new Map(); hidden = new Set(); err(''); drop.classList.remove('bad'); setPoor(''); setStep(1); $('#dxfStats').textContent = ''; showCheck(null);
     $('#dxfHatchWarning').textContent = '';
-    $('#dxfSingle').checked = false; $('#dxfWidth').value = '10'; $('#dxfWidthLabel').hidden = true;
+    $('#dxfWidth').value = '10'; $('#dxfWidthLabel').hidden = true;
     ['#dxfHead', '#dxfWrap', '#dxfBar', '#dxfAiMore', '#dxfSteps'].forEach((s) => { $(s).hidden = true; }); sync();
     return seq;
   }
@@ -131,13 +131,7 @@ export function initNewDxf(form, { list, put, go }) {
       err(ERRORS[e.code] || 'DXF okunamadı: ' + e.message); drop.classList.add('bad'); return false; // DWG / binary: said at the drop zone
     }
     if (!dxf.segments.length) { err('Çizimde okunabilen çizgi yok (yalnız model alanı okunur).'); }
-    const messages = dxf.notes.slice(0, 6).map((n) => {
-      if (n.code === 'paper') return `${n.n} pafta öğesi atlandı. Yalnızca model alanı okunur.`;
-      if (n.code === 'xref') return `Dış referans dosyası yüklenmedi (${n.name}).`;
-      if (n.code === 'missing-block') return `Blok bulunamadı (${n.name}).`;
-      if (n.type === 'HATCH boundary') return `${n.n} açık, bozuk veya desteklenmeyen HATCH sınırı atlandı.`;
-      return `${n.n} adet ${n.type} öğesi atlandı.`;
-    });
+    const messages = importNotes(dxf);
     $('#dxfHatchWarning').textContent = messages.join(' ');
     if (fresh) {
       const g = guessRoles(dxf);
@@ -209,7 +203,7 @@ export function initNewDxf(form, { list, put, go }) {
       res = null; $('#dxfShowPlan').disabled = true; draw(); err('Duvar kalınlığı 5–60 cm olmalı.'); return;
     }
     res = extractPlan(dxf, { walls: pick('walls'), centers: pick('centers'), centerWidth: width / 100, doors: pick('doors'), windows: pick('windows'),
-      singleWidth: $('#dxfSingle').checked ? width / 100 : null, name: form.elements.name.value.trim() || fname });
+      name: form.elements.name.value.trim() || fname });
     const s = res.stats;
     $('#dxfStats').textContent = res.plan ? `${s.walls} duvar · ${s.doors} kapı · ${s.windows} pencere${s.passages ? ` · ${s.passages} geçiş` : ''} · ${s.rooms} oda` : 'Duvar bulunamadı.';
     const poor = res.plan ? poorResult(s)
@@ -223,7 +217,6 @@ export function initNewDxf(form, { list, put, go }) {
     draw();
   }
   $('#dxfExtract').onclick = extract;
-  $('#dxfSingle').onchange = () => { sync(); if (res) extract(); };
   $('#dxfWidth').onchange = () => { if (dxf && usesWidth()) extract(); };
   $('#dxfShowPlan').onchange = draw;
   $('#dxfFit').onclick = () => { view = null; draw(); };
@@ -368,7 +361,7 @@ export function initNewDxf(form, { list, put, go }) {
       if (fresh && chk.warnings.length) return err('Plan denetiminin uyarılarına bak; uygunsa yeniden "Oluştur ve aç"a bas.');
       const go_ = $('#newGo'); go_.disabled = true;
       try {
-        const id = slug(name, (await list()).map((x) => x.id)); // a fresh id: never an existing project
+        const id = slug(name, await taken()); // a fresh id: never an existing project
         await put(id, plan, { create: true });
         go(id);
       } catch (e) { err(e.message); } finally { sync(); }

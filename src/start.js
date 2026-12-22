@@ -1,11 +1,11 @@
 // Entry point: opens the project in ?p=<id> (app.js reads its plan via plan.js), or shows the start screen
 // (project cards, new project). A visit without ?p opens the last opened project; ?projeler always shows the list.
-import { ID, HOME, keys, copyData, removeData, markOpened, readList, lastProject, slug, blankPlan, drawPlan, cleanName } from './projects.js';
-import { initAI, initNewPhoto, openSettings, onRetry } from './ai-ui.js';
-import * as aiUi from './ai-ui.js'; // planJobs / openDock: guarded until they exist
+import { ID, HOME, keys, copyData, removeData, markOpened, readList, lastProject, localIds, isHomeHidden, setHomeHidden, slug, blankPlan, drawPlan, cleanName } from './projects.js';
+import { initAI, initNewPhoto, openSettings, onRetry, planJobs, openDock } from './ai-ui.js';
 import { initNewDxf } from './dxf-ui.js';
 import { modals, ask } from './dialogs.js';
 import { restoreProject } from './project-backup.js';
+import { allPhotos, putPhotos } from './photos-db.js';
 
 const $ = (s) => document.querySelector(s);
 // Access token (serve.py): a tab opened without the launcher's ?t= link has no token cookie. Viewing still works; every
@@ -27,6 +27,7 @@ function notConnected() {
 }
 const q = new URLSearchParams(location.search), pid = q.get('p');
 const ls = (() => { try { return localStorage; } catch { return null; } })();
+const takenIds = (list) => [...list.map((p) => p.id), ...localIds(ls)];
 const go = (id) => { location.href = '?p=' + encodeURIComponent(id); };
 let photo = null; // the "Kat planı fotoğrafından" fields of #newBox (ai-ui.js), wired by the first showStart
 let dxf = null; // the "CAD dosyasından (DXF)" fields (dxf-ui.js)
@@ -41,6 +42,7 @@ if (pid && ID.test(pid)) {
   try {
     await import('./app.js');
     try { markOpened(ls, pid); } catch {}
+    if (!q.has('ciz')) import('./tour.js').then((m) => m.offerTour());
     document.title = `${(await import('./plan.js')).PLAN.name} · Homeplot`;
     if (q.has('yapi')) {
       history.replaceState(null, '', '?p=' + encodeURIComponent(pid));
@@ -107,7 +109,7 @@ function thumb(plan) {
   return svg;
 }
 
-// Keep plan access independent of the render list. Only the latest image loads on the card.
+// Keep plan access independent of the render list. The card shows the latest 4 thumbnails; each opens the viewer at that render.
 async function projectRenders(card, project) {
   const base = `projects/${encodeURIComponent(project.id)}/renders/`;
   let list;
@@ -125,15 +127,9 @@ async function projectRenders(card, project) {
   }
   if (!list.length || !card.isConnected) return;
   const url = (r) => base + encodeURIComponent(r.file);
-  const open = document.createElement('button'), preview = document.createElement('img');
-  open.className = 'proj-renders';
-  open.setAttribute('aria-haspopup', 'dialog');
-  open.setAttribute('aria-label', `${project.name} · ${list.length} render görüntüle`);
-  preview.alt = ''; preview.loading = 'lazy'; preview.onerror = () => preview.remove();
-  preview.src = url(list[0]);
-  open.append(preview, `${list.length} render`);
-  card.querySelector('.row').before(open);
-  open.onclick = () => {
+  const strip = document.createElement('div');
+  strip.className = 'proj-renders';
+  const open = (start) => {
     const dialog = $('#projectGallery'), image = dialog.querySelector('img');
     const close = $('#projectGalleryClose'), prev = $('#projectPrev'), next = $('#projectNext');
     $('#projectGalleryTitle').textContent = `${project.name} · Renderlar`;
@@ -156,10 +152,22 @@ async function projectRenders(card, project) {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
       e.preventDefault(); show(index + (e.key === 'ArrowLeft' ? -1 : 1));
     };
-    dialog.onclose = () => { image.removeAttribute('src'); open.focus({ preventScroll: true }); };
-    show(0);
+    dialog.onclose = () => { image.removeAttribute('src'); strip.children[Math.min(start, strip.children.length - 1)]?.focus({ preventScroll: true }); };
+    show(start);
     dialog.showModal();
   };
+  // the latest 4 as small thumbnails (list is newest first); a click opens the viewer at that render
+  list.slice(0, 4).forEach((r, i) => {
+    const b = document.createElement('button'), img = document.createElement('img');
+    b.type = 'button'; b.setAttribute('aria-haspopup', 'dialog');
+    b.setAttribute('aria-label', `${project.name} · render ${i + 1} / ${list.length} görüntüle`);
+    img.alt = ''; img.loading = 'lazy'; img.onerror = () => b.remove(); img.src = url(r);
+    b.append(img); b.onclick = () => open(i); strip.append(b);
+  });
+  const all = Object.assign(document.createElement('button'), { type: 'button', textContent: `${list.length} render ›` });
+  all.onclick = () => open(0);
+  strip.append(all);
+  card.querySelector('.row').before(strip);
 }
 
 async function showStart(msg = '') {
@@ -167,7 +175,7 @@ async function showStart(msg = '') {
     initAI({ page: 'start' });
     modals('#setModal', '#newModal'); // focus trap + focus back to the opener (Esc, ✕)
     photo = initNewPhoto($('#newBox'));
-    dxf = initNewDxf($('#newBox'), { list: serverList, put: putPlan, go });
+    dxf = initNewDxf($('#newBox'), { taken: async () => takenIds(await serverList()), put: putPlan, go });
     $('#startSet').onclick = () => openSettings();
     wireNew();
     import('./catalog-studio.js').then(({ initCatalogStudio }) => initCatalogStudio());
@@ -189,7 +197,7 @@ async function showStart(msg = '') {
       const pack = JSON.parse(await file.text());
       const name = cleanName(await ask('Geri yüklenecek projenin adı', { value: cleanName(pack?.plan?.name) }));
       if (!name) return;
-      const id = slug(name, (await serverList()).map((p) => p.id));
+      const id = slug(name, takenIds(await serverList()));
       await restoreProject(pack, id, name, putPlan);
       go(id);
     } catch (err) { await showStart(err.message); }
@@ -200,14 +208,20 @@ async function showStart(msg = '') {
   const opened = (() => { try { return readList(ls).opened; } catch { return {}; } })();
   list.sort((a, b) => (opened[b.id] || 0) - (opened[a.id] || 0) || a.name.localeCompare(b.name, 'tr'));
   const grid = $('#projGrid'); grid.replaceChildren();
+  const hid = (() => { try { return isHomeHidden(ls); } catch { return false; } })(), hasHome = list.some((p) => p.id === HOME);
+  const back = $('#showHome'); back.hidden = !(hid && hasHome);
+  back.onclick = () => { try { setHomeHidden(ls, false); } catch {} showStart(); };
   for (const p of list) {
+    if (p.id === HOME && hid) continue;
     const card = document.createElement('div'), when = opened[p.id];
     card.className = 'proj';
     card.innerHTML = `<b></b><small>${when ? 'Son açılış: ' + new Date(when).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' }) : 'Henüz açılmadı'}</small>
       <div class="row"><button class="on" data-a="open">Aç</button><button data-a="rename">Yeniden adlandır</button><button data-a="copy">Kopyala</button><button class="danger" data-a="del">Sil</button></div>`;
     card.querySelector('b').textContent = p.name;
     const del = card.querySelector('[data-a=del]');
-    if (p.id === HOME) { del.setAttribute('aria-disabled', 'true'); del.title = 'Örnek proje silinemez'; } // not `disabled`: its tooltip must show
+    if (p.id === HOME) { // never deleted (its browser design may be the user's own home): only hidden from this list
+      del.textContent = 'Listeden kaldır'; del.classList.remove('danger'); del.title = 'Örnek daire silinmez, yalnızca bu listeden gizlenir';
+    }
     planOf(p.id).then(({ plan }) => { const s = thumb(plan); s.onclick = () => go(p.id); card.prepend(s); }, () => {});
     card.querySelector('[data-a=open]').onclick = () => go(p.id);
     card.querySelector('[data-a=rename]').onclick = () => act(async () => {
@@ -219,17 +233,20 @@ async function showStart(msg = '') {
     card.querySelector('[data-a=copy]').onclick = () => act(async () => {
       const name = cleanName(await ask('Kopyanın adı (proje kimliği bu addan oluşur)', { value: cleanName(`${p.name} (kopya)`) }));
       if (!name) return null; // cancelled
-      const id = slug(name, list.map((x) => x.id));
+      const id = slug(name, takenIds(list));
       await putPlan(id, { ...(await planOf(p.id)).plan, name }, { create: true });
       // every step runs even when one fails, so the message lists exactly what the copy is missing
       const missing = [];
       try { copyData(ls, p.id, id); } catch { missing.push('tasarım (tarayıcı depolaması dolu)'); }
-      try { await copyPhotos(keys(p.id).photos, keys(id).photos); } catch (e) { console.error(e); missing.push('not fotoğrafları'); }
+      try { await putPhotos(keys(id).photos, await allPhotos(keys(p.id).photos)); } catch (e) { console.error(e); missing.push('not fotoğrafları'); }
       const r = await fetch(`projects/${id}/copy-from/${p.id}`, { method: 'POST' }).catch(() => null); // renders are copied on the server
       if (!r?.ok) missing.push('renderlar' + (r ? ` (HTTP ${r.status})` : ''));
       if (missing.length) return `"${name}" kopyası oluşturuldu ama eksik: ${missing.join(', ')}. Yeniden denemeden önce bu eksik kopyayı silebilirsin.`;
     });
-    del.onclick = () => p.id !== HOME && act(async () => {
+    del.onclick = () => p.id === HOME ? act(async () => {
+      if (!await ask('"Örnek daire" bu listeden kaldırılsın mı? Hiçbir şey silinmez: planı ve bu tarayıcıdaki tasarımı yerinde kalır. Listenin üstündeki "Örnek daireyi geri getir" ile geri gelir.')) return null;
+      setHomeHidden(ls, true);
+    }) : act(async () => {
       if (!await ask(`"${p.name}" projesi silinsin mi? Planı, renderları ve bu tarayıcıdaki tasarımı, varyantları, notları silinir. Bu geri alınamaz.`)) return null;
       const r = await fetch(`projects/${p.id}`, { method: 'DELETE' }).catch(() => null);
       if (!r?.ok) throw new Error('Proje klasörü silinemedi' + (r ? ` (HTTP ${r.status})` : ''));
@@ -245,41 +262,15 @@ async function showStart(msg = '') {
 function ghosts() {
   const grid = $('#projGrid');
   grid.querySelectorAll('.proj.ghost').forEach((c) => c.remove());
-  for (const j of [...(aiUi.planJobs?.() ?? [])].reverse()) {
+  for (const j of [...(planJobs())].reverse()) {
     const c = document.createElement('div'), btn = Object.assign(document.createElement('button'), { type: 'button', textContent: 'İlerlemeyi göster' });
     c.className = 'proj ghost';
     c.innerHTML = '<div class="np-wait"><svg viewBox="0 0 40 30" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="34" height="24"/><path d="M3 15h14v12M17 10h20"/></svg></div><b></b><small>Yapay zekâ planı çiziyor… Birkaç dakika sürebilir; bu sayfayı kapatabilirsin.</small>';
     c.querySelector('b').textContent = j.title || 'Yeni proje';
-    btn.onclick = () => aiUi.openDock?.();
+    btn.onclick = () => openDock();
     c.append(btn);
     grid.prepend(c);
   }
-}
-// Note/request photos live in one IndexedDB per project (store 'p', same schema as app.js photoDB).
-const openPhotos = (name) => new Promise((ok, fail) => {
-  const r = indexedDB.open(name, 1);
-  r.onupgradeneeded = () => r.result.createObjectStore('p');
-  r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error);
-});
-async function copyPhotos(from, to) {
-  const aborted = (t) => t.error || new Error('IndexedDB işlemi iptal edildi');
-  const src = await openPhotos(from);
-  let all;
-  try {
-    all = await new Promise((ok, fail) => {
-      const t = src.transaction('p'), st = t.objectStore('p'), ks = st.getAllKeys(), vs = st.getAll();
-      t.oncomplete = () => ok(ks.result.map((k, i) => [k, vs.result[i]])); t.onerror = t.onabort = () => fail(aborted(t));
-    });
-  } finally { src.close(); }
-  if (!all.length) return;
-  const dst = await openPhotos(to);
-  try {
-    await new Promise((ok, fail) => {
-      const t = dst.transaction('p', 'readwrite'), st = t.objectStore('p');
-      for (const [k, v] of all) st.put(v, k);
-      t.oncomplete = ok; t.onerror = t.onabort = () => fail(aborted(t)); // a quota abort at commit fires only abort
-    });
-  } finally { dst.close(); }
 }
 // Runs a card action, then redraws the list; a returned string or thrown error is shown above the cards.
 async function act(fn) {
@@ -345,7 +336,7 @@ function openNew() {
     if (f.elements.kind.value === 'dxf') return dxf.submit(name); // shows its own errors in the dialog
     const go_ = $('#newGo'); go_.disabled = true;
     try {
-      const id = slug(name, (await serverList()).map((x) => x.id));
+      const id = slug(name, takenIds(await serverList()));
       if (f.elements.kind.value === 'draw') { await putPlan(id, drawPlan(name), { create: true }); location.href = `?p=${encodeURIComponent(id)}&ciz`; return; }
       await putPlan(id, blankPlan(name, +f.elements.w.value / 100, +f.elements.d.value / 100), { create: true }); // kind 'rect'
       location.href = `?p=${encodeURIComponent(id)}&yapi`;

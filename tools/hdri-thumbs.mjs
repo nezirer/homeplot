@@ -5,6 +5,7 @@
 import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 import { deflateSync, crc32 } from 'node:zlib';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { readRGBE } from './hdri.mjs';
 import { SKIES, skyThumb } from '../src/skies.js';
 
@@ -39,7 +40,7 @@ function png(rgb) {
 }
 
 for (const s of SKIES) {
-  const out = new URL('../' + skyThumb(s), import.meta.url).pathname, tmp = out + '.png';
+  const out = fileURLToPath(new URL('../' + skyThumb(s), import.meta.url)), tmp = out + '.png';
   writeFileSync(tmp, png(toRGB8(crop(readRGBE(readFileSync(new URL('../' + s.file, import.meta.url))), s.sunPhi))));
   execFileSync('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '80', tmp, '--out', out], { stdio: 'ignore' });
   unlinkSync(tmp);

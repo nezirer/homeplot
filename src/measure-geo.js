@@ -43,6 +43,11 @@ export function pointInPoly(x, y, pts) {
   }
   return inside;
 }
+// Distance from a point to the segment a-b.
+export function segDist(x, y, [ax, ay], [bx, by]) {
+  const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(x - ax - t * dx, y - ay - t * dy);
+}
 export const signedArea = (pts) => { let a = 0; for (let i = 0; i < pts.length; i += 2) { const j = (i + 2) % pts.length; a += pts[i] * pts[j + 1] - pts[j] * pts[i + 1]; } return a / 2; };
 // Interior point farthest from the room's edges (grid search): a label that stays inside thin or L-shaped rooms.
 // shortcut: 5 cm grid, not an exact pole of inaccessibility; refine if labels ever look off-centre.
@@ -51,12 +56,18 @@ export function labelPoint(pts, step = 0.05, holes = []) {
   let best = [xs[0], ys[0]], bd = -1;
   for (let x = Math.min(...xs); x <= Math.max(...xs); x += step) for (let y = Math.min(...ys); y <= Math.max(...ys); y += step) {
     if (!pointInPoly(x, y, pts) || holes.some((h) => pointInPoly(x, y, h))) continue;
-    const d = Math.min(...segs.map(([[ax, ay], [bx, by]]) => { const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2 || 1))); return Math.hypot(x - ax - t * (bx - ax), y - ay - t * (by - ay)); }));
+    const d = Math.min(...segs.map(([a, b]) => segDist(x, y, a, b)));
     if (d > bd) { bd = d; best = [x, y]; }
   }
   return best;
 }
-export const roomAt = (rooms, x, y) => rooms.find(([, , pts]) => pointInPoly(x, y, pts))?.[0];
+// Index of the room under a plan point, the smallest where rooms overlap; -1 = none.
+export function roomIndex(rooms, x, y) {
+  let best = -1, area = Infinity;
+  rooms.forEach(([, , pts], i) => { const a = pointInPoly(x, y, pts) ? Math.abs(signedArea(pts)) : Infinity; if (a < area) { area = a; best = i; } });
+  return best;
+}
+export const roomAt = (rooms, x, y) => rooms[roomIndex(rooms, x, y)]?.[0];
 
 // Wall bodies as rectangles (4 corners each) from centre lines [x1, y1, x2, y2, t].
 export function wallRects(walls) {

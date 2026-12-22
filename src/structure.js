@@ -10,7 +10,7 @@ import { shiftDefaults, createsOpeningConflict, local, setThickness, moveOpening
 import { pendingKey, planHash, readPending, resolvePending, cleanName } from './projects.js';
 import { roomsAfterDraw, addMissingRooms, addManualRoom } from './rooms-geo.js';
 import * as D from './structure-draw.js';
-import { electricalThicknessMoves, fittingChanges, eligibleElectrical, hostedElectrical } from './electrical.js';
+import { electricalThicknessMoves, fittingChanges, eligibleElectrical, hostedElectrical, fittingsByVariant, blockedText } from './electrical.js';
 import { DOOR_STYLES, WINDOW_STYLES, COLOURS, GLASS, HANDLES, HINGES, SWINGS } from './opening-style.js';
 
 let A; // deps from app.js
@@ -123,6 +123,7 @@ function roomPanel() { // selected room: rename it
 function electricalOn(wi, source = plan(), all = A.electricalPolys()) { if (!all) return null;
   return { active: hostedElectrical(source, wi, all.active), inactive: hostedElectrical(source, wi, [...all.inactive, ...all.defaults]), polys: all.active };
 }
+function wallBlocked(wi, all) { const g = all && fittingsByVariant(plan(), wi, all, A.variantNames()); if (g?.length) A.flash(blockedText(g)); else electricalBlocked(); }
 function electricalBlocked() { A.flash('Bu duvardaki elektrik elemanlarını önce başka bir duvara taşıyın'); }
 function carryMetadata(ids, source, all) {
   return A.carryMetadata(ids).map((m) => {
@@ -194,14 +195,9 @@ function showPanel() {
     panel.querySelector('button').onclick = stopPlacing;
     return;
   }
-  // row 1: actions; .br breaks the line so the selection's fields form row 2 (hidden when nothing is selected)
-  panel.innerHTML = '<button type="button" data-a="draw">Duvar çiz</button><button type="button" data-a="addD">Kapı ekle</button><button type="button" data-a="addW">Pencere ekle</button><button type="button" data-a="manual">Oda çiz</button><button type="button" data-a="rooms" title="Duvarların kapattığı, odası olmayan alanlara oda ekler (var olan odalara dokunmaz)">Odaları duvarlardan oluştur</button>';
+  // the selection's fields; drawing and adding start from the sidebar's Yapı elemanları cards (struct-tab.js)
+  panel.replaceChildren();
   rejectedPanel();
-  panel.insertAdjacentHTML('beforeend', '<span class="br"></span>');
-  panel.querySelector('[data-a=draw]').onclick = () => { sel = hov = null; drawing = D.newDrawing(A.PLAN.faceWalls.length === 0); refresh(); };
-  panel.querySelector('[data-a=rooms]').onclick = roomsFromWallsCmd;
-  panel.querySelector('[data-a=manual]').onclick = drawRoom;
-  for (const k of ['D', 'W']) panel.querySelector(`[data-a=add${k}]`).onclick = () => { sel = hov = null; place(k); };
   if (sel?.wall != null) {
     const w = A.PLAN.faceWalls[sel.wall], f = frame(w);
     const n = chainOf(sel).length;
@@ -212,6 +208,7 @@ function showPanel() {
   }
   else if (sel?.room != null) roomPanel();
   const del = panel.querySelector('[data-a=del]'); if (del) del.onclick = delSel;
+  panel.hidden = !panel.childElementCount;
 }
 // Close-time saves that were not applied (the server plan had changed meanwhile): a quiet link in row 1 opens the
 // list; each record can be downloaded as JSON, "Temizle" forgets them. Never applied from here.
@@ -259,7 +256,7 @@ function drawTo(pt) {
   if (createsOpeningConflict(before, next)) { A.flash('Duvar kapı veya pencere açıklığını kesiyor. Duvarın ucunu açıklığın dışına taşı.'); return false; }
   // a wall across a room splits it; deleting the wall later does not merge them back
   const { plan: p1, split, rooms } = splitRooms(next, drawing.a, pt);
-  const r = roomsAfterDraw(before, p1, undefined, { open: true }), closed = D.closes(drawing, pt), copies = [...rooms, ...r.rooms];
+  const r = roomsAfterDraw(before, p1, undefined, { open: true, cut: rooms }), closed = D.closes(drawing, pt), copies = [...rooms, ...r.rooms];
   // new parts of a split room take its floor choice in every variant; before the rebuild so it shows at once.
   // An undo of this step cuts the keys again (dropRemoved), redo puts them back.
   if (copies.length) A.designCopy('floors', copies);
@@ -274,7 +271,7 @@ function drawTo(pt) {
 }
 // Entry points of the sidebar's Yapı elemanları tab (struct-tab.js); the tool is already on.
 export function place(kind, dims) { if (!A.active()) return; sel = hov = drawing = roomDraw = null; placing = { kind, dims, at: null }; refresh(); }
-export function drawWalls(t) { if (!A.active()) return; sel = hov = placing = roomDraw = null; drawing = D.newDrawing(false); drawing.t = D.pref.t = t; refresh(); }
+export function drawWalls(t) { if (!A.active()) return; sel = hov = placing = roomDraw = null; drawing = D.newDrawing(!A.PLAN.faceWalls.length && t === D.OUTER_T); drawing.t = D.pref.t = t; refresh(); }
 export function drawRoom() { if (!A.active()) return; sel = hov = drawing = placing = null; roomDraw = { points: [], cursor: null }; refresh(); }
 export const roomsFromWalls = () => { if (A.active()) roomsFromWallsCmd(); };
 export function dropAt(kind, dims, e) {
@@ -332,7 +329,7 @@ function openingPanel(o) {
       else { A.flash('Açıklık bu mesafede sığmıyor.'); showPanel(); }
     };
   }
-  panel.querySelector('[data-f=kind]').onchange = (e) => commit(setOpening(plan(), sel.opening, { kind: e.target.value }));
+  panel.querySelector('[data-f=kind]').onchange = (e) => commit(setOpening(plan(), sel.opening, { kind: e.target.value, wallH: A.WALL_H }));
   panel.querySelectorAll('input[data-f]').forEach((inp) => { inp.onchange = () => {
     const f = inp.dataset.f, v = +inp.value / 100, cur = A.OPENINGS[sel.opening];
     const ok = Number.isFinite(v) && v >= +inp.min / 100 && v <= +inp.max / 100 && (f === 'w' || (f === 'h' ? cur[3] : cur[5]) + v <= A.WALL_H + 1e-9);
@@ -341,7 +338,9 @@ function openingPanel(o) {
   }; });
 }
 function placeAt(p) { const r = addOpening(plan(), placing.kind, p[0], p[1], placing.dims); return r && { o: r.plan.openings[r.index], wall: r.wall, r }; }
-const refresh = () => { draw(); showPanel(); };
+let busyFn = null, wasBusy = false;
+export const onBusy = (fn) => { busyFn = fn; }; // the sidebar card highlight follows placing / drawing mode
+const refresh = () => { draw(); showPanel(); const b = !!(placing || drawing || roomDraw); if (b !== wasBusy) { wasBusy = b; busyFn?.(b); } };
 
 // A drag step changes the data at once but redraws the scene at most once per frame (rebuild = all walls and rooms).
 let rebuildRaf = 0;
@@ -362,7 +361,7 @@ let saveNote = ''; // what the last edit did, repeated by the save's flash so "Y
 function deleted(what) { saveNote = `${what} silindi · Geri al (${UNDO_KEY})`; A.flash(saveNote); }
 function delSel() {
   if (sel?.opening != null) { const k = KIND[A.OPENINGS[sel.opening]?.[0]] || 'Açıklık', p = clone(plan()); p.openings.splice(sel.opening, 1); sel = null; commit(p); deleted(k); }
-  else if (sel?.wall != null) { const wi = sel.wall, found = electricalOn(wi); if (!found || found.active.length || found.inactive.length) return electricalBlocked(); const p = deleteWall(plan(), wi); sel = null; commit(p, [], { del: wi, paint: A.paintDelete(wi) }); deleted('Duvar'); }
+  else if (sel?.wall != null) { const wi = sel.wall, found = electricalOn(wi); if (!found || found.active.length || found.inactive.length) return wallBlocked(wi, found && A.electricalPolys()); const p = deleteWall(plan(), wi); sel = null; commit(p, [], { del: wi, paint: A.paintDelete(wi) }); deleted('Duvar'); }
 }
 export function undo() { step(undoS, redoS, -1); }
 export function redo() { step(redoS, undoS, 1); }
@@ -381,7 +380,7 @@ function step(from, to, sign) { // items keep deltas, not positions, so later Ta
   }).map(([uid]) => uid));
   if (removed) {
     const found = electricalOn(e.del ?? next.faceWalls.length, current, all);
-    if (found.active.length || found.inactive.length) return electricalBlocked();
+    if (found.active.length || found.inactive.length) return wallBlocked(e.del ?? next.faceWalls.length, all);
   } else if (next.faceWalls.length === current.faceWalls.length) {
     const moves = checkFittings(current, next, all);
     if (!moves) return;

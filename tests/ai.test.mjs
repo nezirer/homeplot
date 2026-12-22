@@ -219,6 +219,60 @@ test('model-from-request: a source that reaches outside three.js is refused befo
   assert.ok(!fs.readdirSync(path.join(ROOT, 'models')).some((f) => f.startsWith('zz-')));
 });
 
+test('a failed model job exposes its own request text and photos, token-protected and images only', async () => {
+  const id = (await job({ kind: 'model-from-request', input: { text: 'fake:evil-model zz sehpa', photos: [PNG], w: 1, d: 1, h: 1 } })).id;
+  assert.equal((await until(id)).state, 'failed');
+  assert.equal((await globalThis.fetch(`${base}/api/jobs/${id}/input`)).status, 401);
+  const inp = await (await fetch(`${base}/api/jobs/${id}/input`)).json();
+  assert.deepEqual(inp, { text: 'fake:evil-model zz sehpa', w: 1, d: 1, h: 1, photos: 1 });
+  const img = await fetch(`${base}/api/jobs/${id}/input/1`);
+  assert.equal(img.headers.get('content-type'), 'image/png');
+  assert.equal(Buffer.from(await img.arrayBuffer()).toString('base64'), PNG.split(',')[1]);
+  assert.equal((await fetch(`${base}/api/jobs/${id}/input/2`)).status, 404);
+  assert.equal((await fetch(`${base}/api/jobs/${id}/input/../../input.json`)).status, 404);
+  const plan = (await job({ kind: 'plan-from-image', input: { name: 'zz inp', images: [PNG], hint: 'fake:bad-plan' } })).id;
+  assert.equal((await fetch(`${base}/api/jobs/${plan}/input`)).status, 404); // other kinds keep their inputs private
+});
+
+test('api runner: the provider\'s rate-limit headers become the API usage line, Anthropic and OpenAI style', async () => {
+  const { createServer: httpServer } = await import('node:http');
+  const { startServer, freePort } = await import('./server.mjs');
+  const soon = new Date(Date.now() + 90e3).toISOString();
+  const prov = httpServer((q, r) => {
+    q.resume();
+    const anth = q.url.includes('/messages');
+    r.writeHead(200, { 'content-type': 'application/json', ...(anth
+      ? { 'anthropic-ratelimit-requests-limit': '50', 'anthropic-ratelimit-requests-remaining': '49', 'anthropic-ratelimit-requests-reset': soon,
+        'anthropic-ratelimit-tokens-limit': '40000', 'anthropic-ratelimit-tokens-remaining': '39000' }
+      : { 'x-ratelimit-limit-requests': '500', 'x-ratelimit-remaining-requests': '499', 'x-ratelimit-reset-requests': '6m0s' }) });
+    r.end(JSON.stringify(anth ? { content: [{ type: 'text', text: 'x' }], stop_reason: 'end_turn' } : { choices: [{ message: { content: 'x' }, finish_reason: 'stop' }] }));
+  });
+  const pp = await freePort(); await new Promise((ok) => prov.listen(pp, '127.0.0.1', ok));
+  const s = await startServer({ env: { HOMEPLOT_AI_FAKE: undefined, HOMEPLOT_CLAUDE: path.join(TMP, 'no-such-claude'), HOMEPLOT_JOBS_DIR: path.join(TMP, 'jobs-usage'),
+    ANTHROPIC_API_KEY: undefined, OPENAI_API_KEY: undefined, HOMEPLOT_API_KEY: undefined } });
+  try {
+    const ai = async () => (await (await s.fetch(s.base + '/api/ai')).json()).runners.api;
+    const put = (b) => s.fetch(s.base + '/api/ai/config', { method: 'PUT', body: JSON.stringify(b) });
+    const ask = async () => {
+      const r = await s.fetch(s.base + '/api/jobs', { method: 'POST', body: JSON.stringify({ kind: 'plan-from-image', input: { name: 'zz usage', images: [PNG] } }) });
+      const { id } = await r.json();
+      for (let i = 0; i < 200; i++) { await new Promise((ok) => setTimeout(ok, 50)); if ((await (await s.fetch(`${s.base}/api/jobs/${id}`)).json()).state === 'failed') return; }
+    };
+    assert.equal((await ai()).usage, undefined); // nothing is asked just to fill it
+    await put({ runner: 'api', provider: 'anthropic', baseUrl: `http://127.0.0.1:${pp}`, model: 'm', apiKey: KEY });
+    await ask();
+    let u = (await ai()).usage;
+    assert.deepEqual([u.requests.limit, u.requests.remaining, u.tokens.remaining, u.host], [50, 49, 39000, '127.0.0.1']);
+    assert.ok(Math.abs(u.requests.resetsAt - Date.now() / 1000 - 90) < 30);
+    await put({ provider: 'openai', baseUrl: `http://127.0.0.1:${pp}/v1`, model: 'm', apiKey: KEY });
+    await ask();
+    u = (await ai()).usage;
+    assert.deepEqual([u.requests.limit, u.requests.remaining], [500, 499]);
+    assert.ok(Math.abs(u.requests.resetsAt - Date.now() / 1000 - 360) < 30);
+    assert.equal(u.tokens, undefined);
+  } finally { s.stop(); prov.close(); }
+});
+
 test('claude-code runner (fake CLI): plan written to the job folder, validated, moved into a new project; cancel kills it',
   async () => {
     fs.chmodSync(FAKE_CLAUDE, 0o755);
@@ -500,8 +554,12 @@ test('codex: runs photo, catalog and notes jobs through their existing validator
     assert.equal(j.runner, 'codex');
     return j;
   }
-  const photo = await run({ kind: 'plan-from-image', input: { name: 'zz test codex plan', images: [PNG] } });
+  const photo = await run({ kind: 'plan-from-image', input: { name: 'zz test codex plan', images: [PNG], hint: 'fake:codexlimit' } });
   assert.equal(photo.state, 'done', JSON.stringify(photo));
+  const usage = (await (await call('/api/ai')).json()).runners.codex.usage;
+  assert.deepEqual(usage.windows.primary, { used: 0.125, resetsAt: usage.windows.primary.resetsAt, minutes: 300 });
+  assert.ok(Math.abs(usage.windows.primary.resetsAt - Date.now() / 1000 - 3600) < 120);
+  assert.deepEqual(usage.windows.secondary, { used: 0.4, resetsAt: 1797314400, minutes: 10080 });
   const pid = photo.result.project;
   const notes = await run({ kind: 'fix-notes', project: pid, input: {
     notes: '1. [Yapılacak] Oda — tavan 2.6 m olsun', photos: [{ name: 'n1-b.jpg', data: 'data:image/jpeg;base64,/9j/2Q==' }],
@@ -639,6 +697,33 @@ test('model-from-request (claude-code): render + review rounds, then installed u
     }
   });
 
+test('model-from-request: the time limit fails a slow drawing and keeps the last good build when a review runs out',
+  { skip: !sandboxed && 'node without --permission' }, async () => {
+    fs.chmodSync(FAKE_CLAUDE, 0o755);
+    const chrome = path.join(ROOT, 'tests', 'fixtures', 'ai', 'fake-chrome.mjs');
+    fs.chmodSync(chrome, 0o755);
+    const manifest = path.join(ROOT, 'models', 'models.json'), before = fs.existsSync(manifest) ? fs.readFileSync(manifest) : null;
+    let mid;
+    const run = async (s, text) => until((await (await fetch(s.base + '/api/jobs', { method: 'POST', body: JSON.stringify({
+      kind: 'model-from-request', runner: 'claude-code', input: { text, w: 0.8, d: 0.4, h: 0.5 } }) })).json()).id, undefined, s.base);
+    try {
+      const t0 = Date.now();
+      const s1 = await start(FAKE_CLAUDE, path.join(TMP, 'jobs-limit1'), { HOMEPLOT_MODEL_DEADLINE: '2' });
+      const failed = await run(s1, 'zz yavaş fake:slow');
+      assert.equal(failed.state, 'failed');
+      assert.equal(failed.error, 'model time limit exceeded');
+      assert.ok(Date.now() - t0 < 20000);
+      const s2 = await start(FAKE_CLAUDE, path.join(TMP, 'jobs-limit2'), { HOMEPLOT_MODEL_DEADLINE: '7', HOMEPLOT_CHROME: chrome });
+      const kept = await run(s2, 'zz sınır fake:review fake:reviewslow');
+      assert.equal(kept.state, 'done', JSON.stringify(kept));
+      mid = kept.result.model;
+      assert.match(kept.log.map((l) => l.text ?? l).join('\n'), /review 1 failed, keeping the previous model|review 1 skipped|did not finish|cancelled/);
+    } finally {
+      if (mid) for (const f of [`src/${mid}.mjs`, `${mid}.glb`]) fs.rmSync(path.join(ROOT, 'models', f), { force: true });
+      if (before) fs.writeFileSync(manifest, before); else fs.rmSync(manifest, { force: true });
+    }
+  });
+
 test('restart: a job that stopped while installing has its half-made project and build folder removed; job ids and folders are private', async () => {
   const jobs = path.join(TMP, 'jobs-restart'), id = '20260101-000000-zzrest', pid = `zz-test-ai-rest-${process.pid}`;
   fs.mkdirSync(path.join(jobs, id), { recursive: true });
@@ -663,4 +748,26 @@ test('restart: a job that stopped while installing has its half-made project and
   } finally {
     fs.rmSync(path.join(ROOT, 'projects', pid), { recursive: true, force: true });
   }
+});
+
+test('codex: the CLI\'s own reason reaches the job error', async () => {
+  const s = await start(path.join(TMP, 'no-such-claude'), path.join(TMP, 'jobs-quota'), { HOMEPLOT_CODEX: FAKE_CLAUDE, HOMEPLOT_CONFIG: path.join(TMP, 'config-quota.json') });
+  const r = await fetch(s.base + '/api/jobs', { method: 'POST', body: JSON.stringify({ kind: 'plan-from-image', runner: 'codex', input: { name: 'zz test quota', images: [PNG], hint: 'fake:quota' } }) });
+  const j = await until((await r.json()).id, undefined, s.base);
+  assert.equal(j.state, 'failed');
+  assert.match(j.error, /Codex CLI failed.*usage limit reached/);
+});
+test('closing the terminal (SIGHUP) stops the server and the running CLI', async () => {
+  const pidFile = path.join(TMP, 'cli.pid');
+  const s = await start(path.join(TMP, 'no-such-claude'), path.join(TMP, 'jobs-hup'), { HOMEPLOT_CODEX: FAKE_CLAUDE, HOMEPLOT_CONFIG: path.join(TMP, 'config-hup.json') });
+  const server = servers.at(-1);
+  await fetch(s.base + '/api/jobs', { method: 'POST', body: JSON.stringify({ kind: 'plan-from-image', runner: 'codex', input: { name: 'zz test hup', images: [PNG], hint: `fake:pid=${pidFile} fake:slow` } }) });
+  const gone = (pid) => { try { process.kill(pid, 0); return false; } catch { return true; } };
+  const wait = async (ok) => { for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 50)); assert.ok(ok()); };
+  await wait(() => fs.existsSync(pidFile) && fs.readFileSync(pidFile, 'utf8'));
+  const pid = +fs.readFileSync(pidFile, 'utf8');
+  assert.equal(gone(pid), false);
+  server.kill('SIGHUP');
+  await wait(() => server.exitCode !== null || server.signalCode !== null);
+  await wait(() => gone(pid));
 });

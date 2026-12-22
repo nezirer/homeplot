@@ -5,7 +5,7 @@
 import base64, json, os, time, urllib.error, urllib.request
 from urllib.parse import urlparse
 
-from . import config
+from . import config, usage
 
 MAX_TOKENS = 16000
 
@@ -51,8 +51,10 @@ def post(url, headers, body):
     host = urlparse(url).hostname
     try:
         with OPENER.open(req, timeout=timeout()) as r:
+            usage.note_api(host, r.headers)  # the provider's rate-limit headers: free usage info
             return json.loads(r.read().decode('utf-8'))
     except urllib.error.HTTPError as e:
+        usage.note_api(host, e.headers)
         try:
             detail = json.loads(e.read().decode('utf-8', 'replace'))
             err = detail.get('error', detail) if isinstance(detail, dict) else detail

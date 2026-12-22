@@ -1,7 +1,9 @@
 import { roomArea, roomHoles } from './rooms-geo.js';
+import { normalize, matchesSearch } from './catalog-filter.js';
+import { photoTx as projectPhotos } from './photos-db.js';
 import { downloadBlob, exportPresentation, exportProject } from './project-backup.js';
 import { planSheet } from './plan-sheet.js';
-import { listRows, toCsv } from './shoplist.js';
+import { listRows } from './shoplist.js';
 import { snapElectrical } from './electrical.js';
 import { COLOUR_HEX, HANDLE_HEX, pocketLayout, sashLayout } from './opening-style.js';
 import { thumb, disposeModel } from './catalog-thumbs.js';
@@ -19,6 +21,7 @@ import { parseRequest } from './reqparse.js';
 import { createMirror, pickNotes } from './notes-mirror.js';
 import { WALL_H, WALLS, OPENINGS, ROOMS, DEFAULT_ITEMS, PLAN, PLAN_ETAG, PROJECT, applyPlan } from './plan.js';
 import { keys as projectKeys, HOME } from './projects.js';
+import { readDesigns, mayWriteBackup, applyBackup, fetchBackup, putBackup, holdKey } from './design-backup.js';
 import { CATALOG, DETAIL, mat, loadModels, loadGlb, parseGlb, registerUserModel, unregisterUserModel } from './catalog.js';
 import { validateMeta, checkSize, makeId, storeModel, deleteModel, allModels, readPack, PACK } from './usermodels.js';
 import { CATS } from './catalog-filter.js';
@@ -47,6 +50,7 @@ const wallBox = () => (WALLS.length ? WALLS.reduce((b, [x1, y1, x2, y2]) => [Mat
 const BOX = wallBox();
 const [CX, CZ] = PLAN.center ? [PLAN.center[0], -PLAN.center[1]] : [(BOX[0] + BOX[1]) / 2, (BOX[2] + BOX[3]) / 2];
 const VIEW = Math.min(18, Math.max(6, BOX[1] - BOX[0] + 2, BOX[3] - BOX[2] + 2)); // plan view height (m): whole plan, 18 at most
+const HAD_DESIGN = (() => { try { return localStorage.getItem(projectKeys(PROJECT).store) != null; } catch { return true; } })(); // before the first load/save
 const KEYS = projectKeys(PROJECT), STORE = KEYS.store; // project 'ev': the original keys (ev-tasarim-v1, ev-variants)
 const variants = variantStore(() => localStorage, STORE, KEYS.index); // active design variant's key; just STORE without variants
 
@@ -188,7 +192,12 @@ sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);
 sun.shadow.normalBias = 0.02;
 Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, far: 40 });
+function fitSunShadow() { // the shadow box must hold the whole plan (a 25 m flat lost its far shadows with a fixed +-11 m); 4096 px stays
+  const r = Math.max(11, Math.hypot(BOX[1] - BOX[0], BOX[3] - BOX[2]) / 2 + 1), c = sun.shadow.camera;
+  Object.assign(c, { left: -r, right: r, top: r, bottom: -r, far: 30 + r }); c.updateProjectionMatrix();
+}
 sun.shadow.bias = -0.0005;
+fitSunShadow();
 scene.add(sun, sun.target);
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshStandardMaterial({ color: '#dde2e6' }));
 ground.rotation.x = -Math.PI / 2; ground.position.y = -0.06; ground.receiveShadow = true;
@@ -329,6 +338,9 @@ function stoneTexture(spec) {
 
 // ---------- walls ----------
 const wallMats = {};
+// A wall paint value is a colour or a stone spec ({ name, … }): the flat colour that stands for it, and the one picked in Duvar boya
+const paintCss = (c) => FLOORS[typeof c === 'object' ? c?.name : c]?.c || (typeof c === 'string' ? c : '#aaaaaa');
+const pickedPaint = () => ($('#paintMaterial').value ? stoneSpec($('#paintMaterial').value, 'wallStone') : $('#paintColor').value);
 const wallMat = (c) => (c && typeof c === 'object') || FLOORS[c]?.k === 'stone' ? floorTexture(c) : (wallMats[c] ||= new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 }));
 const TOP_MAT = new THREE.MeshStandardMaterial({ color: '#4a4a4a' });
 const GLASS_MAT = new THREE.MeshStandardMaterial({ color: '#bcd8e6', transparent: true, opacity: 0.3, roughness: 0.05, depthWrite: false });
@@ -732,7 +744,7 @@ function strip(list, e, s, t, y0, y1, depth, mat, off = 0, uvScale) { // box on 
 }
 function buildTrim() {
   const trim = new THREE.Group(), list = []; // strips are merged per material below
-  const frameMat = wallMat('#' + new THREE.Color(state.wallColor).offsetHSL(0, 0, 0.04).getHexString());
+  const frameMat = wallMat('#' + new THREE.Color(paintCss(state.wallColor)).offsetHSL(0, 0, 0.04).getHexString());
   ROOMS.forEach(([name, , pts, opt = {}]) => {
     if (name.startsWith('Balkon')) return;
     for (const e of roomEdges(pts)) for (const [fa, fb, off] of wallFaces(e)) {
@@ -908,12 +920,32 @@ function dropItemObj(uid) {
   o.traverse((x) => x.element?.remove()); // CSS2D labels (lock pin): three only fires 'removed' on the group, not on its children
   if (o.userData.ownGeo) o.traverse((x) => x.geometry?.dispose());
 }
+// Draw calls: a built-in item is dozens of small boxes. Merge the ones that share a material, shadow flags and vertex
+// layout into one mesh (geometry baked into the item's frame): 1437 -> ~600 meshes for 300 items. Kept as is: GLB clones.
+function mergeItemMeshes(g) {
+  g.updateMatrixWorld(true);
+  const by = new Map();
+  g.traverse((o) => {
+    if (!o.isMesh || o.isInstancedMesh || Array.isArray(o.material) || o.parent?.isLight) return;
+    const k = [o.castShadow, o.receiveShadow, o.renderOrder, Object.keys(o.geometry.attributes).join(), !!o.geometry.index].join('|');
+    let m = by.get(o.material); if (!m) by.set(o.material, m = new Map());
+    m.set(k, [...(m.get(k) || []), o]);
+  });
+  for (const [mat, groups] of by) for (const ms of groups.values()) {
+    if (ms.length < 2) continue;
+    const merged = mergeGeometries(ms.map((o) => o.geometry.clone().applyMatrix4(o.matrixWorld)));
+    if (!merged) continue;
+    ms.forEach((o) => { o.removeFromParent(); o.geometry.dispose(); });
+    const n = new THREE.Mesh(merged, mat); n.castShadow = ms[0].castShadow; n.receiveShadow = ms[0].receiveShadow; n.renderOrder = ms[0].renderOrder;
+    g.add(n);
+  }
+}
 function buildItem(it) {
   const def = CATALOG[it.type];
   if (!def) return;
   dropItemObj(it.uid); invalidate();
   const g = new THREE.Group(), p = props(it);
-  if (DETAIL.hq) def.build(g, p);
+  if (DETAIL.hq) { def.build(g, p); if (!def.glb) mergeItemMeshes(g); }
   else { // simple detail: one box per item, see-through for tall fixtures you look past (shower, curtain)
     const m = new THREE.Mesh(new THREE.BoxGeometry(p.w, Math.max(p.h, 0.01), p.d), mat(p.color, def.noCollide && p.h > 1 ? { op: 0.35 } : {}));
     m.position.y = Math.max(p.h, 0.01) / 2; g.add(m);
@@ -932,6 +964,7 @@ function rebuildItems() {
   for (const uid of [...itemObjs.keys()]) dropItemObj(uid);
   itemGroup.clear();
   state.items.forEach(buildItem);
+  if (mode === 3) buildItemColliders(); // undo / redo in Gez
   select(findItem(selected?.uid) ? selected.uid : null);
 }
 const findItem = (uid) => state.items.find((i) => i.uid === uid && CATALOG[i.type]); // items of an unavailable model stay in the save but are never selectable
@@ -950,7 +983,7 @@ function refreshSelected() {
 function selSub() {
   if (!selected || $('#selPanel').hidden) return;
   const pr = props(selected);
-  $('#selRoom').textContent = `${roomOf(selected)} · ${Math.round(pr.w * 100)} × ${Math.round(pr.d * 100)} cm`;
+  $('#selRoom').textContent = `${roomOf(selected)} · ${Math.round(pr.w * 100)} × ${Math.round(pr.d * 100)} cm` + sameElsewhere(selected);
   if (document.activeElement?.id?.startsWith('sel-')) return; // a field being typed into keeps its text
   for (const k of ['w', 'd', 'h', 'y']) $(`#sel-${k}`).value = Math.round(pr[k] * 100);
 }
@@ -967,7 +1000,10 @@ const planCtl = new OrbitControls(ortho, renderer.domElement);
 planCtl.target.set(CX, 0, CZ); planCtl.enableRotate = false; planCtl.screenSpacePanning = true;
 
 const walkCam = new THREE.PerspectiveCamera(72, 1, 0.05, 100);
-walkCam.position.set(...(PLAN.walk ? [PLAN.walk[0], 1.6, -PLAN.walk[1]] : [CX, 1.6, CZ])); // plan.json "walk": start point in plan coords
+// ⚙ Gez: eye height (m) and walking speed factor, per browser; a stored value outside the lists is ignored
+const walkPref = (k, ok, d) => { try { const v = localStorage.getItem(k); return ok.includes(v) ? +v : d; } catch { return d; } };
+const WALK = { eye: walkPref('ev-eye', ['1.2', '1.5', '1.6', '1.7', '1.8'], 1.6), speed: walkPref('ev-speed', ['0.6', '1', '1.6'], 1) };
+walkCam.position.set(...(PLAN.walk ? [PLAN.walk[0], WALK.eye, -PLAN.walk[1]] : [CX, WALK.eye, CZ])); // plan.json "walk": start point in plan coords
 const plc = new PointerLockControls(walkCam, renderer.domElement);
 const OPT = { shadows: true, collide: true }; // ⚙ Ayarlar toggles read by the render/walk code
 plc.addEventListener('lock', () => $('#hint').classList.add('dim'));
@@ -996,7 +1032,6 @@ function setMode(m) {
   const was = mode;
   mode = m;
   if (m !== 1 && tool === 'struct') $('#tools [data-tool=move]').click();
-  stopPT();
   if (m !== 3 && plc.isLocked) plc.unlock();
   planCtl.enabled = m === 1; orbit.enabled = m === 2;
   ceilGroup.visible = m === 3;
@@ -1022,8 +1057,8 @@ function setMode(m) {
               [[x0, -z0], [x1, -z0], [x1, -z1], [x0, -z1]])
           });
           if (point && !blocked(point.x, point.z)) {
-            walkCam.position.set(point.x, 1.6, point.z);
-            walkCam.lookAt(point.x, 1.6, point.z - 1);
+            walkCam.position.set(point.x, WALK.eye, point.z);
+            walkCam.lookAt(point.x, WALK.eye, point.z - 1);
           }
         }
       }
@@ -1036,7 +1071,7 @@ function setMode(m) {
 }
 const LOW_H = WALL_H * 0.42, LOW_CUT = [new THREE.Plane(new THREE.Vector3(0, -1, 0), LOW_H + 0.01)];
 function toggleLow() { const c = $('#lowWalls'); c.checked = !c.checked; c.dispatchEvent(new Event('change')); }
-const isLow = () => mode === 2 && $('#lowWalls').checked;
+const isLow = () => mode === 2 && $('#lowWalls').checked && $('#rpStudio').hidden; // render studio open = full height: the path tracer's own renderer has no clipping plane
 function applyWallHeight() { // low walls = dollhouse section: walls are rebuilt cut at LOW_H; the plane cuts doors, windows and tall built-ins at the same height
   if (isLow() !== builtLow) return buildWalls(); // buildWalls calls back here
   renderer.clippingPlanes = builtLow ? LOW_CUT : [];
@@ -1129,13 +1164,12 @@ new ResizeObserver(() => { resize(); refit(); }).observe(view);
 // ---------- render studio (render.js): full-screen overlay, path tracer, saved viewpoints, daylight ----------
 const R = initRender({ renderer, scene, sun, noteGroup, labelR, $, flash, getMode: () => mode, setMode, activeCam, activeCtl, walkCam,
   getState: () => state, save, renderFrame, syncSel, CX, CZ, project: PROJECT, variants, ceilGroup, photoDB: KEYS.photos, invalidate });
-const stopPT = () => R.stopPT();
+new MutationObserver(applyWallHeight).observe($('#rpStudio'), { attributes: true, attributeFilter: ['hidden'] });
 
 // ---------- pointer: select / drag / paint ----------
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hitP = new THREE.Vector3();
-let tool = 'move', drag = null, layoutSidebar = () => {};
+let tool = 'move', drag = null, openStructTab = () => {};
 export function beginLayout() {
-  if (matchMedia('(min-width: 761px)').matches) layoutSidebar();
   $('#tools [data-tool=struct]').click();
 }
 const SNAP = { step: 0.02 }; // grid step in metres, set in ⚙ Ayarlar
@@ -1156,7 +1190,7 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
   if (tool === 'paint') {
     const f = paintTarget();
     if (f) {
-      state.paint[`${f.wall}:${f.face}`] = $('#paintMaterial').value ? stoneSpec($('#paintMaterial').value, 'wallStone') : $('#paintColor').value;
+      state.paint[`${f.wall}:${f.face}`] = pickedPaint();
       buildWalls(); save(); paintMarks(f); // buildWalls drew them without the hover strip
     } else if (mode === 1) flash('Boyamak için duvarın boyanacak yüzüne yakın tıkla');
     return;
@@ -1265,8 +1299,8 @@ function paintMarks(hov = null) {
     const m = boxAlongWall([x1 + nx, y1 + ny, x2 + nx, y2 + ny], d, 0, L, WALL_H + 0.02 + lift, WALL_H + 0.03 + lift, STRIP_MATS.get(color));
     m.castShadow = m.receiveShadow = false; m.renderOrder = 5 + lift * 100; paintGroup.add(m);
   };
-  for (const [k, c] of Object.entries(state.paint)) { const [wi, f] = k.split(':').map(Number); strip(wi, f, FLOORS[typeof c === 'object' ? c?.name : c]?.c || (typeof c === 'string' ? c : '#aaaaaa'), 0.06); }
-  if (hov) { strip(hov.wall, hov.face, '#2f6fde', 0.14, 0.01); strip(hov.wall, hov.face, $('#paintColor').value, 0.08, 0.02); } // blue frame, picked colour inside
+  for (const [k, c] of Object.entries(state.paint)) { const [wi, f] = k.split(':').map(Number); strip(wi, f, paintCss(c), 0.06); }
+  if (hov) { strip(hov.wall, hov.face, '#2f6fde', 0.14, 0.01); strip(hov.wall, hov.face, paintCss(pickedPaint()), 0.08, 0.02); } // blue frame, picked colour inside
 }
 renderer.domElement.addEventListener('pointerleave', () => { if (tool === 'paint') paintMarks(); });
 function hover(e) { // grab cursor over furniture (pointer over locked built-ins)
@@ -1329,17 +1363,19 @@ const keys = {};
 // typing into a field (note, request, panel inputs…) must never trigger a shortcut
 const typing = (e) => e.target instanceof Element && !!e.target.closest('input, select, textarea, [contenteditable]:not([contenteditable="false"])');
 addEventListener('keydown', (e) => {
-  if (typing(e) || overlayOpen(e) || e.target.closest?.('#cameraMenu, #ptBtn')) return;
-  keys[e.code] = true;
-  if (['Digit1', 'Digit2', 'Digit3'].includes(e.code)) return setMode(+e.code.slice(5));
-  if ((e.metaKey || e.ctrlKey) && e.code === 'KeyZ') { e.preventDefault(); return e.shiftKey ? redo() : undo(); }
-  if ((e.metaKey || e.ctrlKey) && e.code === 'KeyY') { e.preventDefault(); return redo(); }
-  if ((e.metaKey || e.ctrlKey) && e.code === 'KeyD' && selected && mode !== 3) { e.preventDefault(); return dupSel(); }
-  if (e.code === 'KeyH' && mode === 2 && !(e.metaKey || e.ctrlKey || e.altKey)) return toggleLow();
+  if (e.defaultPrevented || typing(e) || overlayOpen(e) || e.target.closest?.('#cameraMenu, #ptBtn')) return; // defaultPrevented: a menu already used this key
+  const mod = e.metaKey || e.ctrlKey;
+  if (!mod) keys[e.code] = true; // macOS sends no keyup for a letter released while ⌘ is held
+  if (!mod && ['Digit1', 'Digit2', 'Digit3'].includes(e.code)) return setMode(+e.code.slice(5));
+  if (mod && e.code === 'KeyZ') { e.preventDefault(); return e.shiftKey ? redo() : undo(); }
+  if (mod && e.code === 'KeyY') { e.preventDefault(); return redo(); }
+  if (mod && e.code === 'KeyD' && selected && mode !== 3) { e.preventDefault(); return dupSel(); }
+  if (mod || e.altKey) return; // ⌘R, ⌥← … belong to the browser
+  if (e.code === 'KeyH' && mode === 2) return toggleLow();
   if (mode === 3 || !selected) return;
   const step = e.shiftKey ? 0.01 : 0.05;
   const act = {
-    KeyL: () => { if (!e.metaKey && !e.ctrlKey && !e.altKey) toggleLock(); }, KeyR: () => rotateSel(e.shiftKey ? 15 : 90), Delete: delSel, Backspace: delSel, Escape: () => select(null),
+    KeyL: toggleLock, KeyR: () => rotateSel(e.shiftKey ? 15 : 90), Delete: delSel, Backspace: delSel, Escape: () => select(null),
     ArrowLeft: () => nudge(-step, 0), ArrowRight: () => nudge(step, 0), ArrowUp: () => nudge(0, -step), ArrowDown: () => nudge(0, step),
   }[e.code];
   if (act) { e.preventDefault(); act(); }
@@ -1408,8 +1444,9 @@ function rebuildStructure() { // WALLS / OPENINGS / ROOMS were edited in place (
   roomGroup.clear(); ceilGroup.clear(); roomMeshes.length = 0;
   buildWalls(); buildRooms();
   BOX.splice(0, 4, ...wallBox()); // Görünümü sıfırla fits the edited walls
+  fitSunShadow();
   measure.refresh();
-  stopPT(); R.sync(); invalidate();
+  R.sync(); invalidate();
 }
 
 // ---------- walk ----------
@@ -1433,7 +1470,7 @@ function updateWalk(dt) {
   if (keys.KeyA || keys.ArrowLeft) { mx += fwd.z; mz -= fwd.x; }
   const len = Math.hypot(mx, mz);
   if (!len) return;
-  const sp = ((keys.ShiftLeft || keys.ShiftRight) ? 3.2 : 1.5) * dt / len;
+  const sp = ((keys.ShiftLeft || keys.ShiftRight) ? 3.2 : 1.5) * WALK.speed * dt / len;
   const p = walkCam.position;
   if (!blocked(p.x + mx * sp, p.z)) p.x += mx * sp;
   if (!blocked(p.x, p.z + mz * sp)) p.z += mz * sp;
@@ -1477,7 +1514,7 @@ function buildUI() {
     document.body.dataset.tool = tool;
     document.querySelectorAll('#tools button').forEach((x) => x.setAttribute('aria-pressed', x === b));
     if (tool !== 'move') select(null);
-    if (tool === 'struct' && mode !== 1) setMode(1); // Yapı works on the plan only
+    if (tool === 'struct') { if (mode !== 1) setMode(1); openStructTab(); } // Yapı works on the plan only; its cards are in the sidebar
     structure.sync(); syncUndo(); paintMarks();
     if (mode === 1 && matchMedia('(min-width: 761px)').matches) refit();
     if (tool === 'move') showHint(); else flash(hintText()); // flash: shown even with the hint bar off or on a phone; then it stays as the tool's hint
@@ -1504,7 +1541,7 @@ function buildUI() {
     sw.appendChild(b);
   });
   $('#paintColor').oninput = () => { $('#paintMaterial').value = ''; };
-  $('#allWalls').onclick = () => { state.wallColor = $('#paintColor').value; state.paint = {}; buildWalls(); save(); };
+  $('#allWalls').onclick = () => { state.wallColor = pickedPaint(); state.paint = {}; buildWalls(); save(); };
   initStoneControls($('#wallStone'), 'wallStone');
   const fo = $('#floorOpts');
   initStoneControls($('#floorStone'), 'floorStone');
@@ -1520,17 +1557,17 @@ function buildUI() {
   // left edge tabs: Katalog and Yapı each open their own panel in the sidebar slot; the open one's tab closes it
   let sidePanel = 'cat';
   const EDGE = { cat: '#sideToggle', struct: '#structToggle', ai: '#aiToggle' };
-  const setSide = (hide, panel = sidePanel) => {
+  const setSide = (hide, panel = sidePanel, keep = true) => { // keep: remember it as the user's choice
     if (panel !== sidePanel) $('#side').scrollTop = 0;
     $('#tabAi').hidden = panel !== 'ai';
     sidePanel = panel; $('#tabCat').hidden = panel !== 'cat'; $('#tabStruct').hidden = panel !== 'struct';
     document.body.classList.toggle('noside', hide);
     for (const [k, b] of Object.entries(EDGE)) $(b).setAttribute('aria-expanded', String(!hide && k === panel));
-    resize(); try { localStorage.setItem('ev-noside', hide ? '1' : ''); localStorage.setItem('ev-sidetab', panel); } catch {}
+    resize(); if (keep) try { localStorage.setItem('ev-noside', hide ? '1' : ''); localStorage.setItem('ev-sidetab', panel); } catch {}
   };
   for (const [k, b] of Object.entries(EDGE)) $(b).onclick = () => setSide(!document.body.classList.contains('noside') && sidePanel === k, k);
   try { const last = localStorage.getItem('ev-sidetab'); setSide(!!localStorage.getItem('ev-noside'), Object.hasOwn(EDGE, last) ? last : 'cat'); } catch { setSide(false, 'cat'); }
-  layoutSidebar = () => setSide(true);
+  openStructTab = () => setSide(false, 'struct', false);
   const setFov = (f) => { walkCam.fov = +f; walkCam.updateProjectionMatrix(); $('#fov').value = f; $('#fovVal').textContent = f; try { localStorage.setItem('ev-fov', f); } catch {} };
   $('#fov').oninput = (e) => setFov(e.target.value);
   setFov((() => { try { return localStorage.getItem('ev-fov'); } catch { return null; } })() || walkCam.fov);
@@ -1555,7 +1592,6 @@ function buildUI() {
   modals('#setModal', '#reqModal', '#umModal', '#modelModal', '#listModal', '#rpStudio', '#rpView', '#rpModal'); // focus in on open, Tab stays inside, back on close
   $('#setBtn').onclick = () => { $('#setModal').hidden = false; };
   $('#setModal').onclick = (e) => { if (e.target.id === 'setModal' || e.target.classList.contains('x')) $('#setModal').hidden = true; };
-  addEventListener('keydown', (e) => { if (e.code === 'Escape') $('#setModal').hidden = true; });
   $('#lowWalls').checked = pref('ev-lowwalls', '1') === '1';
   $('#lowBtn').setAttribute('aria-pressed', String($('#lowWalls').checked));
   $('#snapStep').value = String(SNAP.step = +pref('ev-snap', '0.02') || 0.02);
@@ -1571,6 +1607,10 @@ function buildUI() {
   sun.castShadow = OPT.shadows && DETAIL.hq && mode !== 1;
   $('#setCollide').checked = OPT.collide = pref('ev-collide', '1') === '1';
   $('#setCollide').onchange = (e) => { OPT.collide = e.target.checked; setPref('ev-collide', e.target.checked ? '1' : '0'); };
+  $('#setSpeed').value = String(WALK.speed);
+  $('#setSpeed').onchange = (e) => { WALK.speed = +e.target.value; setPref('ev-speed', e.target.value); };
+  $('#setEye').value = String(WALK.eye);
+  $('#setEye').onchange = (e) => { WALK.eye = +e.target.value; walkCam.position.y = WALK.eye; setPref('ev-eye', e.target.value); invalidate(); };
   const MOUSE = { low: 0.5, normal: 1, high: 1.6 };
   $('#setMouse').value = MOUSE[pref('ev-mouse', 'normal')] ? pref('ev-mouse', 'normal') : 'normal';
   plc.pointerSpeed = MOUSE[$('#setMouse').value];
@@ -1648,7 +1688,7 @@ function buildUI() {
     button.disabled = true;
     try {
       lastSaved = JSON.stringify(state); persist(); // a failed write is shown; the backup takes this tab's design from memory
-      if (await exportProject(PROJECT, PLAN, CATALOG, sheet(), toCsv(shopping()), { variant: variants.active(), state }, ask)) flash('Proje yedeği hazır.');
+      if (await exportProject(PROJECT, PLAN, CATALOG, { variant: variants.active(), state }, ask)) flash('Proje yedeği hazır.');
     } catch (err) { flash('Proje yedeği alınamadı: ' + err.message); }
     finally { button.disabled = false; }
   };
@@ -1729,7 +1769,7 @@ function addItem(type) {
   const spot = freeSpot({ x: it.x, z: it.z, ...props(it), rot: 0 }, { rooms: ROOMS, walls: WALLS, items: others });
   if (spot) { it.x = snap(spot.x); it.z = snap(spot.z); }
   if (!wallSnap(it) && CATALOG[it.type]?.electrical) return flash('Bu yükseklikte uygun duvar yok');
-  state.items.push(it); buildItem(it); select(it.uid); save();
+  state.items.push(it); buildItem(it); if (mode === 3) buildItemColliders(); select(it.uid); save();
   if (tool !== 'move') $('#tools [data-tool=move]').click();
 }
 
@@ -1738,6 +1778,14 @@ function placeSelPanel() { // item in the right part of the view (under the pane
   if (!obj || mode === 3) return;
   const x = (lblV.copy(obj.position).project(activeCam()).x + 1) / 2 * w;
   p.classList.toggle('left', x > R - 300 - 24 && x > 360);
+}
+// An electrical item: other variants with a fitting at the same spot (within 2 cm, same type).
+function sameElsewhere(it) {
+  if (!CATALOG[it.type]?.electrical) return '';
+  try {
+    const names = Object.fromEntries(variants.index().list.map((v) => [v.id, v.name])), at = variants.inactiveSnapshot().filter(({ items }) => items.some((o) => o.type === it.type && Math.hypot(o.x - it.x, o.z - it.z) < 0.02));
+    return at.length ? ` · Ayrıca: ${at.map(({ id }) => names[id] || id).join(', ')}` : '';
+  } catch { return ''; }
 }
 function renderSelPanel() {
   const p = $('#selPanel');
@@ -1749,7 +1797,7 @@ function renderSelPanel() {
   for (const k of ['w', 'd', 'h', 'y']) { $(`#sel-${k}`).value = Math.round(pr[k] * 100); $(`#sel-${k}`).disabled = !!d.electrical && k !== 'y'; }
   $('#sel-rot').textContent = `${Math.round(selected.rot || 0)}°`;
   const r = roomOf(selected);
-  $('#selRoom').textContent = `${r} · ${Math.round(pr.w * 100)} × ${Math.round(pr.d * 100)} cm`; // also selSub()
+  $('#selRoom').textContent = `${r} · ${Math.round(pr.w * 100)} × ${Math.round(pr.d * 100)} cm` + sameElsewhere(selected); // also selSub()
   const lk = isLocked(selected);
   $('#lockBtn').setAttribute('aria-pressed', lk); $('#lockBtn').classList.toggle('on', lk);
   $('#lockTxt').textContent = lk ? 'Kilitli' : 'Kilitle';
@@ -1826,12 +1874,12 @@ function renderCatalog() {
     if (!e.isIntersecting) return;
     thumbIO.unobserve(e.target); e.target.onvisible();
   }), { rootMargin: '200px' });
-  const q = $('#catSearch').value.trim().toLocaleLowerCase('tr'), cat = $('#catalog');
+  const q = normalize($('#catSearch').value.trim()), cat = $('#catalog');
   cat.innerHTML = '';
   const groups = {};
   for (const [id, d] of Object.entries(CATALOG)) {
     if (catFilter !== 'Tümü' && d.cat !== catFilter) continue;
-    if (q && !(d.name + ' ' + d.cat).toLocaleLowerCase('tr').includes(q)) continue;
+    if (q && !matchesSearch(d, q)) continue;
     (groups[d.cat] ||= []).push([id, d]);
   }
   if (!Object.keys(groups).length) { cat.innerHTML = '<div class="empty">Sonuç yok.</div>'; return; }
@@ -1985,6 +2033,7 @@ function buildNotes() {
 }
 function setNotesPanel(on) { $('#notesPanel').hidden = !on; $('#notesBtn').setAttribute('aria-expanded', String(on)); }
 function openNote(n, fresh = false) {
+  if (editNote && editNote !== n) closeNote(); // drops the previous pin if it was left empty
   editNote = n;
   const box = $('#noteBox'); box.hidden = false; setNotesPanel(false); // the two dock in the same corner
   $('#noteNum').textContent = `Not ${n.id} · ${roomOf(n)}`;
@@ -2045,6 +2094,44 @@ async function copyNotes() {
 // Only the user's own tab (localhost) mirrors: a 127.0.0.1 test tab would overwrite notlar/ with its test notes.
 // Project 'ev' (the user's home) mirrors into notlar/ itself, any other project into notlar/<id>/ (same file names).
 const NOTES_DIR = PROJECT === HOME ? 'notlar/' : `notlar/${PROJECT}/`, MIRROR = location.hostname === 'localhost';
+// Design backup (design-backup.js): the user's own tab (MIRROR) copies all variants to projects/<id>/design-backup.json
+// after saves; an empty browser never overwrites a backup, it offers to restore it. shortcut: a close within 3 s of the
+// last edit skips the copy, and photos / user models are not in it; upgrade with a keepalive PUT like plan.json's.
+const backup = { serverHas: null, timer: 0 };
+const holdNow = () => { try { return localStorage.getItem(holdKey(PROJECT)) != null; } catch { return false; } };
+function backupSoon() {
+  if (!MIRROR || backup.serverHas == null) return;
+  clearTimeout(backup.timer);
+  backup.timer = setTimeout(async () => {
+    if (!mayWriteBackup({ mirror: MIRROR, serverHas: backup.serverHas, hadDesign: HAD_DESIGN, hold: holdNow() })) return;
+    const b = readDesigns(localStorage, PROJECT);
+    if (b && await putBackup(PROJECT, b)) backup.serverHas = true;
+  }, 3000);
+}
+function offerBackup(b) {
+  const bar = Object.assign(document.createElement('div'), { id: 'backupBar', role: 'alert' });
+  bar.style.cssText = 'position:fixed;left:50%;top:60px;transform:translateX(-50%);z-index:60;background:#fff8e1;color:#222;border:1px solid #c9a227;border-radius:8px;padding:10px 14px;box-shadow:0 4px 16px #0004;display:flex;gap:10px;align-items:center;flex-wrap:wrap;max-width:90vw';
+  const when = b.t ? new Date(b.t).toLocaleString('tr-TR') : '';
+  const btn = (text, fn) => Object.assign(document.createElement('button'), { textContent: text, onclick: fn });
+  const done = (msg) => { localStorage.removeItem(holdKey(PROJECT)); bar.remove(); if (msg) flash(msg); };
+  bar.append(Object.assign(document.createElement('span'), { textContent: `Bu tarayıcıda bu projenin tasarımı yok, ama sunucuda yedeği var (${when}).` }),
+    btn('Sunucudaki yedekten geri yükle', async () => {
+      if (HAD_DESIGN || localStorage.getItem(STORE) != null) {
+        if (!await ask('Bu tarayıcıdaki tasarım yedekle değiştirilsin mi? Mevcut tasarımın bir kopyası tarayıcıda saklanır.')) return;
+        try { localStorage.setItem(STORE + '-replaced-' + Date.now(), localStorage.getItem(STORE)); } catch { flash('Mevcut tasarımın kopyası alınamadı; geri yükleme iptal.'); return; }
+      }
+      try { applyBackup(localStorage, PROJECT, b); } catch (err) { flash('Geri yüklenemedi: ' + err.message); return; }
+      localStorage.removeItem(holdKey(PROJECT)); location.reload(); // load() runs migrate() on the restored saves
+    }),
+    btn('Yedeği yoksay', async () => { if (await ask('Sunucudaki yedek, bu tarayıcıdaki tasarımla değiştirilecek (bir önceki sürüm design-backup.json.prev olarak kalır). Devam?')) { backup.serverHas = true; done('Yedek yoksayıldı; değişiklikler yeniden yedeklenecek.'); backupSoon(); } }));
+  document.body.append(bar);
+}
+if (MIRROR) fetchBackup(PROJECT).then((b) => {
+  backup.serverHas = !!b;
+  if (!b) { backupSoon(); return; }
+  if (!HAD_DESIGN) try { localStorage.setItem(holdKey(PROJECT), '1'); } catch {} // empty browser: the backup stays untouched until a decision
+  if (holdNow()) offerBackup(b);
+});
 const putNoteFile = (name, body) => !MIRROR ? Promise.resolve(false) : fetch(NOTES_DIR + name, { method: 'PUT', body }).then((r) => r.ok, () => false);
 // Mirror writes are skipped when the text is unchanged. An empty list is written only once this tab knew a non-empty one
 // (the last note/request was removed, or an undo took it away): a browser without the house's notes must not wipe the file.
@@ -2068,15 +2155,7 @@ async function syncPhotosToFolder() { // one-off upload of photos added before t
     if (b && !(await putNoteFile(id + '.jpg', b))) return; // no PUT support here: stop trying
   }
 }
-const photoDB = new Promise((ok, fail) => {
-  const r = indexedDB.open(KEYS.photos, 1);
-  r.onupgradeneeded = () => r.result.createObjectStore('p');
-  r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error);
-});
-async function photoTx(fn, rw = 'readonly') {
-  const db = await photoDB;
-  return new Promise((ok, fail) => { const t = db.transaction('p', rw), q = fn(t.objectStore('p')); t.oncomplete = () => ok(q?.result); t.onerror = t.onabort = () => fail(t.error || new Error('IndexedDB işlemi iptal edildi')); });
-}
+const photoTx = (fn, rw) => projectPhotos(KEYS.photos, fn, rw);
 const photoURLs = new Map();
 async function photoURL(id) {
   if (!photoURLs.has(id)) { const b = await photoTx((st) => st.get(id)).catch(() => null); photoURLs.set(id, b ? URL.createObjectURL(b) : `${NOTES_DIR}${id}.jpg`); } // other browser: fall back to the folder copy
@@ -2121,7 +2200,7 @@ async function renderNotePhotos() {
 }
 // ---------- catalog requests: models the user wants drawn; mirrored to notlar/istekler.md for Claude ----------
 const reqs = () => (state.requests ||= []);
-const matchesRequest = (model, request) => !!request.requestKey && model.requestProject === PROJECT && model.requestKey === request.requestKey;
+const matchesRequest = (model, request) => !!request.requestKey && model.requestKey === request.requestKey;
 const drawn = (r) => Object.values(CATALOG).some((d) => matchesRequest(d, r));
 const reqText = () => ['# Katalog istekleri', ...reqs().map((r) => `${r.id}. [${drawn(r) ? 'çizildi' : 'bekliyor'}] ${r.name} · ${r.cat}${r.category ? ' · Kategori: ' + r.category : ''} · ${[r.w, r.d, r.h].map((v) => v || '?').join(' × ')} cm (en × derinlik × yükseklik)` +
   `${r.text.trim() ? '\n   ' + r.text.trim().replace(/\n/g, '\n   ') : ''}${r.photos.length ? `\n   fotoğraf: ${r.photos.map((p) => `${NOTES_DIR}${p}.jpg`).join(', ')}` : ''}`)].join('\n');
@@ -2298,8 +2377,10 @@ function bindNoteBox() {
   $('#modelModal').onclick = (e) => { if (e.target.id === 'modelModal' || e.target.classList.contains('x')) $('#modelModal').hidden = true; };
   addEventListener('keydown', (e) => { // Esc closes the topmost overlay first
     if (e.code !== 'Escape' || $('#catalogDetail').open) return;
-    const top = ['#lightbox', '#viewer', '#modelModal', '#reqModal', '#umModal', '#notesPanel'].map($).find((x) => !x.hidden);
-    if (top) top.hidden = true; else if (!$('#noteBox').hidden) closeNote();
+    const top = ['#lightbox', '#viewer', '#modelModal', '#reqModal', '#umModal', '#setModal', '#listModal'].map($).find((x) => !x.hidden);
+    if (top) { top.hidden = true; return; }
+    if (overlayOpen(e)) return; // a window with its own Esc (compare, render…): the notes behind it stay
+    if (!$('#notesPanel').hidden) setNotesPanel(false); else if (!$('#noteBox').hidden) closeNote();
   });
   $('#viewer .x').onclick = () => ($('#viewer').hidden = true);
   $('#umFile').onchange = (e) => { pickUserModel(e.target.files[0]); e.target.value = ''; };
@@ -2344,7 +2425,7 @@ function loadState(s) {
   if (!s || !Array.isArray(s.items)) throw new Error('items listesi yok');
   recordDesignEdit();
   state = importDesign(s, state, { paint: {}, floors: {}, wallColor: WALL_COLOR }); // a file without notes/requests keeps the house's
-  state.items = state.items.filter((i) => CATALOG[i.type] || i.type?.startsWith('u-')).map((i) => ({ ...i, uid: i.uid ?? uidSeq++ }));
+  state.items = state.items.map((i) => ({ ...i, uid: i.uid ?? uidSeq++ }));
   uidSeq = Math.max(uidSeq, ...state.items.map((i) => i.uid)) + 1;
   migrate(state, stateDeps);
   save(false); applyAll();
@@ -2364,11 +2445,11 @@ function switchVariant(id, saveFirst = true) { // save the current design, load 
   if (id) variants.setActive(id);
   state = load() || blankState(); lastSaved = JSON.stringify(state);
   history.length = future.length = 0; shiftPend.clear();
-  select(null); applyAll(); syncUndo(); stopPT();
+  select(null); applyAll(); syncUndo();
 }
 // Renders each variant once from the current camera and mode, then puts the active design back without saving.
 async function captureVariants(ids, viewMode = mode) {
-  stopPT(); select(null);
+  select(null);
   const keep = state, keepActive = variants.active(), list = ids.map((id) => (id === keepActive ? state : load(id) || blankState()));
   const glbs = new Set(list.flatMap((s) => s.items.map((i) => CATALOG[i.type]?.glb).filter(Boolean)));
   const failed = [];
@@ -2405,7 +2486,7 @@ initAI({ page: 'app', project: PROJECT, flash, notesInput: async () => { // the 
   if (PROJECT !== HOME) b.append(Object.assign(document.createElement('small'), { className: 'pid', textContent: PROJECT, title: 'Proje kimliği: bu bir kopya ya da ayrı bir proje' }));
 }
 initVariants({ store: variants, save: () => save(false), design: () => JSON.stringify(state), fresh: () => JSON.stringify(freshState()), switchTo: switchVariant, capture: captureVariants, mode: () => mode, flash });
-onSaved = () => { stopPT(); R.lamps(); syncUndo(); syncNotesFile(); syncReqFile(); };
+onSaved = () => { R.lamps(); syncUndo(); syncNotesFile(); syncReqFile(); backupSoon(); };
 // ev's istekler.md is taken as current at start (only changes are written); a copied project gets its istekler.md at once
 if (PROJECT === HOME && reqs().length) mirrorQ.seed('istekler.md', reqText());
 syncPhotosToFolder(); syncNotesFile(); syncReqFile();
@@ -2438,6 +2519,7 @@ structure.init({ scene, renderer, PLAN, PLAN_ETAG, PROJECT, WALLS, OPENINGS, WAL
   itemPolys: () => state.items.filter((it) => CATALOG[it.type]).map((it) => ({ uid: it.uid, electrical: !!CATALOG[it.type]?.electrical, rot: it.rot || 0, poly: footprint({ ...props(it), x: it.x, z: it.z, rot: it.rot }) })),
   defaultPolys: () => (PLAN.defaultItems || []).map((d, uid) => ({ uid, d })).filter(({ d }) => CATALOG[d.type]).map(({ uid, d }) => ({ uid, electrical: !!CATALOG[d.type]?.electrical, rot: d.rot || 0, poly: footprint({ ...props(d), x: d.x, z: d.z, rot: d.rot || 0 }) })),
   activeVariant: () => variants.active(),
+  variantNames: () => Object.fromEntries(variants.index().list.map((v) => [v.id, v.name])),
   carryMetadata: (ids) => state.items.filter((it) => ids.includes(it.uid)).map(({ uid, type, x, z }) => ({ uid, type, x, z, electrical: !!CATALOG[type]?.electrical })),
   electricalPolys: () => {
     const poly = (items, variant) => (items || []).flatMap((it, i) => {

@@ -2,7 +2,7 @@
 // fields and the small app hooks (catalog request → model, notes → fix). Talks to serve.py's /api/ai and /api/jobs
 // (docs/API.md); the AI settings live on the server (~/.homeplot/config.json), not in this browser.
 // Without /api/ai (older server, static file) everything here stays off and says so.
-import { jobHistory, historySummary, quotaWindows, KINDS, STATES, RUNNERS, BASE_HINT, MAX_IMAGES, isActive, runnerStatus, jobLine, jobProgress, limitText, jobResult, dockJobs, dockLabel, jobTitle, canRetry, errorText,
+import { jobHistory, historySummary, quotaWindows, otherUsage, KINDS, STATES, RUNNERS, BASE_HINT, MAX_IMAGES, isActive, runnerStatus, jobLine, jobProgress, jobResult, dockJobs, dockLabel, jobTitle, canRetry, errorText,
   fitSize, requestInput, postError,
   SCALE_MAX, SCALE_MIN_PX, segPx, mpp, toImage, toScreen, fitView, zoomAt, pinchView, clampPt, parseLength, trNum, mppText, pctText,
   scaleReport, scaleWarning, scaleInput, dropImage } from './ai-ui-logic.js';
@@ -27,7 +27,7 @@ const markSeen = (ids) => {
 const seenBefore = Object.entries(readSeen()).filter(([, t]) => Date.now() - t > 30e3).map(([id]) => id);
 const retries = new Map(); // job id -> the plan-from-image inputs (images, hint, scale) this page sent, for "Yeniden dene"
 let retryHook = null; // start.js: (inputs) => reopens the new-project dialog with them
-const DEFAULTS = { runner: null, provider: null, baseUrl: null, model: null }; // "Varsayılanlara dön" (null = server default); never the key
+const DEFAULTS = { runner: null, model: null }; // "Varsayılanlara dön" (null = server default); provider and address stay: changing them drops the stored key
 
 let info = null, infoP = null, page = 'app', project = null, flash = () => {};
 let runnerChange = null;
@@ -277,7 +277,11 @@ function showQuota(i) {
       if (w.reset) add('small', 'Sıfırlanma · ' + stamp(w.reset));
     }
   } else add('p', 'Claude Code kullanılamıyor.');
-  add('small', 'Codex, Gemini ve API için kota verisi alınamıyor.');
+  for (const u of otherUsage(i.runners)) {
+    const row = add('div', u.name + ' · ' + u.text);
+    if (u.warn) row.className = 'warn';
+    if (u.used != null) { const bar = document.createElement('progress'); bar.max = 100; bar.value = u.used; bar.setAttribute('aria-label', u.name); row.append(bar); }
+  }
 }
 
 function initHistory() {
@@ -321,7 +325,7 @@ function renderDock() {
     return;
   }
   const dock = $('#aiJobs'); if (!dock) { dispatchEvent(new CustomEvent('ai-jobs')); return; }
-  const list = dockJobs([...jobs.values()], { project: page === 'app' ? project : null, hidden: hidden(), seen: seenBefore });
+  const list = dockJobs([...jobs.values()], { hidden: hidden(), seen: seenBefore });
   dock.hidden = !list.length;
   // left open last time: open again only while something runs or is new (else a finished list would cover the view on every load)
   const fresh = list.filter((j) => isActive(j) || !seenBefore.includes(j.id));
@@ -332,6 +336,42 @@ function renderDock() {
   pill.textContent = label; pill.classList.toggle('run', list.some(isActive)); pill.classList.toggle('bad', !dockOpen && list.some((j) => j.state === 'failed' && !seen.includes(j.id)));
   pill.title = dockOpen ? 'Yapay zekâ işlerini gizle' : 'Yapay zekâ işlerini göster';
   renderCards(dock.querySelector('ul'), list);
+}
+
+// A failed or cancelled model job's own request: its text and reference photos (GET /api/jobs/<id>/input), cached per job.
+const inputs = new Map();
+function showInput(box, id, data) {
+  const text = String(data.text || data.requestText || '').trim();
+  if (text) { const p = document.createElement('p'); p.className = 'jreq'; p.textContent = text.slice(0, 400); p.title = 'Çizim isteği'; box.append(p); }
+  if (data.photos) {
+    const row = document.createElement('div'); row.className = 'jphotos';
+    for (let i = 1; i <= data.photos; i++) {
+      const href = `/api/jobs/${encodeURIComponent(id)}/input/${i}`, a = document.createElement('a'), img = document.createElement('img');
+      Object.assign(a, { href, target: '_blank', rel: 'noopener noreferrer' }); Object.assign(img, { src: href, alt: `İstek fotoğrafı ${i}`, loading: 'lazy' });
+      a.append(img); row.append(a);
+    }
+    box.append(row);
+  }
+}
+function modelInput(j, li) {
+  const box = document.createElement('div'); box.className = 'jin'; li.append(box);
+  if (inputs.has(j.id)) { if (inputs.get(j.id)) showInput(box, j.id, inputs.get(j.id)); return; }
+  inputs.set(j.id, null);
+  fetch(`/api/jobs/${encodeURIComponent(j.id)}/input`).then((r) => (r.ok ? json(r) : null), () => null).then((d) => {
+    if (d) { inputs.set(j.id, d); showInput(box, j.id, d); } else inputs.delete(j.id);
+  });
+}
+
+// A finished model job: the catalog thumbnail of what it drew; a click opens that catalog entry's detail window.
+// Dynamic imports: catalog-studio.js imports this file, and the editor does not need three.js here until a card shows it.
+async function modelPreview(id, box) {
+  const [{ CATALOG, loadGlb }, { thumb }, { openCatalogDetail }] = await Promise.all([import('./catalog.js'), import('./catalog-thumbs.js'), import('./catalog-studio.js')]);
+  const m = CATALOG[id]; if (!m) return;
+  const b = document.createElement('button'), img = document.createElement('img');
+  b.type = 'button'; b.className = 'jthumb'; b.dataset.a = 'catalog'; b.title = `${m.name}: katalogda aç`; b.setAttribute('aria-label', `${m.name} modelini katalogda aç`);
+  img.alt = ''; b.append(img, Object.assign(document.createElement('span'), { textContent: m.name })); b.onclick = () => openCatalogDetail(id);
+  box.append(b);
+  try { if (m.glb) await loadGlb(m.glb); img.src = await thumb(id); } catch { img.remove(); }
 }
 
 function renderCards(ul, list) {
@@ -385,6 +425,8 @@ function renderCards(ul, list) {
       cause.textContent = raw.replace(/^.*?did not pass validation: /i, '').slice(0, 240);
       li.append(cause);
     }
+    if (j.kind === 'model-from-request' && j.state === 'done' && j.result?.model) { const box = document.createElement('div'); box.className = 'jin'; li.append(box); modelPreview(j.result.model, box).catch(() => {}); }
+    if (j.kind === 'model-from-request' && (j.state === 'failed' || j.state === 'cancelled')) modelInput(j, li);
     const detail = () => page === 'app' ? [
       'İş · ' + j.id, 'Proje · ' + (j.project || j.result?.project || 'Yeni proje'),
       j.started && 'Başlangıç · ' + stamp(j.started), j.finished && 'Bitiş · ' + stamp(j.finished),
@@ -492,37 +534,14 @@ function initAppHooks() {
     catch (e) { flash(e.message); }
     fix.disabled = false; fix.textContent = label;
   };
-  const lim = $('#claudeLimit');
-  if (lim) {
-    lim.innerHTML = '<span class="lt"></span><span class="lbar"><i></i></span><small class="la"></small><button type="button" class="btnlike">Yenile</button>';
-    const b = lim.querySelector('button');
-    $('#aiProbe').onclick = () => b.click();
-    b.title = 'Claude Code\'a tek kelimelik bir soru sorup aboneliğin kullanım limitini okur';
-    b.onclick = async () => {
-      const probe = $('#aiProbe');
-      b.disabled = probe.disabled = true; probe.textContent = b.textContent = 'Okunuyor…';
-      const r = await fetch('/api/ai/claude-limit', { method: 'POST' }).catch(() => null);
-      const message = r?.ok ? 'Sorgu tamamlandı.' : 'Claude limiti okunamadı' + (r ? `: ${errorText((await json(r))?.error).text}` : '.');
-      $('#aiProbeMsg').textContent = message;
-      if (!r?.ok) flash(message);
-      probe.disabled = false; probe.textContent = 'Claude limitini sorgula';
-      b.disabled = false; b.textContent = 'Yenile';
-      await aiInfo(true);
-    };
-  }
-  const showLimit = (i) => {
-    const cc = i?.runners?.['claude-code'];
-    if (!lim) return;
-    lim.hidden = !cc?.available;
-    if (lim.hidden) return;
-    const t = limitText(cc.limit);
-    lim.querySelector('.lt').textContent = t.text;
-    lim.querySelector('.la').textContent = t.age ? `(${t.age})` : '';
-    lim.querySelector('.lbar').hidden = t.used == null;
-    lim.querySelector('.lbar i').style.width = Math.min(100, t.used ?? 0) + '%';
-    lim.classList.toggle('warn', t.warn);
+  $('#aiProbe').onclick = async () => {
+    const probe = $('#aiProbe'), label = probe.textContent;
+    probe.disabled = true; probe.textContent = 'Okunuyor…';
+    const r = await fetch('/api/ai/claude-limit', { method: 'POST' }).catch(() => null);
+    $('#aiProbeMsg').textContent = r?.ok ? 'Sorgu tamamlandı.' : 'Claude limiti okunamadı' + (r ? `: ${errorText((await json(r))?.error).text}` : '.');
+    probe.disabled = false; probe.textContent = label;
+    await aiInfo(true);
   };
-  setInterval(() => showLimit(info), 60e3); // "5 dk önce" keeps up
   const saveRunner = async (runner) => {
     const r = await fetch('/api/ai/config', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ runner }) }).catch(() => null);
     if (!r?.ok) {
@@ -603,7 +622,6 @@ function initAppHooks() {
     });
   });
   onInfo((i) => {
-    showLimit(i);
     syncPicks(i);
     if (fix) fix.hidden = !runnerStatus(i, 'fix-notes').usable;
     document.querySelectorAll('.req .ai').forEach((b) => { b.hidden = !i; });
@@ -616,9 +634,9 @@ export async function requestRunner(preferred) {
   return st.runner;
 }
 export async function drawRequest(r, photos, runner, showJobs = true) {
-  const pics = await photos().catch(() => []);
-  await startJob('model-from-request', requestInput(r, await Promise.all(pics.filter(Boolean).slice(0, MAX_IMAGES).map(shrinkData))), { runner, model: r.aiRunner === runner ? r.aiModel : undefined, showJobs });
-  if (showJobs) flash(`Model çizimi başladı (${RUNNERS[runner] || runner}): ${r.name}`);
+  const sent = (await photos().catch(() => [])).filter(Boolean);
+  await startJob('model-from-request', requestInput(r, await Promise.all(sent.slice(0, MAX_IMAGES).map(shrinkData))), { runner, model: r.aiRunner === runner ? r.aiModel : undefined, showJobs });
+  if (showJobs) flash(`Model çizimi başladı (${RUNNERS[runner] || runner}): ${r.name}${sent.length > MAX_IMAGES ? ` · ilk ${MAX_IMAGES} fotoğraf gönderildi` : ''}`);
 }
 // "Yapay zekâ ile çiz" / "Yeniden çiz" for one catalog request row; photos() resolves to the request's photos as data URLs.
 export function reqButton(r, photos, ensureKey, isDrawn = false) {

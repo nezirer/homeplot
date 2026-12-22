@@ -4,6 +4,19 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fitBox, allModels } from './usermodels.js';
 
+// three-gpu-pathtracer 0.0.23 merges every mesh's colour attribute into one buffer laid out for the first mesh's item size, so
+// RGB colours (GLB COLOR_0, PUFF stripes) next to RGBA ones corrupt each other: panels render black or the merge throws.
+// Run before path tracing: every colour attribute becomes RGBA (alpha 1), which the raster view draws the same.
+export function rgbaColors(root) {
+  root.traverse((o) => {
+    const c = o.geometry?.attributes.color;
+    if (!c || c.itemSize !== 3) return;
+    const a = new Float32Array(c.count * 4);
+    for (let i = 0; i < c.count; i++) a.set([c.getX(i), c.getY(i), c.getZ(i), 1], i * 4);
+    o.geometry.setAttribute('color', new THREE.BufferAttribute(a, 4));
+  });
+}
+
 // Furniture is built from simple primitives. Origin = floor center, front faces +z.
 const matCache = new Map();
 export function mat(color, o = {}) {
@@ -287,7 +300,7 @@ export function registerUserModel(meta, scene) {
   glbScenes.set(key, wrap); glbLoads.set(key, Promise.resolve(wrap));
   CATALOG[meta.id] = { name: meta.name, cat: meta.cat, w: meta.w, d: meta.d, h: meta.h,
     color: /^#[\da-f]{6}$/i.test(meta.color || '') ? meta.color : '#cccccc',
-    wall: meta.wall === true, light: meta.light,
+    wall: meta.wall === true, light: meta.light, link: meta.link, price: meta.price, brand: meta.brand,
     user: true, glb: key, build: glbBuild({ glb: key, w: meta.w, d: meta.d, h: meta.h }) };
 }
 export function unregisterUserModel(id) { delete CATALOG[id]; glbScenes.delete('user:' + id); glbLoads.delete('user:' + id); }

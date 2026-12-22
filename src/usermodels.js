@@ -12,6 +12,15 @@ export function validateMeta({ name, cat, w, d, h }, cats) {
   if (m.some((v) => !(v >= 0.01 && v <= 10))) return { error: 'Ölçüler 1 ile 1000 cm arasında olmalı.' };
   return { meta: { name, cat, w: m[0], d: m[1], h: m[2] } };
 }
+// The optional fields of a stored or imported model's meta that are valid; anything else is dropped.
+// No imports in this file: the model sandbox (models/export.mjs) reads it and little else.
+export function extraMeta({ color, wall, light, link, price, brand } = {}) {
+  const lamp = typeof light === 'boolean' || (['hang', 'stand'].includes(light?.kind) && Number.isFinite(light.y) && light.y >= 0 && light.y <= 10);
+  return {
+    ...(/^#[\da-f]{6}$/i.test(color || '') && { color }), ...(wall === true && { wall }), ...(lamp && { light }),
+    ...(/^https?:\/\//i.test(link || '') && { link }), ...(Number.isFinite(price) && { price }), ...(typeof brand === 'string' && { brand }),
+  };
+}
 export const checkSize = (n) => (n > MAX_BYTES ? `Dosya çok büyük (${(n / 1048576).toFixed(1)} MB). En fazla 30 MB.` : n === 0 ? 'Dosya boş.' : null);
 export function makeId(existing, rnd = Math.random) {
   let id; do id = PREFIX + Math.floor(rnd() * 36 ** 6).toString(36).padStart(6, '0'); while (existing.includes(id));
@@ -34,7 +43,7 @@ export function readPack(x, cats) {
   for (const m of x.models) {
     const r = validateMeta({ ...m?.meta, w: m?.meta?.w * 100, d: m?.meta?.d * 100, h: m?.meta?.h * 100 }, cats);
     if (r.error || !ID_RE.test(m.meta.id) || typeof m.glb !== 'string' || checkSize(m.glb.length * 0.75)) continue;
-    ok.push({ meta: { id: m.meta.id, ...r.meta }, glb: m.glb });
+    ok.push({ meta: { id: m.meta.id, ...r.meta, ...extraMeta(m.meta) }, glb: m.glb });
   }
   return { ok, bad: x.models.length - ok.length };
 }

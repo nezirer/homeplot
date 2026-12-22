@@ -39,6 +39,7 @@ test('Gemini is honored for notes and is the fallback CLI when Claude Code and C
   fallback.runners.gemini = { available: true };
   assert.deepEqual(runnerStatus(fallback, 'plan-from-image'), { usable: true, runner: 'gemini' });
   assert.deepEqual(runnerStatus(fallback, 'fix-notes'), { usable: true, runner: 'gemini' });
+  assert.match(errorText('model time limit exceeded').text, /2 dakika/);
   assert.match(errorText('Gemini CLI failed; check its installation and run agy login').text, /agy login/);
   assert.match(errorText('Gemini CLI is not installed or does not support the required flags').text, /Gemini CLI/);
 });
@@ -83,9 +84,8 @@ test('dock: other projects\' finished jobs and jobs seen before this page are le
     { id: 'd', kind: 'plan-from-image', project: null, state: 'done', result: { project: 'mine' }, created: now - 3 * h },
     { id: 'e', kind: 'fix-notes', project: 'mine', state: 'done', created: now - 4 * h },
   ];
-  assert.deepEqual(dockJobs(jobs, { project: 'mine', seen: ['e'], now }).map((j) => j.id), ['a', 'c', 'd']);
   assert.deepEqual(dockJobs(jobs, { seen: ['e'], now }).map((j) => j.id), ['a', 'b', 'c', 'd']); // start screen: every project
-  assert.equal(dockLabel(dockJobs(jobs, { project: 'mine', now })), 'Yapay zekâ · 1 çalışıyor');
+  assert.equal(dockLabel(dockJobs(jobs, { now })), 'Yapay zekâ · 1 çalışıyor');
   assert.equal(dockLabel(jobs.slice(2), ['d']), 'Yapay zekâ · 2 yeni (1 başarısız)');
   assert.equal(dockLabel([]), 'Yapay zekâ');
 });
@@ -221,17 +221,6 @@ test('jobProgress: step line, Claude activity, elapsed time and bar; nothing for
   assert.equal(jobProgress({ state: 'running' }).text, 'Çalışıyor');
 });
 
-test('limitText: usage of the 5-hour and weekly windows, reset time, warning, age', async () => {
-  const { limitText } = await import('../src/ai-ui-logic.js');
-  assert.equal(limitText(null).text, 'Claude limiti henüz bilinmiyor');
-  const now = 1797110000000, lim = { at: now - 5 * 60000, windows: { five_hour: { used: 0.74, resetsAt: 1797120000, status: 'allowed' }, seven_day: { used: 0.452, resetsAt: 1797314400 } } };
-  const t = limitText(lim, now);
-  assert.match(t.text, /^Claude limiti: 5 saat %74 \(\d\d:\d\d'da sıfırlanır\) · Hafta %45$/);
-  assert.equal(t.age, '5 dk önce'); assert.equal(t.used, 74); assert.equal(t.warn, false);
-  const full = limitText({ at: now, windows: { five_hour: { used: 1, status: 'rejected', resetsAt: 1 } } }, now);
-  assert.equal(full.text, 'Claude limiti: 5 saat %100 · doldu'); assert.equal(full.warn, true); assert.equal(full.age, 'az önce');
-});
-
 test('explicit model runner and request key survive submission preparation', () => {
   const info = { config: { runner: 'gemini' }, runners: { codex: { available: true }, gemini: { available: false } } };
   assert.equal(runnerStatus(info, 'model-from-request').usable, false);
@@ -268,4 +257,18 @@ test('quota windows distinguish zero, missing, rejected and expired usage', asyn
   assert.equal(quotaWindows(limit, 1)[1].full, true);
   assert.equal(quotaWindows(limit, 10000)[1].used, null);
   assert.equal(quotaWindows(limit, 10000)[1].full, false);
+});
+
+test('otherUsage: Codex windows, Gemini and API lines, each gap said in one sentence', async () => {
+  const { otherUsage } = await import('../src/ai-ui-logic.js');
+  const now = 1_000_000_000_000;
+  assert.deepEqual(otherUsage({ codex: { available: false }, gemini: { available: false }, api: { configured: false } }, now), []);
+  const none = otherUsage({ codex: { available: true }, gemini: { available: true }, api: { configured: true } }, now);
+  assert.deepEqual(none.map((u) => u.name), ['Codex', 'Gemini', 'API']);
+  assert.match(none[0].text, /bilgisi vermiyor/); assert.match(none[1].text, /paylaşmıyor/); assert.match(none[2].text, /ilk istekten sonra/);
+  const some = otherUsage({ codex: { available: true, usage: { windows: { primary: { used: 0.85, minutes: 300, resetsAt: now / 1000 + 600 }, secondary: { used: 0.4, minutes: 10080, resetsAt: now / 1000 - 5 } } } },
+    api: { configured: true, usage: { host: 'api.x.com', requests: { limit: 50, remaining: 5 }, tokens: { remaining: 1000 } } } }, now);
+  assert.equal(some[0].used, 85); assert.equal(some[0].warn, true); assert.match(some[0].text, /^5 saat %85 kullanıldı · \d\d:\d\d'da sıfırlanır$/);
+  assert.equal(some[1].used, null); assert.match(some[1].text, /^Hafta veri eskidi/);
+  assert.match(some[2].text, /^istek 5\/50 kaldı · token 1\.000 kaldı \(api\.x\.com\)$/); assert.equal(some[2].warn, true);
 });

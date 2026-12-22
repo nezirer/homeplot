@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { toCentreLines, trimOrphanEnds } from '../src/plan.js';
-import { keys, copyData, removeData, markOpened, readList, lastProject, slug, blankPlan, LIST, cleanName } from '../src/projects.js';
+import { localIds, keys, copyData, removeData, markOpened, readList, lastProject, isHomeHidden, setHomeHidden, slug, blankPlan, LIST, cleanName } from '../src/projects.js';
 import { variantStore } from '../src/variants.js';
 import { project } from './helpers.mjs';
 
@@ -95,4 +95,27 @@ test('cleanName: no < >, no control characters, spaces collapsed, at most max ch
   assert.equal(cleanName('x'.repeat(90)).length, 80);
   assert.equal(cleanName('abc def', 4), 'abc');
   assert.equal(cleanName(null), '');
+});
+
+test('hiding the sample: only the list record changes; / skips it; opening it again unhides', () => {
+  const ls = memLS({ 'ev-tasarim-v1': '{"x":1}' });
+  markOpened(ls, 'ev', 5); markOpened(ls, 'yazlik', 7); markOpened(ls, 'ev', 9);
+  setHomeHidden(ls, true);
+  assert.equal(isHomeHidden(ls), true);
+  assert.equal(lastProject(ls), null); // last was ev
+  assert.equal(ls.getItem('ev-tasarim-v1'), '{"x":1}'); // design untouched
+  assert.equal(readList(ls).opened.ev, 9);
+  markOpened(ls, 'yazlik', 11);
+  assert.equal(lastProject(ls), 'yazlik');
+  assert.equal(lastProject(memLS({ 'ev-tasarim-v1': '{}', [LIST]: '{"opened":{},"homeHidden":true}' })), null); // old-save fallback
+  markOpened(ls, 'ev', 12);
+  assert.equal(isHomeHidden(ls), false);
+  setHomeHidden(ls, true); setHomeHidden(ls, false);
+  assert.equal(isHomeHidden(ls), false);
+});
+
+test('localIds: projects with a design left in this browser, so a new project never reuses their id', () => {
+  const k = ['ev-tasarim-v1', 'ev-p:yazlik:tasarim-v1', 'ev-p:yazlik:tasarim-v1:v1', 'ev-p:ofis:variants', 'ev-projects', 'other'];
+  assert.deepEqual(localIds({ length: k.length, key: (i) => k[i] }), ['yazlik', 'ofis']);
+  assert.deepEqual(localIds(null), []);
 });

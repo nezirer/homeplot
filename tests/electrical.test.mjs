@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { snapElectrical, electricalThicknessMoves, affectedElectrical, eligibleElectrical, hostedElectrical } from '../src/electrical.js';
+import { snapElectrical, electricalThicknessMoves, eligibleElectrical, hostedElectrical } from '../src/electrical.js';
 import { listRows } from '../src/shoplist.js';
 
 const plan = { faceWalls: [[0, 0, 4, 0, 0.2]], openings: [['D', 2, 0.1, 0, 0.9, 2, 0]] };
@@ -33,15 +33,15 @@ test('thickness moves only fittings on the far face, and the delta can be revers
   assert.ok(Math.abs(-moves[0][2] - 0.1) < 1e-9);
 });
 
-test('thickness guard ignores near-face fittings and checks far-face fittings on undo and redo', () => {
+test('a thickness change moves only far-face fittings, both ways', () => {
   const polys = [
     { uid: 1, rot: 0, poly: [[0.96, -0.02], [1.04, -0.02], [1.04, -0.005], [0.96, -0.005]] },
     { uid: 2, rot: 180, poly: [[0.96, 0.205], [1.04, 0.205], [1.04, 0.22], [0.96, 0.22]] },
   ];
-  assert.deepEqual(affectedElectrical(plan, 0, polys, [0, 0, 4, 0, 0.3]), [2]);
+  assert.deepEqual(electricalThicknessMoves(plan, 0, polys, 0.3).map(([uid]) => uid), [2]);
   const newPlan = { ...plan, faceWalls: [[0, 0, 4, 0, 0.3]] };
   const moved = [polys[0], { ...polys[1], poly: polys[1].poly.map(([x, y]) => [x, y + 0.1]) }];
-  assert.deepEqual(affectedElectrical(newPlan, 0, moved, plan.faceWalls[0]), [2]);
+  assert.deepEqual(electricalThicknessMoves(newPlan, 0, moved, plan.faceWalls[0][4]).map(([uid]) => uid), [2]);
 });
 test('carry rejects reused types and moved fittings', () => {
   const meta = [{ uid: 2, type: 'socket1', x: 1, z: -0.215 }], moves = [[2, 0, -0.1]];
@@ -76,4 +76,13 @@ test('opening placement, enlargement and dragging protect fittings, including th
   const window = { ...source, openings: [['W', 1, 0.1, 0.9, 1, 1.4, 0]] };
   assert.deepEqual(fittingChanges(source, window, items), []);
   assert.equal(fittingChanges(source, window, [socket('main', 1, 1)]), null);
+});
+test('fittings on a wall are grouped by variant and named in the refusal', async () => {
+  const { fittingsByVariant, blockedText } = await import('../src/electrical.js');
+  const p = (variant, x) => ({ variant, uid: x, rot: 0, poly: [[x, -0.02], [x + 0.08, -0.02], [x + 0.08, -0.005], [x, -0.005]] });
+  const all = { active: [p('main', 1), p('main', 2.5)], inactive: [p('b', 1)], defaults: [] };
+  const g = fittingsByVariant(plan, 0, all, { main: 'Ana', b: 'B' });
+  assert.deepEqual(g, [{ name: 'Ana', count: 2 }, { name: 'B', count: 1 }]);
+  assert.equal(blockedText(g), 'Bu duvarda 3 elektrik elemanı var (Ana: 2, B: 1). Önce taşı ya da sil.');
+  assert.deepEqual(fittingsByVariant(plan, 1, all, {}), []);
 });

@@ -1,13 +1,10 @@
 // Product info and the shopping list: pure logic (no three, no DOM) so Node tests can load it.
-import { pointInPoly } from './measure-geo.js';
+import { roomAt as planRoomAt } from './measure-geo.js';
 
 export const isHttpUrl = (s) => { try { return /^https?:$/.test(new URL(s).protocol); } catch { return false; } };
 
 // Item x/z are three.js coords; plan y = -z.
-export function roomAt(rooms, x, z) {
-  const r = rooms.find(([, , pts]) => pointInPoly(x, -z, pts));
-  return r ? r[0] : 'Oda dışı';
-}
+export const roomAt = (rooms, x, z) => planRoomAt(rooms, x, -z) ?? 'Oda dışı';
 
 // The item's own value wins, else its catalog entry's.
 export const productInfo = (it, def = {}) => ({ link: it.link ?? def.link, price: it.price ?? def.price, brand: it.brand ?? def.brand });

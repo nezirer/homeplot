@@ -19,10 +19,10 @@ import sys
 if sys.version_info < (3, 9):
     sys.exit('Homeplot needs Python 3.9 or newer (this is %d.%d): https://www.python.org/downloads/' % sys.version_info[:2])
 
-import base64, errno, hashlib, hmac, http.server, json, os, re, secrets, shutil, socketserver, tempfile, time
+import base64, errno, hashlib, hmac, http.server, json, os, re, secrets, shutil, signal, socketserver, tempfile, time
 import urllib.parse, urllib.request, webbrowser
 
-from ai import claude_code as ai_claude, config as ai_config, jobs as ai_jobs
+from ai import claude_code as ai_claude, config as ai_config, jobs as ai_jobs, sandbox
 from ai.files import lock_for, write_atomic  # shared with ai/jobs.py: one lock per project for every plan write
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -32,6 +32,8 @@ MAX = 15 * 1024 * 1024
 PROJECTS = os.path.join(ROOT, 'projects')
 PID = re.compile(r'^[a-z0-9-]{2,40}$')
 PLAN_PUT = re.compile(r'^/projects/([a-z0-9-]{2,40})/plan\.json$')
+DESIGN_BK = re.compile(r'^/projects/([a-z0-9-]{2,40})/design-backup\.json$')
+DESIGN_BK_MAX = 8 * 1024 * 1024
 PLAN_DEL = re.compile(r'^/projects/([a-z0-9-]{2,40})$')
 PLAN_MAX = 2 * 1024 * 1024
 PLAN_KEYS = {'name': str, 'wallH': (int, float), 'faceWalls': list, 'openings': list, 'rooms': list, 'defaultItems': list}
@@ -43,10 +45,11 @@ RENDER_FILE = re.compile(r'^/projects/([a-z0-9-]{2,40})/renders/((\d{10,14})-([a
 SIGS = {'jpg': b'\xff\xd8\xff', 'png': b'\x89PNG'}
 HOME = 'ev'  # the user's own home: never deleted
 JOB_PATH = re.compile(r'^/api/jobs/([a-z0-9-]{6,40})$')
+JOB_INPUT = re.compile(r'^/api/jobs/([a-z0-9-]{6,40})/input(?:/([1-8]))?$')
 REFERENCE_PATH = re.compile(r'^/api/catalog/([a-z0-9-]{1,64})/references(?:/([1-8]))?$')
 JOB_CANCEL = re.compile(r'^/api/jobs/([a-z0-9-]{6,40})/cancel$')
 JOB_UNDO = re.compile(r'^/api/jobs/([a-z0-9-]{6,40})/undo$')
-JOBS_MAX = 40 * 1024 * 1024  # a job body carries up to 4 images of 8 MB as base64
+JOBS_MAX = 40 * 1024 * 1024  # a job body carries up to 4 images of 7 MB as base64
 CONFIG_MAX = 64 * 1024
 JOBS = None  # ai.jobs.Manager, made in main() (one worker thread per server)
 TOKEN = ''  # the access token, set in main()
@@ -155,7 +158,7 @@ BAD_NAME = re.compile(r'[<>\x00-\x1f\x7f-\x9f]')  # names end up in the page: no
 
 
 def good_name(n):
-    return isinstance(n, str) and 0 < len(n) <= 80 and not BAD_NAME.search(n)
+    return isinstance(n, str) and 0 < sandbox.js_len(n) <= 80 and not BAD_NAME.search(n)
 
 
 def valid_plan(p):
@@ -345,7 +348,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_error(403, 'bad Origin')
             return False
         path = '/' + '/'.join(x for x in urllib.parse.unquote((self.path or '').split('?', 1)[0]).split('/') if x) + '/'
-        if (self.command not in ('GET', 'HEAD') or path.startswith(PRIVATE)) and not self.authed():
+        if (self.command not in ('GET', 'HEAD') or path.startswith(PRIVATE) or DESIGN_BK.match(path.rstrip('/'))) and not self.authed():
             self.send_error(401, 'not connected to Homeplot: open it from its launcher or the link printed in the terminal '
                                  '(scripts: header X-Homeplot-Token, from ~/.homeplot/token)')
             return False
@@ -412,6 +415,19 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if m:
             j = JOBS.get(m[1])
             return self.send_json(200, j) if j else self.send_error(404, 'no such job')
+        m = JOB_INPUT.fullmatch(path)
+        if m:  # a model job's own request text and photos (the failed-job card); images only, by slot number
+            try:
+                inp, files, folder = JOBS.job_input(m[1])
+                if m[2] is None:
+                    return self.send_json(200, {k: inp[k] for k in ('text', 'requestText', 'w', 'd', 'h', 'category') if k in inp} | {'photos': len(files)})
+                if not 1 <= int(m[2]) <= len(files):
+                    raise ai_jobs.BadInput('no such photo')
+                name = files[int(m[2]) - 1]
+                with open(os.path.join(folder, name), 'rb') as f:
+                    return self.send_body(200, f.read(), ai_jobs.MIME[name.rsplit('.', 1)[1]])
+            except (ai_jobs.BadInput, OSError):
+                return self.send_error(404, 'no such job input')
         m = REFERENCE_PATH.fullmatch(path)
         if m:
             try:
@@ -437,6 +453,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         m = RENDER_DIR.match(self.path.split('?')[0])
         if m:
             return self.send_body(200, json.dumps(render_list(m[1])).encode(), 'application/json')
+        m = DESIGN_BK.match(path)
+        if m:  # the browser design backup (token-only, see parse_request); never a static file
+            try:
+                with open(os.path.join(PROJECTS, m[1], 'design-backup.json'), 'rb') as f:
+                    return self.send_body(200, f.read(), 'application/json')
+            except OSError:
+                return self.send_error(404, 'no backup')
         m = PLAN_PUT.match(path)
         if m:
             try:
@@ -478,6 +501,28 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             write_atomic(path, body)
         self.send_response(204)
         self.send_header('ETag', plan_etag(body))
+        self.end_headers()
+
+    def put_design_backup(self, pid):
+        size = self.body_size(DESIGN_BK_MAX)
+        if size is None:
+            return
+        body = self.rfile.read(size)
+        try:
+            data = json.loads(body.decode('utf-8'))
+        except (ValueError, UnicodeDecodeError):
+            return self.send_error(400, 'bad json')
+        if not (isinstance(data, dict) and data.get('format') == 'homeplot-design-backup-1'
+                and isinstance(data.get('designs'), dict) and data['designs']):
+            return self.send_error(400, 'bad design backup')
+        path = os.path.join(PROJECTS, pid, 'design-backup.json')
+        with lock_for(('project', pid)):
+            if not has_plan(pid):
+                return self.send_error(404, 'no such project')
+            if os.path.isfile(path):  # keep one generation: a bad write from a confused tab is never the only copy
+                os.replace(path, path + '.prev')
+            write_atomic(path, body)
+        self.send_response(204)
         self.end_headers()
 
     def put_render(self, m):
@@ -614,6 +659,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         m = PLAN_PUT.match(self.path.split('?')[0])
         if m:
             return self.put_plan(m[1])
+        m = DESIGN_BK.match(self.path.split('?')[0])
+        if m:
+            return self.put_design_backup(m[1])
         path = self.path.split('?')[0]
         m = NOTE_SUB.match(path)  # notlar/<id>/<file>: the mirror of a project other than ev
         if m:
@@ -686,6 +734,9 @@ def main(argv):
     print(f'Open this link once in each browser to connect it (it holds your access token, keep it private):\n  {link}')
     if '--open' in argv:
         webbrowser.open(link)
+    for s in (signal.SIGHUP, signal.SIGTERM):  # closing the Terminal window: exit normally, so running AI CLIs are stopped
+        if signal.getsignal(s) != signal.SIG_IGN:  # nohup keeps the server running
+            signal.signal(s, lambda *_: sys.exit(0))
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

@@ -1,7 +1,9 @@
 // Portable project data. Restore always creates a new project.
 import { cleanName, keys, removeData } from './projects.js';
-import { readModels, storeModel, deleteModel, makeId, checkSize } from './usermodels.js';
+import { readModels, storeModel, deleteModel, makeId, checkSize, extraMeta, ID_RE } from './usermodels.js';
+import { readCatalogProduct, saveCatalogProduct } from './catalog-products.js';
 import { PHOTO_KEY } from './skies.js';
+import { allPhotos, putPhotos } from './photos-db.js';
 import { validOpeningStyle } from './opening-style.js';
 import { isHttpUrl } from './shoplist.js';
 
@@ -23,28 +25,6 @@ async function response(url, options) {
   const r = await fetch(url, options);
   if (!r.ok) throw new Error(`Proje dosyası işlenemedi (HTTP ${r.status}).`);
   return r;
-}
-const photoStore = (id) => new Promise((resolve, reject) => {
-  const request = indexedDB.open(keys(id).photos, 1);
-  request.onupgradeneeded = () => request.result.createObjectStore('p');
-  request.onsuccess = () => resolve(request.result);
-  request.onerror = () => reject(request.error);
-});
-async function photos(id, entries) {
-  const db = await photoStore(id);
-  try {
-    return await new Promise((resolve, reject) => {
-      const t = db.transaction('p', entries ? 'readwrite' : 'readonly'), store = t.objectStore('p');
-      if (entries) {
-        for (const [key, blob] of entries) store.put(blob, key);
-        t.oncomplete = () => resolve();
-      } else {
-        const keys = store.getAllKeys(), values = store.getAll();
-        t.oncomplete = () => resolve(keys.result.map((key, i) => [key, values.result[i]]));
-      }
-      t.onabort = () => reject(t.error);
-    });
-  } finally { db.close(); }
 }
 function designData(id) {
   const k = keys(id), index = JSON.parse(localStorage.getItem(k.index) || 'null');
@@ -92,7 +72,7 @@ export async function exportPresentation(id, name, sheet, rows) {
 // live = { variant, state }: the tab's design in memory, used over the stored one (a failed save leaves storage behind).
 // ask(message) -> boolean: asked before downloading a backup that misses models or photos; false = nothing is
 // downloaded and exportProject returns false.
-export async function exportProject(id, plan, catalog, sheet, shopping, live, ask) {
+export async function exportProject(id, plan, catalog, live, ask) {
   plan = JSON.parse(JSON.stringify(plan));
   const { index, designs } = designData(id);
   if (live) {
@@ -114,13 +94,13 @@ export async function exportProject(id, plan, catalog, sheet, shopping, live, as
       const { meta, buf } = local.get(type);
       models.push({ type, meta, data: await encode(new Blob([buf], { type: 'model/gltf-binary' })) });
     } else if (entry?.glb && !entry.user) {
-      const { name, cat, w, d, h, color, wall, light } = entry;
-      models.push({ type, meta: { name, cat, w, d, h, color, wall, light }, data: await encode(await (await response(entry.glb)).blob()) });
+      const { name, cat, w, d, h } = entry;
+      models.push({ type, meta: { name, cat, w, d, h, ...extraMeta(entry) }, data: await encode(await (await response(entry.glb)).blob()) });
     }
   }
   const renders = await projectRenders(id);
   const pictureData = [];
-  const stored = new Map(await photos(id)), localPhotos = new Map();
+  const stored = new Map(await allPhotos(keys(id).photos)), localPhotos = new Map();
   const shared = designs.main;
   // only photos the project still uses: removed notes' pictures stay in this browser (undo) but never leave it
   const referenced = new Set([...(shared?.notes || []), ...(shared?.requests || [])].flatMap((n) => n.photos || []));
@@ -136,7 +116,8 @@ export async function exportProject(id, plan, catalog, sheet, shopping, live, as
   const lacks = [lost.length && `${lost.length} model (${lost.slice(0, 3).join(', ')}${lost.length > 3 ? '…' : ''})`, gone && `${gone} fotoğraf`].filter(Boolean);
   if (lacks.length && ask && !await ask(`Yedekte eksik kalacak: ${lacks.join(' ve ')} bu tarayıcıda bulunamadı. Yine de indirilsin mi?`)) return false;
   for (const [key, blob] of localPhotos) pictureData.push([key, await encode(blob)]);
-  const pack = { format: FORMAT, plan, designs, index, photos: pictureData, renders, models, sheet, shopping };
+  const products = Object.fromEntries([...used].map((type) => [type, readCatalogProduct(type)]).filter(([, p]) => p)); // prices and links set in the catalog
+  const pack = { format: FORMAT, plan, designs, index, photos: pictureData, renders, models, products };
   downloadBlob(`${id}.homeplot.json`, new Blob([JSON.stringify(pack)], { type: 'application/json' }));
   return true;
 }
@@ -159,6 +140,24 @@ function restorablePlan(p) {
         (opts == null || (typeof opts === 'object' && !Array.isArray(opts) &&
           ['coffer', 'drop'].every((k) => !opts[k] || coords(opts[k], 4))));
     }) && Array.isArray(p.defaultItems);
+}
+const sameSize = (a, b) => ['w', 'd', 'h'].every((k) => Math.abs(a[k] - b[k]) < 0.001);
+const sameBytes = (a, b) => a.byteLength === b.byteLength && new Uint8Array(a).every(((v) => (x, i) => x === v[i])(new Uint8Array(b)));
+// Which of a backup's models ([{ type, meta, buf }]) this browser still needs. local = its user models, repo =
+// models.json. Returns { install: [{ meta, buf }], replaced: Map(old type -> new id) }; a model that is already here is
+// used as it is, a missing user model keeps its id, any other one gets a new id.
+export function placeModels(models, local, repo) {
+  const taken = local.map(({ meta }) => meta.id), install = [], replaced = new Map();
+  for (const { type, meta, buf } of models) {
+    const own = local.find((m) => m.meta.id === type), shipped = Object.hasOwn(repo, type) && repo[type];
+    if (own ? sameBytes(own.buf, buf) : shipped && shipped.name === meta.name && sameSize(shipped, meta)) continue;
+    const id = ID_RE.test(type) && !taken.includes(type) ? type : makeId(taken);
+    taken.push(id);
+    if (id !== type) replaced.set(type, id);
+    const { name, cat, w, d, h } = meta;
+    install.push({ meta: { id, name, cat, w, d, h, ...extraMeta(meta) }, buf });
+  }
+  return { install, replaced };
 }
 export async function restoreProject(pack, id, name, putPlan) {
   const invalid = () => new Error('Bu dosya geçerli bir Homeplot proje yedeği değil.');
@@ -190,21 +189,16 @@ export async function restoreProject(pack, id, name, putPlan) {
   });
   const k = keys(id);
   if (localStorage.getItem(k.store) != null || localStorage.getItem(k.index) != null) throw new Error('Bu adın tarayıcıda tasarımı var. Yedek için farklı bir ad kullan.');
-  const taken = (await readModels()).map(({ meta }) => meta.id), replacements = new Map(), models = [];
+  const found = [], seen = new Set();
   for (const { type, meta, data } of pack.models) {
-    if (typeof type !== 'string' || replacements.has(type) || typeof meta?.name !== 'string' || typeof meta.cat !== 'string' ||
+    if (typeof type !== 'string' || seen.has(type) || typeof meta?.name !== 'string' || typeof meta.cat !== 'string' ||
         !['w', 'd', 'h'].every((k) => Number.isFinite(meta[k]) && meta[k] >= 0.01 && meta[k] <= 10)) throw invalid();
     const buf = await decode(data).arrayBuffer();
     if (checkSize(buf.byteLength) || buf.byteLength < 12 || new DataView(buf).getUint32(0, true) !== 0x46546c67) throw invalid();
-    const modelId = makeId(taken);
-    taken.push(modelId); replacements.set(type, modelId);
-    const { name, cat, w, d, h } = meta;
-    const colour = /^#[\da-f]{6}$/i.test(meta.color || '') ? meta.color : undefined;
-    const light = typeof meta.light === 'boolean' ||
-      (['hang', 'stand'].includes(meta.light?.kind) && Number.isFinite(meta.light.y) && meta.light.y >= 0 && meta.light.y <= 10)
-      ? meta.light : undefined;
-    models.push({ meta: { id: modelId, name, cat, w, d, h, color: colour, wall: meta.wall === true, light }, buf });
+    seen.add(type); found.push({ type, meta, buf });
   }
+  const repo = await fetch('models/models.json').then((r) => (r.ok ? r.json() : {}), () => ({}));
+  const { install: models, replaced: replacements } = placeModels(found, await readModels(), repo);
   for (const item of [...plan.defaultItems, ...entries.flatMap(([, state]) => state.items)]) {
     if (!item || typeof item.type !== 'string' || !Number.isFinite(item.x) || !Number.isFinite(item.z)) throw invalid();
     if (replacements.has(item.type)) item.type = replacements.get(item.type);
@@ -217,7 +211,11 @@ export async function restoreProject(pack, id, name, putPlan) {
     }
     for (const [key, state] of entries) localStorage.setItem(key === 'main' ? k.store : k.store + ':' + key, JSON.stringify(state));
     if (pack.index) localStorage.setItem(k.index, JSON.stringify(pack.index));
-    await photos(id, images);
+    for (const [type, p] of Object.entries(pack.products || {})) { // never over what this browser already has
+      const to = replacements.get(type) || type, { link, price, brand } = extraMeta(p);
+      if (p && !readCatalogProduct(to)) saveCatalogProduct(to, { link, brand, price: price ?? null });
+    }
+    await putPhotos(k.photos, images);
     for (const { file, cam, image } of rendered) {
       await response(`projects/${id}/renders/${file}`, { method: 'PUT', body: image, headers: cam ? { 'X-Cam': JSON.stringify(cam) } : {} });
     }

@@ -1,4 +1,5 @@
 // Render studio: camera preview, gallery and lighting, with a separate renderer for path-traced output.
+import { orbit as fOrbit, pan as fPan, zoom as fZoom, mPerPx } from './frame-geo.js';
 import * as THREE from 'three';
 import { ask } from './dialogs.js';
 import { sunVector } from './sun.js';
@@ -6,8 +7,9 @@ import { LIGHT_PRESETS, renderLight, setRenderLight } from './render-light.js';
 import { SKIES, PHOTO, PHOTO_KEY, skyThumb, skyOf, setSky, isEvening, isPanorama, photoLayout } from './skies.js';
 import { lampPoints } from './lamps.js';
 import { ROOMS, WALL_H } from './plan.js';
-import { CATALOG } from './catalog.js';
+import { CATALOG, rgbaColors } from './catalog.js';
 import { downloadBlob } from './project-backup.js';
+import { photoTx as projectPhotos } from './photos-db.js';
 
 const DEG = Math.PI / 180;
 // Evening lamps: point lights in physical units (cd, decay 2), the same in the raster view and the path tracer.
@@ -210,7 +212,7 @@ export function initRender(ctx) {
       noteGroup.visible = false;
       labelR.domElement.style.display = 'none';
       syncSel();
-      splitMultiMaterial();
+      splitMultiMaterial(); rgbaColors(scene);
       pathTracer.setScene(scene, snapCam(W, H)); ptPose = pose(); // the live camera may move during the render
       $('#rpRunTitle').textContent = 'Render alınıyor';
       $('#rpBar').value = 0;
@@ -268,15 +270,7 @@ export function initRender(ctx) {
   }
   // The photo lives in the project's note-photo IndexedDB (projects.js keys().photos, store 'p', key PHOTO_KEY),
   // so Kopyala / Sil on the start screen copy and delete it with the project.
-  let photoDB = null;
-  function photoTx(fn, rw = 'readonly') {
-    photoDB ||= new Promise((ok, fail) => {
-      const r = indexedDB.open(ctx.photoDB, 1);
-      r.onupgradeneeded = () => r.result.createObjectStore('p');
-      r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error);
-    });
-    return photoDB.then((db) => new Promise((ok, fail) => { const t = db.transaction('p', rw), q = fn(t.objectStore('p')); t.oncomplete = () => ok(q?.result); t.onerror = t.onabort = () => fail(t.error || new Error('IndexedDB işlemi iptal edildi')); }));
-  }
+  const photoTx = (fn, rw) => projectPhotos(ctx.photoDB, fn, rw);
   function tick() {
     raf = requestAnimationFrame(tick);
     const done = pathTracer.samples >= PT.max;
@@ -458,6 +452,7 @@ export function initRender(ctx) {
     studio.hidden = !open;
     $('#ptBtn').classList.toggle('on', open);
     if (open) {
+      openPose = livePose(); // ↺ target
       refreshPreview(); renderViews(); syncLight(); loadGallery(); readPhotoInfo();
     } else invalidate();
   }
@@ -514,7 +509,6 @@ export function initRender(ctx) {
     $(el).onchange = (e) => { PT[k] = +e.target.value; applyPTSettings(); syncPT(); };
   }
   new ResizeObserver(() => { if (!studio.hidden) refreshPreview(); }).observe(renderer.domElement);
-  const saveKeep = () => save();
 
   // ---------- saved viewpoints: state.views ----------
   const views = () => (getState().views ||= []);
@@ -528,17 +522,64 @@ export function initRender(ctx) {
     cv.getContext('2d').drawImage(src, 0, 0, cv.width, cv.height);
     return cv.toDataURL('image/jpeg', width > THUMB_W ? 0.88 : 0.7); // ~5 KB
   }
-  function pose() { // the current camera as { mode, pos, target, fov, zoom }; goView() restores it
+  function livePose(round = r3) { // the current camera as { mode, pos, target, fov, zoom }; goView() restores it
     const c = activeCam(), ctl = activeCtl();
     const target = ctl ? ctl.target.clone() : c.getWorldDirection(new THREE.Vector3()).add(c.position); // walk: a point ahead
-    return { mode: getMode(), pos: r3(c.position.toArray()), target: r3(target.toArray()), fov: c.fov, zoom: +c.zoom.toFixed(3) };
+    return { mode: getMode(), pos: round(c.position.toArray()), target: round(target.toArray()), fov: c.fov, zoom: +c.zoom.toFixed(3) };
   }
+  const pose = () => livePose();
+
+  // ---------- framing in the preview: the studio camera IS the main camera, so Render al and saved views use it ----------
+  // Decision: the main view keeps the adjusted camera when the studio closes (like Kamerayı ayarla); ↺ returns to the pose the studio opened with.
+  let openPose = null, previewQ = 0;
+  const queuePreview = () => previewQ ||= requestAnimationFrame(() => { previewQ = 0; refreshPreview(); });
+  function frame(fn) { // fn(pose) -> new pose (frame-geo.js); a running render keeps its own detached camera
+    const m = getMode();
+    if (m === 1 || busy || ptOn) return;
+    const cur = livePose((a) => a), nxt = fn(cur, m);
+    goView({ ...cur, ...nxt }); queuePreview();
+  }
+  const stage = $('#rpStage'), RAD = Math.PI / 180;
+  const pointers = new Map(); let pinch = 0;
+  stage.addEventListener('pointerdown', (e) => {
+    stage.focus(); stage.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, pan: e.shiftKey || e.button === 2 });
+    if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); } else pinch = 0;
+  });
+  stage.addEventListener('pointermove', (e) => {
+    const p = pointers.get(e.pointerId); if (!p) return;
+    const dx = e.clientX - p.x, dy = e.clientY - p.y, h = stage.clientHeight;
+    p.x = e.clientX; p.y = e.clientY;
+    if (pointers.size === 2) { // pinch: spread = closer
+      const [a, b] = [...pointers.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinch && d) frame((c, m) => fZoom(c, m, d / pinch));
+      pinch = d; return;
+    }
+    if (p.pan) frame((c) => fPan(c, -dx * mPerPx(c, h), dy * mPerPx(c, h)));
+    else frame((c, m) => fOrbit(c, m, (dx / h) * Math.PI * 0.8, (dy / h) * Math.PI * 0.8));
+  });
+  const endPtr = (e) => { pointers.delete(e.pointerId); pinch = 0; };
+  stage.addEventListener('pointerup', endPtr); stage.addEventListener('pointercancel', endPtr);
+  stage.addEventListener('contextmenu', (e) => e.preventDefault());
+  stage.addEventListener('wheel', (e) => { e.preventDefault(); frame((c, m) => fZoom(c, m, Math.exp(-e.deltaY * 0.0015))); }, { passive: false });
+  const resetFrame = () => { if (openPose) { goView(openPose); queuePreview(); } };
+  stage.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (dir) frame((c, m) => (e.shiftKey ? fPan(c, dir[0] * 0.05, -dir[1] * 0.05) : fOrbit(c, m, dir[0] * 1.5 * RAD, dir[1] * 1.5 * RAD)));
+    else if (e.key === '+' || e.key === '=') frame((c, m) => fZoom(c, m, 1.1));
+    else if (e.key === '-') frame((c, m) => fZoom(c, m, 1 / 1.1));
+    else if (e.key === '0') resetFrame();
+    else return;
+    e.preventDefault(); e.stopPropagation();
+  });
+  $('#rpReset').onclick = resetFrame;
   function addView() {
     const vs = views();
     if (vs.length >= MAX_VIEWS) return flash(`En fazla ${MAX_VIEWS} bakış açısı; önce birini sil.`);
     const id = Math.max(0, ...vs.map((v) => v.id)) + 1;
     vs.push({ id, name: `Görünüm ${id}`, ...pose(), thumb: thumb() });
-    saveKeep(); renderViews();
+    save(); renderViews();
   }
   function goView(v) {
     if (v.mode !== getMode()) setMode(v.mode);
@@ -561,12 +602,12 @@ export function initRender(ctx) {
       const goBtn = document.createElement('button'); goBtn.type = 'button'; goBtn.className = 'vw-go'; goBtn.title = 'Bu açıya git (stüdyo kapanır)'; goBtn.setAttribute('aria-label', `${v.name} açısına git`);
       goBtn.onclick = () => { goView(v); openStudio(false); }; goBtn.append(img);
       const name = document.createElement('input'); name.value = v.name; name.setAttribute('aria-label', 'Görünüm adı');
-      name.onchange = () => { v.name = name.value.trim() || `Görünüm ${v.id}`; saveKeep(); };
+      name.onchange = () => { v.name = name.value.trim() || `Görünüm ${v.id}`; save(); };
       const sub = document.createElement('small'); sub.textContent = ['', 'Plan', '3D Dekor', 'Gez'][v.mode];
       const go = document.createElement('button'); go.textContent = 'Kullan'; go.disabled = v.mode === 1; go.title = v.mode === 1 ? 'Plan açısı render edilmez' : 'Bu kadrajı stüdyoya yükle';
       go.onclick = () => useFrame(v);
       const del = document.createElement('button'); del.textContent = '✕'; del.className = 'danger'; del.setAttribute('aria-label', `${v.name} sil`);
-      del.onclick = () => { getState().views = vs.filter((x) => x !== v); saveKeep(); renderViews(); };
+      del.onclick = () => { getState().views = vs.filter((x) => x !== v); save(); renderViews(); };
       const row = document.createElement('div'); row.className = 'row'; row.append(go, del);
       card.append(goBtn, name, sub, row);
       list.append(card);
@@ -596,7 +637,7 @@ export function initRender(ctx) {
   }
   function editLight(changes) {
     setRenderLight(getState(), changes);
-    applyLight(); saveKeep(); refreshPreview();
+    applyLight(); save(); refreshPreview();
   }
   for (const [key, selector, label] of ranges) {
     const input = $(selector);
@@ -653,7 +694,7 @@ export function initRender(ctx) {
           : `Normal fotoğraf ${photoInfo.w}×${photoInfo.h}: ufka dört kez (aynalanarak) döşenir, güneşi yok.`;
     $('#eveInfo').textContent = evening ? `${lampCount} ışık açık` : 'Lambalar kapalı';
   }
-  const editSky = (k, v, commit = true) => { setSky(getState(), k, v); applyLight(); if (commit) saveKeep(); };
+  const editSky = (k, v, commit = true) => { setSky(getState(), k, v); applyLight(); if (commit) save(); };
   $('#skyCards').onclick = (e) => {
     const v = e.target.closest('[role=radio]')?.dataset.v;
     if (!v) return;
@@ -661,7 +702,7 @@ export function initRender(ctx) {
     editSky('bg', v);
   };
   $('#skyEve').onclick = (e) => { const v = e.target.closest('[role=radio]')?.dataset.v; if (v) editLight({ lamps: v }); };
-  $('#skyTurn').oninput = (e) => editSky('turn', +e.target.value, false); $('#skyTurn').onchange = () => saveKeep();
+  $('#skyTurn').oninput = (e) => editSky('turn', +e.target.value, false); $('#skyTurn').onchange = () => save();
   $('#skyPhotoIn').onchange = async (e) => {
     const f = e.target.files[0]; e.target.value = '';
     if (!f) return;
@@ -679,7 +720,6 @@ export function initRender(ctx) {
   applyLight();
   return {
     get on() { return ptOn; },
-    stopPT() {}, // a running render lives in its own modal and ends only there
     get studio() { return !studio.hidden; },
     sync() { applyLight(); if (!studio.hidden) { renderViews(); refreshPreview(); } }, // state replaced (undo, import)
     lamps() { if (evening && !ptOn) syncLamps(true); }, // items changed: lamps follow (no-op in daylight)

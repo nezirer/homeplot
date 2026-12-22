@@ -261,3 +261,21 @@ test('conditional plan writes reject stale tabs and do not recreate deleted proj
     if (fs.existsSync(new URL(`projects/${TID}`, ROOT))) await del(`/projects/${TID}`);
   }
 });
+
+test('design backup: token, plan required, validated, one .prev generation, GET', async () => {
+  const url = `/projects/${TID}/design-backup.json`;
+  const bk = (n) => ({ format: 'homeplot-design-backup-1', t: n, designs: { main: { items: [] } } });
+  assert.equal(await put(url, bk(1)), 404); // no such project
+  assert.equal(await put(`/projects/${TID}/plan.json`, blankPlan('B', 3, 3)), 204);
+  assert.equal((await fetch(base + url)).status, 404);
+  assert.equal(await put(url, '{nope'), 400);
+  assert.equal(await put(url, { format: 'x', designs: { main: {} } }), 400);
+  assert.equal(await put(url, { format: 'homeplot-design-backup-1', designs: {} }), 400);
+  assert.equal(await put(url, bk(1)), 204);
+  assert.equal(await put(url, bk(2)), 204);
+  assert.equal((await (await fetch(base + url)).json()).t, 2);
+  assert.equal(JSON.parse(fs.readFileSync(new URL(`projects/${TID}/design-backup.json.prev`, ROOT), 'utf8')).t, 1);
+  assert.equal(await put(`/projects/ab%2F..%2Fev/design-backup.json`, bk(3)), 400);
+  assert.equal((await globalThis.fetch(base + url, { redirect: 'manual' })).status, 401); // GET needs the token too
+  assert.equal(await del(`/projects/${TID}`), 204);
+});

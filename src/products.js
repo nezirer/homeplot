@@ -127,7 +127,6 @@ export function initProducts(deps) {
   bindField('#sel-brand', 'brand', PARSE.brand);
   $('#listBtn').onclick = () => { renderList(); $('#listModal').hidden = false; };
   $('#listModal').onclick = (e) => { if (e.target.id === 'listModal' || e.target.classList.contains('x')) $('#listModal').hidden = true; };
-  addEventListener('keydown', (e) => { if (e.code === 'Escape') $('#listModal').hidden = true; });
   $('#listPrint').onclick = () => { // the title becomes the PDF's file name and the browser's page header
     const t = document.title; document.title = `${PLAN.name || 'Ev'} - Ürün listesi`;
     renderList(); print(); document.title = t;
