@@ -2,6 +2,7 @@
 // Stand-in for the Claude Code, Codex and Gemini (agy) CLIs in tests/ai.test.mjs (POSIX only): --version, --help (the flags the server needs), and
 // `-p` with the prompt on stdin. Like the real CLI under --restricted, its file writes are confined to the working
 // directory (a write outside is refused and reported). Prompt markers:
+//   fake:pid=<file>    write this process's id there   fake:quota    (Codex) fail like a used-up quota
 //   fake:slow          sleep 30 s first (cancel test)        fake:sleep2   sleep 2 s first
 //   fake:escape        try to leave the work folder: plant a validator, settings, write into the repo; then a bad plan
 //   fake:model=<name>  write tests/fixtures/models/<name>.mjs (with __MARKER__ = the path after "marker=") as the model
@@ -79,6 +80,8 @@ if (gemini) {
 }
 const expectedModel = prompt.match(/fake:expect=([a-z0-9.-]+)/)?.[1];
 if (expectedModel && arg('--model') !== expectedModel) done(false, 'wrong drawing model');
+if (prompt.includes('fake:pid')) fs.writeFileSync(prompt.match(/fake:pid=(\S+)/)[1], String(process.pid));
+if (prompt.includes('fake:quota')) { console.error('stderr noise'); console.log(JSON.stringify({ type: 'turn.failed', error: { message: 'usage limit reached' } })); process.exit(1); }
 if (prompt.includes('fake:slow')) await new Promise((r) => setTimeout(r, 30000));
 if (prompt.includes('fake:sleep2')) await new Promise((r) => setTimeout(r, 2000));
 const report = { cwd, env: Object.keys(process.env).sort(), args: argv, files: fs.readdirSync(cwd).sort() };

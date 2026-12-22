@@ -749,3 +749,25 @@ test('restart: a job that stopped while installing has its half-made project and
     fs.rmSync(path.join(ROOT, 'projects', pid), { recursive: true, force: true });
   }
 });
+
+test('codex: the CLI\'s own reason reaches the job error', async () => {
+  const s = await start(path.join(TMP, 'no-such-claude'), path.join(TMP, 'jobs-quota'), { HOMEPLOT_CODEX: FAKE_CLAUDE, HOMEPLOT_CONFIG: path.join(TMP, 'config-quota.json') });
+  const r = await fetch(s.base + '/api/jobs', { method: 'POST', body: JSON.stringify({ kind: 'plan-from-image', runner: 'codex', input: { name: 'zz test quota', images: [PNG], hint: 'fake:quota' } }) });
+  const j = await until((await r.json()).id, undefined, s.base);
+  assert.equal(j.state, 'failed');
+  assert.match(j.error, /Codex CLI failed.*usage limit reached/);
+});
+test('closing the terminal (SIGHUP) stops the server and the running CLI', async () => {
+  const pidFile = path.join(TMP, 'cli.pid');
+  const s = await start(path.join(TMP, 'no-such-claude'), path.join(TMP, 'jobs-hup'), { HOMEPLOT_CODEX: FAKE_CLAUDE, HOMEPLOT_CONFIG: path.join(TMP, 'config-hup.json') });
+  const server = servers.at(-1);
+  await fetch(s.base + '/api/jobs', { method: 'POST', body: JSON.stringify({ kind: 'plan-from-image', runner: 'codex', input: { name: 'zz test hup', images: [PNG], hint: `fake:pid=${pidFile} fake:slow` } }) });
+  const gone = (pid) => { try { process.kill(pid, 0); return false; } catch { return true; } };
+  const wait = async (ok) => { for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 50)); assert.ok(ok()); };
+  await wait(() => fs.existsSync(pidFile) && fs.readFileSync(pidFile, 'utf8'));
+  const pid = +fs.readFileSync(pidFile, 'utf8');
+  assert.equal(gone(pid), false);
+  server.kill('SIGHUP');
+  await wait(() => server.exitCode !== null || server.signalCode !== null);
+  await wait(() => gone(pid));
+});
