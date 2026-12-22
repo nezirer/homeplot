@@ -1063,7 +1063,7 @@ function setMode(m) {
 }
 const LOW_H = WALL_H * 0.42, LOW_CUT = [new THREE.Plane(new THREE.Vector3(0, -1, 0), LOW_H + 0.01)];
 function toggleLow() { const c = $('#lowWalls'); c.checked = !c.checked; c.dispatchEvent(new Event('change')); }
-const isLow = () => mode === 2 && $('#lowWalls').checked;
+const isLow = () => mode === 2 && $('#lowWalls').checked && $('#rpStudio').hidden; // render studio open = full height: the path tracer's own renderer has no clipping plane
 function applyWallHeight() { // low walls = dollhouse section: walls are rebuilt cut at LOW_H; the plane cuts doors, windows and tall built-ins at the same height
   if (isLow() !== builtLow) return buildWalls(); // buildWalls calls back here
   renderer.clippingPlanes = builtLow ? LOW_CUT : [];
@@ -1157,6 +1157,7 @@ new ResizeObserver(() => { resize(); refit(); }).observe(view);
 const R = initRender({ renderer, scene, sun, noteGroup, labelR, $, flash, getMode: () => mode, setMode, activeCam, activeCtl, walkCam,
   getState: () => state, save, renderFrame, syncSel, CX, CZ, project: PROJECT, variants, ceilGroup, photoDB: KEYS.photos, invalidate });
 const stopPT = () => R.stopPT();
+new MutationObserver(applyWallHeight).observe($('#rpStudio'), { attributes: true, attributeFilter: ['hidden'] });
 
 // ---------- pointer: select / drag / paint ----------
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hitP = new THREE.Vector3();

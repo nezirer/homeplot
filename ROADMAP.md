@@ -43,6 +43,8 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   controls, independently adjustable interior lamps, window views and path-traced output with quality presets.
 - **Measuring**: measure tool, distances to walls, door swing and passage clearance warnings.
 - **Shopping list**: link, price, brand per item; totals by room; CSV; print.
+- **Half-height walls**: the lowered-wall cut (one renderer clipping plane) hides trim, windows and fittings above it; the render studio
+  now shows full-height walls (its path tracer has no clipping plane) and the cut returns when it closes.
 - **Design variants**: several designs per home, side-by-side compare.
 - **View controls**: editing tools dock beside the map controls. The compact Yapı panel opens beside them on desktop
   and as a bottom sheet on phones. The camera menu opens the Render window or downloads a PNG of the current view.
