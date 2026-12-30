@@ -15,6 +15,8 @@
 # Only an allow-list of paths is served (app code, assets, models, docs, plans and renders): never .git, jobs/, .claude/.
 # Responses carry a Content-Security-Policy (inline scripts allowed by their sha256) and X-Frame-Options: DENY.
 import sys
+import sqlite3
+import storage
 
 if sys.version_info < (3, 9):
     sys.exit('Homeplot needs Python 3.9 or newer (this is %d.%d): https://www.python.org/downloads/' % sys.version_info[:2])
@@ -203,7 +205,12 @@ def copy_renders(src, dst):
         return 400
     a, b = sorted((src, dst))  # both project locks, always in the same order
     with lock_for(('project', a)), lock_for(('project', b)):
-        return _copy_renders(src, dst)
+        with STORE.transaction(True) as db:
+            storage.copy_project(db, src, dst)
+            code = _copy_renders(src, dst)
+            if code != 204:
+                db.rollback()
+            return code
 
 
 def _copy_renders(src, dst):
@@ -252,6 +259,26 @@ def render_list(pid):
                 pass
             out.append(r)
     return sorted(out, key=lambda r: -r['ts'])
+
+
+DESIGN = re.compile(r'/api/projects/([a-z0-9-]{2,40})/(design|migrate)')
+
+
+def storage_routes(handler):
+    def dispatch(self):
+        path = self.path.partition('?')[0]
+        try:
+            match = DESIGN.fullmatch(path)
+            if match:
+                return self.design(*match.groups())
+            return handler(self)
+        except storage.Error as error:
+            return self.send_error(error.status, str(error))
+        except (sqlite3.Error, OSError) as error:
+            print('Storage error:', error, file=sys.stderr)
+            return self.send_error(507 if getattr(error, 'errno', None) == errno.ENOSPC or
+                                   'disk is full' in str(error) else 500, 'storage unavailable')
+    return dispatch
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -386,7 +413,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if size is None:
             return None
         try:
-            return json.loads(self.rfile.read(size).decode('utf-8'))
+            value = json.loads(self.rfile.read(size).decode('utf-8'))
+            if value is None:
+                raise ValueError()
+            return value
         except (ValueError, UnicodeDecodeError):
             self.send_error(400, 'bad json')
             return None
@@ -395,6 +425,29 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         runners, c = JOBS.runners()
         return {'runners': runners, 'config': ai_config.public(c)}
 
+    def design(self, pid, action):
+        write = self.command != 'GET'
+        storage.require((action, self.command) in (('design', 'GET'), ('design', 'PUT')),
+                        'bad method', 405)
+        if write:
+            data = self.read_json(32 * 1024 * 1024)
+            if data is None:
+                return
+        with STORE.transaction(write) as db:
+            storage.require(has_plan(pid), 'no such project', 404)
+            current, rev = storage.read(db, pid)
+            if write:
+                storage.require(self.headers.get('If-Match') == f'"{rev}"', 'design changed', 412)
+                try:
+                    rev = storage.save(db, pid, data)
+                except (TypeError, ValueError, RecursionError):
+                    raise storage.Error(400, 'invalid design')
+                result = {'saved': True}
+            else:
+                result = dict(current, scope=STORE.scope)
+        return self.send_body(200, storage.encode(result).encode(), 'application/json', f'"{rev}"')
+
+    @storage_routes
     def do_GET(self):
         path, _, query = self.path.partition('?')
         if re.search(r'(^|&)t=', query):
@@ -569,6 +622,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_response(204)
         self.end_headers()
 
+    @storage_routes
     def do_POST(self):
         path = self.path.split('?')[0]
         if path == '/api/jobs':
@@ -612,6 +666,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_response(204)
         self.end_headers()
 
+    @storage_routes
     def do_DELETE(self):
         m = RENDER_FILE.match(self.path.split('?')[0])
         if m:
@@ -634,13 +689,24 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         with lock_for(('project', m[1])):  # the lock every plan/render writer takes: no write lands half-way
             if not os.path.isfile(os.path.join(folder, 'plan.json')):
                 return self.send_error(404, 'no such project')
-            shutil.rmtree(folder)
+            trash = os.path.join(PROJECTS, '.deleted-' + secrets.token_hex(12))
+            with STORE.lock:
+                try:
+                    with STORE.transaction(True) as db:
+                        db.execute('DELETE FROM projects WHERE id=?', (m[1],))
+                        os.rename(folder, trash)
+                except Exception:
+                    if os.path.isdir(trash):
+                        os.rename(trash, folder)
+                    raise
+                shutil.rmtree(trash)
             notes = os.path.join(NOTES, m[1])  # its notes mirror (never ev's: ev uses notlar/ itself)
             if os.path.isdir(notes) and not os.path.islink(notes):
                 shutil.rmtree(notes)
         self.send_response(204)
         self.end_headers()
 
+    @storage_routes
     def do_PUT(self):
         if self.path.split('?')[0] == '/api/ai/config':
             body = self.read_json(CONFIG_MAX)
@@ -711,7 +777,7 @@ def is_homeplot(port):
 
 
 def main(argv):
-    global JOBS, TOKEN
+    global JOBS, TOKEN, STORE
     args = [a for a in argv if not a.startswith('--')]
     port = int(args[0]) if args else 8780
     TOKEN = load_token()
@@ -729,6 +795,7 @@ def main(argv):
                 webbrowser.open(link)
             return 0
         raise
+    STORE = storage.Storage(ai_config.home(), ROOT)
     JOBS = ai_jobs.Manager(ROOT, valid_plan, dump_plan)  # after the bind: a second start must not touch the first one's jobs
     print(f'Homeplot: {url}  (Ctrl+C to stop)')
     print(f'Open this link once in each browser to connect it (it holds your access token, keep it private):\n  {link}')

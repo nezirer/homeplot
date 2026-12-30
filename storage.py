@@ -128,3 +128,15 @@ def save(db, pid, data):
     db.executemany('INSERT INTO variants VALUES(?,?,?,?,?)', rows)
     db.execute('INSERT OR REPLACE INTO shared_data VALUES(?,?)', (pid, encode(shared)))
     return rev
+
+
+def copy_project(db, src, dst):
+    require(not db.execute('SELECT 1 FROM projects WHERE id=?', (dst,)).fetchone(), 'target has data', 409)
+    data, rev = read(db, src)
+    if rev == '0':
+        return
+    if data['designs']:
+        save(db, dst, data)
+    else:
+        db.execute('INSERT INTO projects(id,revision) VALUES(?,?)', (dst, revision()))
+    db.execute('INSERT INTO photos SELECT ?,key,path,size,digest,mime FROM photos WHERE project=?', (dst, src))
