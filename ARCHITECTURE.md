@@ -13,7 +13,9 @@ except the AI provider the user picks.
    storage.py (SQLite and assets) · storage_backup.py (local snapshots)
         │
         ▼
- disk: projects/<id>/plan.json · projects/<id>/renders/ · notlar/ (notes, requests, photos) · models/ (GLB catalog)
+ app folder (read-only code): serve.py · src/ · assets/ · models/ (built-in catalog) · projects/ev/plan.json (sample)
+ data home (~/.homeplot/ or HOMEPLOT_HOME):
+   homeplot.db (SQLite) · assets/ · projects/<id>/(plan.json, renders/, notlar/) · models/ (AI overlay) · jobs/ · backups/
 ```
 
 ## Principles
@@ -38,19 +40,22 @@ except the AI provider the user picks.
 
 | What | Where | Format |
 |---|---|---|
-| A home (walls, openings, rooms, starting items) | `projects/<id>/plan.json` | see `CLAUDE.md` → Projects |
-| The design (items, paint, floors, notes, variants) | SQLite per project and variant | `state.js` `VERSION` + `migrate()` |
-| Notes and catalog requests (readable copies) | `notlar/[<id>/]notlar.md`, `istekler.md` + photos | written by the app |
-| Renders | `projects/<id>/renders/` | JPEG/PNG + camera `.json` |
-| Catalog models | `models/models.json`, `models/<id>.glb`, sources `models/src/<id>.mjs` | `models/README.md` |
+| A home (walls, openings, rooms, starting items) | `~/.homeplot/projects/<id>/plan.json` (sample seeded from repo `projects/ev/plan.json`) | see `CLAUDE.md` → Projects |
+| The design (items, paint, floors, notes, variants) | `~/.homeplot/homeplot.db` (SQLite per project and variant) | `state.js` `VERSION` + `migrate()` |
+| Notes and catalog requests (readable copies) | `~/.homeplot/projects/<id>/notlar/` (`notlar.md`, `istekler.md` + photos; served via `/notlar/`) | written by the app |
+| Renders | `~/.homeplot/projects/<id>/renders/` | JPEG/PNG + camera `.json` |
+| Catalog models | Built-in `models/` + AI-generated overlay in `~/.homeplot/models/` (`models.json`, `<id>.glb`, `src/<id>.mjs`) | `models/README.md` |
 
 ## Local storage and recovery
 
-The application uses Python's `sqlite3`. The data directory is
-`<home>/stores/<sha256 of the resolved checkout path>/`. Home defaults to `~/.homeplot` and follows
-`HOMEPLOT_HOME` or the directory of `HOMEPLOT_CONFIG`. A gitignored `.homeplot-store` file in the checkout
-holds that path. When a checkout was moved or renamed (the old path is gone) its store is renamed after it at the next
-start. A copy or another git worktree gets its own store. To move to another computer, use the portable project export. The store and backups are outside the static HTTP API.
+The application uses Python's `sqlite3` inside one unified user data folder (`<home>`, defaulting to `~/.homeplot` and
+following `HOMEPLOT_HOME` or the directory of `HOMEPLOT_CONFIG`). The app/checkout folder itself stays stateless and
+read-only at runtime: moving, renaming or upgrading the app folder keeps all projects, designs, renders, assets, AI
+models, jobs and backups intact. On first start, the built-in sample (`projects/ev/plan.json`) is seeded into
+`<home>/projects/ev/plan.json`; if an older split-layout store (`<home>/stores/<sha256>/` plus checkout `projects/`,
+`notlar/`, `jobs/` or AI models) is present, it is migrated non-destructively into `<home>/` while leaving the originals
+untouched. To move to another computer, use the portable project export. Private files (`homeplot.db`, `assets/`,
+`backups/`, `config.json`, `token`, `jobs/`) are outside the static HTTP API.
 
 - `homeplot.db` uses WAL, foreign keys, a five-second busy timeout and schema version 1 in `PRAGMA user_version`.
   Each storage request opens a connection. A write transaction checks the project revision and replaces all variants,
@@ -59,21 +64,24 @@ start. A copy or another git worktree gets its own store. To move to another com
   SHA-256 filenames in `assets/photos/` and `assets/models/`. Projects share immutable content. Deletion removes
   links. Unreferenced blobs, including unfinished uploads, can remain on disk and are excluded from snapshots.
 - `src/design-storage.js` provides synchronous memory storage for `variantStore`. A tab journals unsent changes
-  under `ev-recovery:<scope>:<project>:<uuid>` and queues a conditional PUT after 400 ms. Only the latest acknowledged
-  snapshot clears its journal. Stale revisions offer download and reload. Recovery with a matching revision needs
-  confirmation. A blocked or full local store limits close-time recovery.
+  under `ev-recovery:<scope>:<project>:<uuid>` (where `<scope>` is the SHA-256 of the resolved `<home>` path) and
+  queues a conditional PUT after 400 ms. Only the latest acknowledged snapshot clears its journal. Stale revisions offer
+  download and reload. Recovery with a matching revision needs confirmation. A blocked or full local store limits
+  close-time recovery.
 - `src/storage-migration.js` offers the old browser saves, IndexedDB assets and `design-backup.json` on first use.
   The user selects the source. Staged files become visible when the transaction verifies counts and records
   the import in `migrations`. The original sources remain available. Retry from the project's storage settings.
 - `backups/` holds daily, manual and pre-restore snapshots. The first managed change of the day triggers a
-  SQLite backup and copies referenced assets, plans and render files including camera metadata. Seven daily
-  snapshots are kept. A missing or damaged asset is left out with a log line. A failed daily snapshot never blocks an edit: it is
-  retried after 10 minutes and shown in Ayarlar. Manual and safety snapshots have no automatic expiry; the user can delete them. Snapshots exclude browser preferences,
-  unsent changes, legacy data, AI configuration, the built-in catalog and the readable notes mirror.
+  SQLite backup and copies referenced assets, plans, render files (including camera metadata) and AI-generated models
+  from `<home>/models/`. Seven daily snapshots are kept. A missing or damaged asset is left out with a log line. A
+  failed daily snapshot never blocks an edit: it is retried after 10 minutes and shown in Ayarlar. Manual and safety
+  snapshots have no automatic expiry; the user can delete them. Snapshots exclude browser preferences, unsent changes,
+  legacy data, AI configuration, the built-in catalog and the readable notes mirror.
 - Project writes, AI plan changes and backups share a process lock. Restore verifies the manifest, file digests,
-  database integrity and references before making a safety snapshot, and stops if that snapshot fails. It stages files on the destination volumes,
-  rolls back file swaps on errors and restores SQLite with fresh design revisions. Close other tabs before restoring.
-  A power loss during filesystem swaps can require the safety snapshot. Avoid external edits during backup or restore.
+  database integrity and references before making a safety snapshot, and stops if that snapshot fails. Everything lives
+  in one data folder on one volume, so restore stages in `<home>`, rolls back file swaps on errors and restores SQLite
+  with fresh design revisions. Close other tabs before restoring. A power loss during filesystem swaps can require the
+  safety snapshot. Avoid external edits during backup or restore.
 
 ## AI runners
 

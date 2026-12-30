@@ -105,6 +105,10 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   Quaternius) gives about 500-900 models, about 2,000 needs CC-BY (Poly Pizza); ABO is NC, 3D-FRONT/ShapeNet are research-only.
 - **SQLite storage and recovery**. Connected browsers share designs, variants, photos and user models.
   Includes confirmed legacy import, conditional saves, local recovery and validated daily, manual and safety backups.
+- **Unified user data home (`~/.homeplot/`)**. All user data (`homeplot.db`, `assets/`, `projects/` with `renders/` and
+  `notlar/`, AI-generated `models/` overlaid over built-in models, `jobs/` and `backups/`) lives in one folder decoupled
+  from the app checkout, so moving or upgrading Homeplot never loses data. Includes single-volume snapshots covering AI
+  models and automatic non-destructive migration from legacy per-checkout stores.
 
 - **Settings** — Every option in Ayarlar has a one-line explanation linked with `aria-describedby`. Gez gained walking
   speed and eye height.

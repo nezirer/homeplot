@@ -16,7 +16,7 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'homeplot-ai-'));
 const CONFIG = path.join(TMP, 'config.json'), JOBS = path.join(TMP, 'jobs');
 const KEY = 'sk-test-secret-123';
 const PNG = 'data:image/png;base64,' + Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]).toString('base64');
-const created = new Set(); // project ids made by jobs here, removed in after()
+const created = new Set(); // project ids made by jobs here (live inside TMP/projects)
 const FAKE_CLAUDE = path.join(ROOT, 'tests', 'fixtures', 'ai', 'fake-claude.mjs');
 const servers = [];
 const fetch = (u, o) => globalThis.fetch(u, authed(o)); // every request here carries the access token
@@ -35,12 +35,10 @@ async function start(claude, jobs, extra = {}) {
 before(async () => ({ base, port } = await start(path.join(TMP, 'no-such-claude'), JOBS)));
 after(() => {
   for (const s of servers) s.kill();
-  for (const id of created) fs.rmSync(path.join(ROOT, 'projects', id), { recursive: true, force: true });
   fs.rmSync(TMP, { recursive: true, force: true });
 });
 
-// project folders, without the zz-test-* ones other test files create meanwhile (node --test runs files in parallel)
-const projectDirs = () => fs.readdirSync(path.join(ROOT, 'projects')).filter((n) => !n.startsWith('zz-test-')).sort();
+const projectDirs = () => fs.readdirSync(path.join(TMP, 'projects')).sort();
 const json = (method, p, body, headers = {}) => fetch(base + p, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
 const job = async (body) => { const r = await json('POST', '/api/jobs', body); return { status: r.status, id: r.status === 202 ? (await r.json()).id : null }; };
 async function until(id, states = ['done', 'failed', 'cancelled'], b = base) {
@@ -156,7 +154,8 @@ test('plan-from-image: a new zz- project from the fake model, never overwriting 
   assert.equal(j.runner, 'api');
   assert.ok(j.created <= j.started && j.started <= j.finished);
   assert.match(j.result.project, /^zz-ai-test(-\d+)?$/);
-  const plan = JSON.parse(fs.readFileSync(path.join(ROOT, 'projects', j.result.project, 'plan.json'), 'utf8'));
+  const plan = JSON.parse(fs.readFileSync(path.join(TMP, 'projects', j.result.project, 'plan.json'), 'utf8'));
+  assert.ok(!fs.existsSync(path.join(ROOT, 'projects', j.result.project)), 'checkout stays untouched');
   assert.equal(plan.name, 'zz ai test');
   assert.equal(plan.rooms.length, 1);
   assert.ok((await (await fetch(base + '/__projects')).json()).some((p) => p.id === j.result.project));
@@ -285,7 +284,7 @@ test('claude-code runner (fake CLI): plan written to the job folder, validated, 
     assert.equal(j.runner, 'claude-code');
     assert.match(j.result.project, /^zz-ai-cc(-\d+)?$/);
     assert.ok(j.log.some((l) => l.includes('claude -p in a work folder') && l.includes('no Bash')), j.log.join('\n'));
-    assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT, 'projects', j.result.project, 'plan.json'), 'utf8')).name, 'zz ai cc');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(TMP, 'projects', j.result.project, 'plan.json'), 'utf8')).name, 'zz ai cc');
     const before = projectDirs();
     const id = await post({ kind: 'plan-from-image', runner: 'claude-code', input: { name: 'zz ai cc slow', images: [PNG], hint: 'fake:slow' } });
     await until(id, ['running'], s.base);
@@ -470,7 +469,7 @@ test('fix-notes (claude-code): edits a copy, the server validates and applies it
     plan.name = 'zz fix';
     const put = (p) => fetch(`${s.base}/projects/${pid}/plan.json`, { method: 'PUT', body: JSON.stringify(p) });
     assert.equal((await put(plan)).status, 204);
-    const notes = path.join(ROOT, 'notlar', pid);
+    const notes = path.join(TMP, 'projects', pid, 'notlar');
     try {
       fs.mkdirSync(notes, { recursive: true });
       fs.writeFileSync(path.join(notes, 'notlar.md'), '1. [Yapılacak] Oda — tavan 2.6 m olsun [fotoğraf: notlar/' + pid + '/n1-a.jpg]\n2. [Yapılacak, yapıldı] Oda — eski [fotoğraf: notlar/' + pid + '/n2-done.jpg]\n');
@@ -478,7 +477,7 @@ test('fix-notes (claude-code): edits a copy, the server validates and applies it
       fs.writeFileSync(path.join(notes, 'n2-done.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
       fs.writeFileSync(path.join(notes, 'n3-orphan.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
       fs.writeFileSync(path.join(notes, 'istekler.md'), 'not for this job\n');
-      const planPath = path.join(ROOT, 'projects', pid, 'plan.json'), original = fs.readFileSync(planPath, 'utf8');
+      const planPath = path.join(TMP, 'projects', pid, 'plan.json'), original = fs.readFileSync(planPath, 'utf8');
       const snap = repoSnapshot();
       const post = async (hint) => (await (await fetch(s.base + '/api/jobs', { method: 'POST', body: JSON.stringify({ kind: 'fix-notes', project: pid, input: { hint } }) })).json()).id;
       const j = await until(await post(''), undefined, s.base);
@@ -532,11 +531,9 @@ test('fix-notes (claude-code): edits a copy, the server validates and applies it
       assert.equal((await fetch(`${s.base}/api/jobs/${j3.id}/undo`, { method: 'POST' })).status, 409);
       assert.equal((await fetch(`${s.base}/api/jobs/${j2.id}/undo`, { method: 'POST' })).status, 404); // failed: nothing to undo
       assert.ok((await (await fetch(`${s.base}/api/jobs/${j3.id}`)).json()).undone);
-      snap.files['projects/ev/plan.json'] = hashFile(path.join(ROOT, 'projects/ev/plan.json'));
       assert.deepEqual(repoSnapshot(), snap);
     } finally {
-      fs.rmSync(path.join(ROOT, 'projects', pid), { recursive: true, force: true });
-      fs.rmSync(notes, { recursive: true, force: true });
+      fs.rmSync(path.join(TMP, 'projects', pid), { recursive: true, force: true });
     }
   });
 
@@ -566,7 +563,7 @@ test('codex: runs photo, catalog and notes jobs through their existing validator
   } });
   assert.equal(notes.state, 'done', JSON.stringify(notes));
   assert.match(notes.result.summary, /wallH 2.6/);
-  const changed = JSON.parse(fs.readFileSync(path.join(ROOT, 'projects', pid, 'plan.json'), 'utf8'));
+  const changed = JSON.parse(fs.readFileSync(path.join(TMP, 'projects', pid, 'plan.json'), 'utf8'));
   assert.equal(changed.wallH, 2.6);
   const report = JSON.parse(changed.notes[0]);
   for (const k of Object.keys(SECRETS)) assert.ok(!report.env.includes(k), k);
@@ -601,7 +598,7 @@ test('gemini: runs photo, catalog and notes jobs through their existing validato
   } });
   assert.equal(notes.state, 'done', JSON.stringify(notes));
   assert.match(notes.result.summary, /wallH 2.6/);
-  const changed = JSON.parse(fs.readFileSync(path.join(ROOT, 'projects', pid, 'plan.json'), 'utf8'));
+  const changed = JSON.parse(fs.readFileSync(path.join(TMP, 'projects', pid, 'plan.json'), 'utf8'));
   assert.equal(changed.wallH, 2.6);
   const report = JSON.parse(changed.notes[0]);
   for (const k of [...Object.keys(SECRETS), 'GEMINI_API_KEY']) assert.ok(!report.env.includes(k), k);
@@ -632,7 +629,8 @@ test('model-from-request (claude-code): render + review rounds, then installed u
     fs.chmodSync(FAKE_CLAUDE, 0o755);
     const chrome = path.join(ROOT, 'tests', 'fixtures', 'ai', 'fake-chrome.mjs');
     fs.chmodSync(chrome, 0o755);
-    const manifest = path.join(ROOT, 'models', 'models.json'), before = fs.existsSync(manifest) ? fs.readFileSync(manifest) : null;
+    const snap = repoSnapshot();
+    const manifest = path.join(TMP, 'models', 'models.json');
     const jobs = path.join(TMP, 'jobs-review');
     const s = await start(FAKE_CLAUDE, jobs, { HOMEPLOT_CHROME: chrome });
     let mid, redrawn;
@@ -652,8 +650,12 @@ test('model-from-request (claude-code): render + review rounds, then installed u
       assert.match(log, /review 1: model updated/);
       assert.match(log, /tokens: 3,005 in \(2,000 from cache\), 300 out/);
       assert.doesNotMatch(log, /review 2/);
-      assert.match(fs.readFileSync(path.join(ROOT, 'models', 'src', mid + '.mjs'), 'utf8'), /\/\/ reviewed/);
+      assert.match(fs.readFileSync(path.join(TMP, 'models', 'src', mid + '.mjs'), 'utf8'), /\/\/ reviewed/);
       const entry = JSON.parse(fs.readFileSync(manifest, 'utf8'))[mid];
+      // The server overlays <home>/models/ over built-in models/ without touching the checkout.
+      assert.equal((await (await fetch(s.base + '/models/models.json')).json())[mid].ai, true);
+      assert.equal((await fetch(s.base + `/models/${mid}.glb`)).status, 200);
+      assert.deepEqual(repoSnapshot(), snap);
       assert.equal(entry.ai, true);
       assert.equal(entry.requestProject, 'ev');
       assert.equal(entry.requestKey, requestKey);
@@ -704,12 +706,9 @@ test('model-from-request (claude-code): render + review rounds, then installed u
       assert.deepEqual(lim.windows.five_hour, { used: 0.74, resetsAt: 1797120000, status: 'allowed' });
       assert.equal(lim.windows.seven_day.extra, undefined);
       assert.deepEqual((await (await fetch(s.base + '/api/ai')).json()).runners['claude-code'].limit, lim);
+      assert.deepEqual(repoSnapshot(), snap);
     } finally {
       await json('PUT', '/api/ai/config', { reviewRounds: null });
-      for (const id of [mid, redrawn, ...skipped].filter(Boolean)) {
-        for (const f of [`src/${id}.mjs`, `${id}.glb`]) fs.rmSync(path.join(ROOT, 'models', f), { force: true });
-      }
-      if (before) fs.writeFileSync(manifest, before); else fs.rmSync(manifest, { force: true });
     }
   });
 
@@ -718,80 +717,67 @@ test('model-from-request: the time limit fails a slow drawing and keeps the last
     fs.chmodSync(FAKE_CLAUDE, 0o755);
     const chrome = path.join(ROOT, 'tests', 'fixtures', 'ai', 'fake-chrome.mjs');
     fs.chmodSync(chrome, 0o755);
-    const manifest = path.join(ROOT, 'models', 'models.json'), before = fs.existsSync(manifest) ? fs.readFileSync(manifest) : null;
-    let mid;
+    const snap = repoSnapshot();
     const run = async (s, text) => until((await (await fetch(s.base + '/api/jobs', { method: 'POST', body: JSON.stringify({
       kind: 'model-from-request', runner: 'claude-code', input: { text, photos: [PNG], w: 0.8, d: 0.4, h: 0.5 } }) })).json()).id, undefined, s.base);
-    try {
-      const t0 = Date.now();
-      const s1 = await start(FAKE_CLAUDE, path.join(TMP, 'jobs-limit1'), { HOMEPLOT_MODEL_DEADLINE: '2' });
-      const failed = await run(s1, 'zz yavaş fake:slow');
-      assert.equal(failed.state, 'failed');
-      assert.equal(failed.error, 'model time limit exceeded');
-      assert.ok(Date.now() - t0 < 20000);
-      const s2 = await start(FAKE_CLAUDE, path.join(TMP, 'jobs-limit2'), { HOMEPLOT_MODEL_DEADLINE: '7', HOMEPLOT_CHROME: chrome });
-      const kept = await run(s2, 'zz sınır fake:review fake:reviewslow');
-      assert.equal(kept.state, 'done', JSON.stringify(kept));
-      mid = kept.result.model;
-      assert.match(kept.log.map((l) => l.text ?? l).join('\n'), /review 1 failed, keeping the previous model|review 1 skipped|did not finish|cancelled/);
-    } finally {
-      if (mid) for (const f of [`src/${mid}.mjs`, `${mid}.glb`]) fs.rmSync(path.join(ROOT, 'models', f), { force: true });
-      if (before) fs.writeFileSync(manifest, before); else fs.rmSync(manifest, { force: true });
-    }
+    const t0 = Date.now();
+    const s1 = await start(FAKE_CLAUDE, path.join(TMP, 'jobs-limit1'), { HOMEPLOT_MODEL_DEADLINE: '2' });
+    const failed = await run(s1, 'zz yavaş fake:slow');
+    assert.equal(failed.state, 'failed');
+    assert.equal(failed.error, 'model time limit exceeded');
+    assert.ok(Date.now() - t0 < 20000);
+    const s2 = await start(FAKE_CLAUDE, path.join(TMP, 'jobs-limit2'), { HOMEPLOT_MODEL_DEADLINE: '7', HOMEPLOT_CHROME: chrome });
+    const kept = await run(s2, 'zz sınır fake:review fake:reviewslow');
+    assert.equal(kept.state, 'done', JSON.stringify(kept));
+    assert.match(kept.log.map((l) => l.text ?? l).join('\n'), /review 1 failed, keeping the previous model|review 1 skipped|did not finish|cancelled/);
+    assert.deepEqual(repoSnapshot(), snap);
   });
 
 test('model-from-request (claude-code): two drawings run at once beside a plan job, a rejected source is corrected once',
   { skip: !sandboxed && 'node without --permission' }, async () => {
     fs.chmodSync(FAKE_CLAUDE, 0o755);
-    const manifest = path.join(ROOT, 'models', 'models.json'), before = fs.existsSync(manifest) ? fs.readFileSync(manifest) : null;
+    const snap = repoSnapshot();
+    const manifest = path.join(TMP, 'models', 'models.json');
     const s = await start(FAKE_CLAUDE, path.join(TMP, 'jobs-parallel'));
     const post = async (body) => (await (await fetch(s.base + '/api/jobs', { method: 'POST', body: JSON.stringify({ runner: 'claude-code', ...body }) })).json()).id;
     const model = (text) => post({ kind: 'model-from-request', input: { text } });
     const mids = [];
-    try {
-      const ids = [await model('zz bir fake:sleep2'), await model('zz iki fake:sleep2'), await model('zz üç fake:fixable')];
-      const plan = await post({ kind: 'plan-from-image', input: { name: 'zz ai yan', images: [PNG], hint: 'fake:sleep2' } });
-      const [a, b, c, p] = await Promise.all([...ids, plan].map((id) => until(id, undefined, s.base)));
-      for (const j of [a, b, c]) if (j.result?.model) mids.push(j.result.model);
-      for (const j of [a, b, c, p]) assert.equal(j.state, 'done', JSON.stringify(j));
-      const overlap = (x, y) => x.started < y.finished && y.started < x.finished;
-      assert.ok(overlap(a, b), 'two drawings at once');
-      assert.ok(overlap(a, p), 'a plan job does not wait for drawings');
-      assert.ok(c.started >= Math.min(a.finished, b.finished), 'the third drawing waits');
-      assert.equal(new Set(mids).size, 3); // same meta.name in all: each gets its own id
-      const entries = JSON.parse(fs.readFileSync(manifest, 'utf8'));
-      for (const m of mids) assert.ok(entries[m], `${m} missing from models.json`);
-      assert.equal(c.log.filter((l) => l.includes('output rejected')).length, 1, c.log.join('\n'));
-    } finally {
-      for (const m of mids) for (const f of [`src/${m}.mjs`, `${m}.glb`]) fs.rmSync(path.join(ROOT, 'models', f), { force: true });
-      if (before) fs.writeFileSync(manifest, before); else fs.rmSync(manifest, { force: true });
-    }
+    const ids = [await model('zz bir fake:sleep2'), await model('zz iki fake:sleep2'), await model('zz üç fake:fixable')];
+    const plan = await post({ kind: 'plan-from-image', input: { name: 'zz ai yan', images: [PNG], hint: 'fake:sleep2' } });
+    const [a, b, c, p] = await Promise.all([...ids, plan].map((id) => until(id, undefined, s.base)));
+    for (const j of [a, b, c]) if (j.result?.model) mids.push(j.result.model);
+    for (const j of [a, b, c, p]) assert.equal(j.state, 'done', JSON.stringify(j));
+    const overlap = (x, y) => x.started < y.finished && y.started < x.finished;
+    assert.ok(overlap(a, b), 'two drawings at once');
+    assert.ok(overlap(a, p), 'a plan job does not wait for drawings');
+    assert.ok(c.started >= Math.min(a.finished, b.finished), 'the third drawing waits');
+    assert.equal(new Set(mids).size, 3); // same meta.name in all: each gets its own id
+    const entries = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+    for (const m of mids) assert.ok(entries[m], `${m} missing from models.json`);
+    assert.equal(c.log.filter((l) => l.includes('output rejected')).length, 1, c.log.join('\n'));
+    assert.deepEqual(repoSnapshot(), snap);
   });
 
 test('restart: a job that stopped while installing has its half-made project and build folder removed; job ids and folders are private', async () => {
   const jobs = path.join(TMP, 'jobs-restart'), id = '20260101-000000-zzrest', pid = `zz-test-ai-rest-${process.pid}`;
   fs.mkdirSync(path.join(jobs, id), { recursive: true });
-  fs.mkdirSync(path.join(ROOT, 'projects', pid), { recursive: true });
-  fs.writeFileSync(path.join(ROOT, 'projects', pid, 'plan.json'), '{}');
+  fs.mkdirSync(path.join(TMP, 'projects', pid), { recursive: true });
+  fs.writeFileSync(path.join(TMP, 'projects', pid, 'plan.json'), '{}');
   fs.writeFileSync(path.join(jobs, id, 'job.json'), JSON.stringify({ id, kind: 'plan-from-image', project: null, runner: 'api', state: 'running', created: 1, log: [], pending: { project: pid } }));
   fs.mkdirSync(path.join(jobs, id, 'build', 'out'), { recursive: true }); // a model build the stop interrupted
   fs.writeFileSync(path.join(jobs, id, 'build', 'out', 'model.glb'), 'x'.repeat(1000));
-  try {
-    const s = await start(path.join(TMP, 'no-such-claude'), jobs);
-    const j = await (await fetch(`${s.base}/api/jobs/${id}`)).json();
-    assert.equal(j.state, 'failed');
-    assert.ok(!fs.existsSync(path.join(jobs, id, 'build')), 'the build folder is removed on restart');
-    assert.equal(j.pending, undefined);
-    assert.ok(!fs.existsSync(path.join(ROOT, 'projects', pid)));
-    const r = await fetch(s.base + '/api/jobs', { method: 'POST', body: JSON.stringify({ kind: 'plan-from-image', input: { name: 'zz ai priv', images: [PNG], hint: 'fake:bad-plan' } }) });
-    const nid = (await r.json()).id;
-    await until(nid, undefined, s.base);
-    assert.match(nid, /^\d{8}-\d{6}-[a-z0-9]{6}$/);
-    assert.equal(fs.statSync(jobs).mode & 0o777, 0o700);
-    assert.equal(fs.statSync(path.join(jobs, nid)).mode & 0o777, 0o700);
-  } finally {
-    fs.rmSync(path.join(ROOT, 'projects', pid), { recursive: true, force: true });
-  }
+  const s = await start(path.join(TMP, 'no-such-claude'), jobs);
+  const j = await (await fetch(`${s.base}/api/jobs/${id}`)).json();
+  assert.equal(j.state, 'failed');
+  assert.ok(!fs.existsSync(path.join(jobs, id, 'build')), 'the build folder is removed on restart');
+  assert.equal(j.pending, undefined);
+  assert.ok(!fs.existsSync(path.join(TMP, 'projects', pid)));
+  const r = await fetch(s.base + '/api/jobs', { method: 'POST', body: JSON.stringify({ kind: 'plan-from-image', input: { name: 'zz ai priv', images: [PNG], hint: 'fake:bad-plan' } }) });
+  const nid = (await r.json()).id;
+  await until(nid, undefined, s.base);
+  assert.match(nid, /^\d{8}-\d{6}-[a-z0-9]{6}$/);
+  assert.equal(fs.statSync(jobs).mode & 0o777, 0o700);
+  assert.equal(fs.statSync(path.join(jobs, nid)).mode & 0o777, 0o700);
 });
 
 test('codex: the CLI\'s own reason reaches the job error', async () => {

@@ -2,17 +2,16 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 import { blankPlan } from '../src/projects.js';
-import { startServer, authed, TOKEN } from './server.mjs';
+import { startServer, authed, TOKEN, ROOT } from './server.mjs';
 
-const ROOT = new URL('..', import.meta.url), TID = `zz-test-${process.pid}`, TID2 = `zz-copy-${process.pid}`;
+const TID = `zz-test-${process.pid}`, TID2 = `zz-copy-${process.pid}`;
 const fetch = (u, o) => globalThis.fetch(u, authed(o)); // every request here carries the access token
 let srv, base;
+const homePath = (...p) => path.join(srv.home, ...p);
 before(async () => { srv = await startServer({ env: { HOMEPLOT_DEV_LIVE: undefined } }); base = srv.base; });
-after(() => {
-  srv?.stop();
-  for (const d of [`projects/${TID}`, `projects/${TID2}`, `notlar/${TID}`, `notlar/${TID2}`]) fs.rmSync(new URL(d, ROOT), { recursive: true, force: true });
-});
+after(() => srv?.stop());
 
 const put = (path, body) => fetch(base + path, { method: 'PUT', body: typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body) }).then((r) => r.status);
 const post = (path) => fetch(base + path, { method: 'POST' }).then((r) => r.status);
@@ -34,14 +33,16 @@ test('PUT rejects odd ids, traversal, bad JSON and incomplete plans', async () =
   assert.equal(await put(`/projects/${TID}/plan.json`, { ...ok, wallH: 'high' }), 400);
   assert.equal(await put(`/projects/${TID}/plan.json`, { ...ok, name: '' }), 400);
   assert.equal(await put(`/projects/${TID}/plan.json`, [1]), 400);
-  assert.ok(!fs.existsSync(new URL(`projects/${TID}`, ROOT)));
+  assert.ok(!fs.existsSync(homePath('projects', TID)));
+  assert.ok(!fs.existsSync(path.join(ROOT, 'projects', TID)));
 });
 
 test('PUT + list + DELETE round trip; ev and traversal are never deleted', async () => {
   const plan = blankPlan('Deneme ğü', 4, 3);
   plan.openings.push(['D', 1, 0, 0, 0.9, 2.1, 0, { door: 'glazed', glass: 'frosted' }]);
   assert.equal(await put(`/projects/${TID}/plan.json`, plan), 204);
-  const saved = JSON.parse(fs.readFileSync(new URL(`projects/${TID}/plan.json`, ROOT), 'utf8'));
+  const saved = JSON.parse(fs.readFileSync(homePath('projects', TID, 'plan.json'), 'utf8'));
+  assert.ok(!fs.existsSync(path.join(ROOT, 'projects', TID)), 'checkout stays untouched');
   assert.equal(saved.name, 'Deneme ğü');
   assert.deepEqual(saved.openings, plan.openings);
   assert.deepEqual((await (await fetch(base + `/projects/${TID}/plan.json`)).json()).openings, plan.openings);
@@ -51,8 +52,8 @@ test('PUT + list + DELETE round trip; ev and traversal are never deleted', async
   assert.equal(await del('/projects/%2e%2e'), 400);
   assert.equal(await del('/projects/nope-missing'), 404);
   assert.equal(await del(`/projects/${TID}`), 204);
-  assert.ok(!fs.existsSync(new URL(`projects/${TID}`, ROOT)));
-  assert.ok(fs.existsSync(new URL('projects/ev/plan.json', ROOT)));
+  assert.ok(!fs.existsSync(homePath('projects', TID)));
+  assert.ok(fs.existsSync(homePath('projects', 'ev', 'plan.json')));
 });
 
 test('renders: put, list (newest first), static get, delete, bad names and traversal', async () => {
@@ -72,7 +73,7 @@ test('renders: put, list (newest first), static get, delete, bad names and trave
   assert.equal(await del(a), 404);
   assert.equal(await del(`/projects/${TID}/renders/..%2Fplan.json`), 400);
   assert.equal((await (await fetch(base + `/projects/${TID}/renders/`)).json()).length, 1);
-  assert.equal(fs.readdirSync(new URL(`projects/${TID}/renders`, ROOT)).filter((f) => f.startsWith('.')).length, 0);
+  assert.equal(fs.readdirSync(homePath('projects', TID, 'renders')).filter((f) => f.startsWith('.')).length, 0);
   // camera sidecar from X-Cam: listed as cam, removed with the render, bad JSON refused
   const camOf = async () => (await (await fetch(base + `/projects/${TID}/renders/`)).json()).find((r) => r.file === b.split('/').pop()).cam;
   const cam = { mode: 2, pos: [1, 2, 3], target: [0, 1, 0], fov: 50, zoom: 1 };
@@ -88,7 +89,7 @@ test('renders: put, list (newest first), static get, delete, bad names and trave
   assert.equal((await cards())[0].preview, undefined);
   assert.equal(await camOf(), undefined);
   assert.equal(await del(b), 204);
-  assert.equal(fs.readdirSync(new URL(`projects/${TID}/renders`, ROOT)).length, 0);
+  assert.equal(fs.readdirSync(homePath('projects', TID, 'renders')).length, 0);
   assert.equal(await put(b, Buffer.from([0x89, 0x50, 0x4e, 0x47, 1])), 204);
   assert.equal(await camOf(), undefined);
   const v1 = await (await fetch(base + '/__version')).text();
@@ -104,31 +105,31 @@ test('copy-from copies renders and camera sidecars, never into a target that has
     assert.equal(await post(bad), 400, bad);
   assert.equal(await post(`/projects/${TID}/copy-from/${TID}`), 400);
   assert.equal(await post(`/projects/${TID2}/copy-from/nope-missing`), 404);
-  fs.rmSync(new URL(`projects/${TID}/renders`, ROOT), { recursive: true, force: true });
+  fs.rmSync(homePath('projects', TID, 'renders'), { recursive: true, force: true });
   assert.equal(await post(`/projects/${TID2}/copy-from/${TID}`), 204); // nothing to copy
-  assert.ok(!fs.existsSync(new URL(`projects/${TID2}/renders`, ROOT)));
+  assert.ok(!fs.existsSync(homePath('projects', TID2, 'renders')));
   const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 9]), cam = { mode: 3, pos: [1, 1.6, 2], target: [0, 1.6, 0], fov: 70, zoom: 1 };
   const a = '1700000000000-main-640x480.jpg', b = '1700000005000-v2-800x600.jpg';
   assert.equal(await put(`/projects/${TID}/renders/${a}`, jpg), 204);
   assert.equal((await fetch(base + `/projects/${TID}/renders/${b}`, { method: 'PUT', body: jpg, headers: { 'X-Cam': JSON.stringify(cam) } })).status, 204);
-  fs.writeFileSync(new URL(`projects/${TID}/renders/stray.txt`, ROOT), 'x'); // not a render: not copied
+  fs.writeFileSync(homePath('projects', TID, 'renders', 'stray.txt'), 'x'); // not a render: not copied
   const twice = await Promise.all([1, 2].map(() => post(`/projects/${TID2}/copy-from/${TID}`))); // locked: one copies, one is refused
   assert.deepEqual(twice.sort(), [204, 409]);
-  assert.deepEqual(fs.readdirSync(new URL(`projects/${TID2}/renders`, ROOT)).sort(), [a, b, b.replace('.jpg', '.json')].sort());
+  assert.deepEqual(fs.readdirSync(homePath('projects', TID2, 'renders')).sort(), [a, b, b.replace('.jpg', '.json')].sort());
   const list = await (await fetch(base + `/projects/${TID2}/renders/`)).json();
   assert.deepEqual(list.map((r) => [r.file, r.cam]), [[b, cam], [a, undefined]]);
-  assert.deepEqual(fs.readFileSync(new URL(`projects/${TID2}/renders/${a}`, ROOT)), jpg);
+  assert.deepEqual(fs.readFileSync(homePath('projects', TID2, 'renders', a)), jpg);
   assert.equal(await post(`/projects/${TID2}/copy-from/${TID}`), 409); // target already has renders
-  assert.equal(fs.readdirSync(new URL(`projects/${TID2}`, ROOT)).filter((f) => f.startsWith('.')).length, 0);
+  assert.equal(fs.readdirSync(homePath('projects', TID2)).filter((f) => f.startsWith('.')).length, 0);
   assert.equal(await post(`/projects/ev/copy-from/${TID}`), 403); // the home is never a copy target
   assert.equal(await del(`/projects/${TID2}`), 204);
   assert.equal(await put(`/projects/${TID2}/renders/${a}`, jpg), 404); // a deleted project's folder never comes back
-  assert.ok(!fs.existsSync(new URL(`projects/${TID2}`, ROOT)));
+  assert.ok(!fs.existsSync(homePath('projects', TID2)));
   assert.equal(await del(`/projects/${TID}`), 204);
 });
 
-test('notes mirror: notlar/<id>/ for projects other than ev, removed with the project', async () => {
-  const dir = (f = '') => new URL(`notlar/${TID}/${f}`, ROOT);
+test('notes mirror: stored inside projects/<id>/notlar/, served via /notlar/, removed with the project', async () => {
+  const dir = (f = '') => homePath('projects', TID, 'notlar', f);
   assert.equal(await put(`/notlar/${TID}/notlar.md`, '# x'), 404); // no such project yet
   assert.equal(await put(`/projects/${TID}/plan.json`, blankPlan('Notlu', 3, 3)), 204);
   assert.equal(await put(`/notlar/${TID}/notlar.md`, '# Ev notları\n1. deneme'), 204);
@@ -138,15 +139,23 @@ test('notes mirror: notlar/<id>/ for projects other than ev, removed with the pr
   assert.deepEqual(fs.readdirSync(dir()).sort(), ['istekler.md', 'k2-abc.jpg', 'n1-abc.jpg', 'notlar.md']);
   assert.equal(fs.readFileSync(dir('notlar.md'), 'utf8'), '# Ev notları\n1. deneme');
   assert.equal(Buffer.from(await (await fetch(base + `/notlar/${TID}/n1-abc.jpg`)).arrayBuffer()).length, 3);
+  // Notes are never served directly under /projects/ (always behind token-protected /notlar/).
+  assert.equal((await globalThis.fetch(base + `/projects/${TID}/notlar/notlar.md`)).status, 404);
+  assert.equal((await fetch(base + `/projects/${TID}/notlar/notlar.md`)).status, 404);
+  // Project ev mirrors into projects/ev/notlar/ via /notlar/<file>.
+  assert.equal(await put('/notlar/notlar.md', '# ev notu'), 204);
+  assert.equal(fs.readFileSync(homePath('projects', 'ev', 'notlar', 'notlar.md'), 'utf8'), '# ev notu');
+  assert.equal(await (await fetch(base + '/notlar/notlar.md')).text(), '# ev notu');
+  assert.equal((await fetch(base + '/notlar/ev/notlar.md')).status, 404);
   for (const bad of [`/notlar/${TID}/x.txt`, `/notlar/${TID}/..%2Fx.md`, `/notlar/${TID}/a/b.md`, '/notlar/../x.md', '/notlar/%2e%2e/x.md',
     '/notlar/A-B/x.md', '/notlar/ev/notlar.md', `/notlar/${TID}/`, '/notlar/x/y.md'])
     assert.equal(await put(bad, '# x'), 400, bad);
   assert.equal(await put('/notlar/nope-missing/notlar.md', '# x'), 404);
-  assert.ok(!fs.existsSync(new URL('notlar/nope-missing', ROOT)) && !fs.existsSync(new URL('notlar/ev', ROOT)));
+  assert.ok(!fs.existsSync(homePath('projects', 'nope-missing')));
   assert.equal(await put(`/notlar/${TID}/notlar.md`, ''), 413);
   assert.equal(fs.readdirSync(dir()).filter((f) => f.startsWith('.')).length, 0);
   assert.equal(await del(`/projects/${TID}`), 204);
-  assert.ok(!fs.existsSync(dir()));
+  assert.ok(!fs.existsSync(homePath('projects', TID)));
 });
 
 test('/__version?p=<id> watches only that project plan; no ?p watches every plan', async () => {
@@ -179,13 +188,14 @@ test('access token: API, writes and notlar/ need it; ?t= sets the cookie; static
   assert.equal((await bare('/projects/ev', { method: 'DELETE' })).status, 401);
   assert.equal((await bare('/api/ai/config', { method: 'PUT', body: '{"baseUrl":"https://evil.example"}' })).status, 401);
   assert.equal((await bare('/api/ai', { headers: { 'X-Homeplot-Token': 'wrong-token-1234567890' } })).status, 401);
-  assert.ok(!fs.existsSync(new URL(`projects/${TID}`, ROOT)));
+  assert.ok(!fs.existsSync(homePath('projects', TID)));
   // read-only viewing works without it
   for (const p of ['/', '/index.html', '/src/start.js', '/tools/check-plan.mjs', '/src/plan-geo.js', '/__projects', '/__version', '/projects/ev/plan.json', '/models/models.json', '/models/preview.html', '/docs/'])
     assert.equal((await bare(p)).status, 200, p);
   // never served
   for (const p of ['/.git/config', '/.git/HEAD', '/.claude/workflows/glb.js', '/jobs/', '/__pycache__/', '/ai/config.py', '/serve.py',
-    '/tests/server.mjs', '/node_modules/three/package.json', '/projects/', '/models/', '/projects/ev/.plan.json.tmp', '/%2egit/config', '/projects/ev/x.json'])
+    '/tests/server.mjs', '/node_modules/three/package.json', '/projects/', '/models/', '/projects/ev/.plan.json.tmp', '/%2egit/config', '/projects/ev/x.json',
+    '/homeplot.db', '/token', '/config.json', '/backups/manifest.json'])
     assert.equal((await bare(p, { headers: { 'X-Homeplot-Token': TOKEN } })).status, 404, p);
   // the launcher's link: 303 to the same URL without t, the cookie authorises this browser from then on
   const r = await bare(`/?p=ev&t=${TOKEN}&ciz`);
@@ -241,14 +251,14 @@ test('names with markup or control characters are refused; parallel PUTs never b
     assert.equal(await rawPut(p, 'abc'), 400, p);
   const rs = await Promise.all(Array.from({ length: 40 }, (_, i) => put(`/projects/${TID}/plan.json`, blankPlan('P ' + i, 3 + i / 10, 3))));
   assert.deepEqual([...new Set(rs)], [204]);
-  assert.match(JSON.parse(fs.readFileSync(new URL(`projects/${TID}/plan.json`, ROOT), 'utf8')).name, /^P \d+$/);
-  assert.equal(fs.readdirSync(new URL(`projects/${TID}`, ROOT)).filter((f) => f.startsWith('.')).length, 0);
+  assert.match(JSON.parse(fs.readFileSync(homePath('projects', TID, 'plan.json'), 'utf8')).name, /^P \d+$/);
+  assert.equal(fs.readdirSync(homePath('projects', TID)).filter((f) => f.startsWith('.')).length, 0);
   const create = (body) => fetch(base + `/projects/${TID}/plan.json`, { method: 'PUT', body: JSON.stringify(body), headers: { 'If-None-Match': '*' } }).then((r) => r.status);
   assert.equal(await create(ok), 412);
   assert.equal(await del(`/projects/${TID}`), 204);
   assert.equal(await create(ok), 204);
   // a plan saved with a BOM (Notepad) is still listed, so slug() never picks its id again
-  fs.writeFileSync(new URL(`projects/${TID}/plan.json`, ROOT), '﻿' + JSON.stringify({ ...ok, name: 'Bomlu' }));
+  fs.writeFileSync(homePath('projects', TID, 'plan.json'), '﻿' + JSON.stringify({ ...ok, name: 'Bomlu' }));
   assert.ok((await (await fetch(base + '/__projects')).json()).some((p) => p.id === TID && p.name === 'Bomlu'));
   assert.equal(await del(`/projects/${TID}`), 204);
 });
@@ -279,7 +289,7 @@ test('conditional plan writes reject stale tabs and do not recreate deleted proj
     assert.equal((await update(plan, revision)).status, 412);
     assert.equal((await fetch(base + route)).status, 404);
   } finally {
-    if (fs.existsSync(new URL(`projects/${TID}`, ROOT))) await del(`/projects/${TID}`);
+    if (fs.existsSync(homePath('projects', TID))) await del(`/projects/${TID}`);
   }
 });
 
@@ -288,8 +298,30 @@ test('legacy design backup: read only, needs the token', async () => {
   assert.equal(await put(`/projects/${TID}/plan.json`, blankPlan('B', 3, 3)), 204);
   assert.equal((await fetch(base + url)).status, 404);
   assert.notEqual(await put(url, bk), 204);
-  fs.writeFileSync(new URL(`projects/${TID}/design-backup.json`, ROOT), JSON.stringify(bk));
+  fs.writeFileSync(homePath('projects', TID, 'design-backup.json'), JSON.stringify(bk));
   assert.deepEqual(await (await fetch(base + url)).json(), bk);
   assert.equal((await globalThis.fetch(base + url, { redirect: 'manual' })).status, 401);
   assert.equal(await del(`/projects/${TID}`), 204);
+});
+
+test('user AI models in HOMEPLOT_HOME overlay built-in models/ and trigger live reload', async () => {
+  const v0 = await (await fetch(base + '/__version')).text();
+  await new Promise((r) => setTimeout(r, 20));
+  const udir = homePath('models');
+  fs.mkdirSync(path.join(udir, 'src'), { recursive: true });
+  const glb = Buffer.from('glTF\x02\x00\x00\x00\x0c\x00\x00\x00');
+  fs.writeFileSync(path.join(udir, 'zz-custom.glb'), glb);
+  fs.writeFileSync(path.join(udir, 'src', 'zz-custom.mjs'), 'export const meta = {};\n');
+  fs.writeFileSync(path.join(udir, 'models.json'), JSON.stringify({
+    'zz-custom': { name: 'Özel', cat: 'Salon', w: 1, d: 1, h: 1, color: '#ffffff', glb: 'models/zz-custom.glb', ai: true },
+  }));
+  const merged = await (await fetch(base + '/models/models.json')).json();
+  assert.ok(merged['zz-custom'] && merged['zz-custom'].ai === true);
+  // Built-in catalog entries remain present alongside the user overlay.
+  const builtin = JSON.parse(fs.readFileSync(path.join(ROOT, 'models', 'models.json'), 'utf8'));
+  for (const id of Object.keys(builtin)) assert.ok(merged[id], id);
+  assert.deepEqual(Buffer.from(await (await fetch(base + '/models/zz-custom.glb')).arrayBuffer()), glb);
+  assert.equal((await fetch(base + '/models/models.json', { method: 'HEAD' })).status, 200);
+  assert.notEqual(await (await fetch(base + '/__version')).text(), v0);
+  assert.ok(!fs.existsSync(path.join(ROOT, 'models', 'zz-custom.glb')));
 });

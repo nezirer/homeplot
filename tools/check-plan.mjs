@@ -24,7 +24,7 @@ const fs = globalThis.process?.versions?.node ? await import('node:fs').catch(()
 // Item types the app knows: CATALOG keys in catalog.js (read as text: importing it needs three) + models/models.json.
 // User-added models (ids u-…) live in a browser only and are always accepted. null = unknown (no type check):
 // the browser, or nothing readable.
-export function knownTypes() {
+export function knownTypes(extraModels = []) {
   if (!fs) return null;
   const { readFileSync } = fs, out = new Set();
   try {
@@ -32,7 +32,9 @@ export function knownTypes() {
     const block = src.slice(src.indexOf('export const CATALOG = {'), src.indexOf('\n};', src.indexOf('export const CATALOG = {')));
     for (const m of block.matchAll(/^ {2}(\w+): \{/gm)) out.add(m[1]);
   } catch {}
-  try { for (const k of Object.keys(JSON.parse(readFileSync(new URL('../models/models.json', import.meta.url), 'utf8')))) out.add(k); } catch {}
+  for (const p of [new URL('../models/models.json', import.meta.url), ...extraModels]) {
+    try { for (const k of Object.keys(JSON.parse(readFileSync(p, 'utf8')))) out.add(k); } catch {}
+  }
   return out.size ? out : null;
 }
 
@@ -253,6 +255,8 @@ if (fs && globalThis.process.argv[1] && import.meta.url === (await import('node:
   try { text = readFileSync(file, 'utf8'); } catch (e) { out({ ok: false, errors: [`cannot read ${file}: ${e.code || e.message}`], warnings: [] }, 2); }
   let plan;
   try { plan = JSON.parse(text.replace(/^﻿/, '')); } catch (e) { out({ ok: false, errors: [`not valid JSON: ${e.message}`], warnings: [] }, 1); }
-  const r = checkPlan(plan);
+  const extraModels = [];
+  for (let i = 3; i < process.argv.length; i++) if (process.argv[i] === '--models' && process.argv[i + 1]) extraModels.push(process.argv[++i]);
+  const r = checkPlan(plan, { types: knownTypes(extraModels) });
   out(r, r.ok ? 0 : 1);
 }

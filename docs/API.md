@@ -22,9 +22,12 @@ else **401**. Reading the app, plans, renders, `/__projects` and `/__version` st
 ## Static files
 
 Only an allow-list is served: files in the repo root with `.html .js .mjs .css .md .json .svg .png .ico .txt`,
-everything under `assets/`, `models/`, `docs/`, the scripts in `tools/` (the page imports `tools/check-plan.mjs`), `projects/<id>/plan.json`, `projects/<id>/renders/<render>` (+ its `.json`)
-and `notlar/` (token). Any path segment starting with `.` (`.git`, `.claude`, temp files), `jobs/`, `tests/`, `ai/`,
-`node_modules/`, `__pycache__/`, `serve.py` and folder listings are 404. Every response carries `X-Frame-Options: DENY`,
+everything under `assets/`, `models/` (with AI-generated models from `<home>/models/` overlaid onto built-in `models/`,
+and `/models/models.json` merged), `docs/`, the scripts in `tools/` (the page imports `tools/check-plan.mjs`),
+`projects/<id>/plan.json`, `projects/<id>/renders/<render>` (+ its `.json`) (from `<home>/projects/`) and `notlar/`
+(token, backed by `<home>/projects/<id>/notlar/`). Any path segment starting with `.` (`.git`, `.claude`, temp files),
+`jobs/`, `tests/`, `ai/`, `node_modules/`, `__pycache__/`, `serve.py`, private data-home files (`homeplot.db`, `token`,
+`config.json`, `assets/`, `backups/`) and folder listings are 404. Every response carries `X-Frame-Options: DENY`,
 `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and a `Content-Security-Policy` (`script-src 'self'
 https://cdn.jsdelivr.net` + the sha256 of each inline `<script>` of the page, computed when the page is served;
 `object-src 'none'`, `base-uri 'none'`, `frame-ancestors 'none'`). So: no inline event handlers (`onclick="…"`) and no
@@ -38,7 +41,7 @@ https://cdn.jsdelivr.net` + the sha256 of each inline `<script>` of the page, co
 | GET | `/projects/<id>/plan.json` | the plan with a strong `ETag` for its current contents |
 | PUT | `/projects/<id>/plan.json` | create or replace a plan. Body = plan JSON (≤ 2 MB) with `name`, `wallH` (1-10), `faceWalls`, `openings`, `rooms`, `defaultItems`; the plan name and every room name (`rooms[i][0]`) 1-80 characters without `<`, `>` or control characters; written atomically (unique temp file, one writer per project), one row per line. Header `If-None-Match: *` = create only: 412 when the plan exists or the id still has stored data. Header `If-Match: <ETag>` = update only if the plan still matches that revision, otherwise 412. A successful write returns the saved revision in `ETag`. Unconditional writes remain available for existing API clients. 400 bad JSON/plan or Content-Length, 413 size |
 | GET | `/projects/<id>/design-backup.json` | legacy design copy written by older versions (token needed; gitignored; 404 = none). The app only reads it for the import into server storage |
-| DELETE | `/projects/<id>` | removes SQLite project data, photo links, the project folder and its `notlar/<id>/` (403 for `ev`, 404 unknown) |
+| DELETE | `/projects/<id>` | removes SQLite project data, photo links and the `<home>/projects/<id>/` folder including its renders and `notlar/` (403 for `ev`, 404 unknown) |
 | POST | `/projects/<new>/copy-from/<src>` | copies design variants, shared data, photo links and renders into new (both plans must exist; 403 target `ev`, 409 target has data or renders, 507 disk) |
 
 Plan format: see `CLAUDE.md` → Projects. Coordinates in metres, +y up on the plan.
@@ -82,6 +85,9 @@ Storage failures return 500 or 507 for insufficient space.
 
 ## Notes mirror
 
+Stored inside `<home>/projects/<id>/notlar/` (including `ev` in `<home>/projects/ev/notlar/`) and served only with the
+access token:
+
 | Method | Path | Does |
 |---|---|---|
 | PUT | `/notlar/<file>` | project `ev`: `notlar.md`, `istekler.md`, `n<id>-*.jpg`, `k<id>-*.jpg` (≤ 15 MB) |
@@ -89,8 +95,8 @@ Storage failures return 500 or 507 for insufficient space.
 
 ## Live reload
 
-`GET /__version?p=<id>` returns a number that changes when code, models or that project's plan change. The page polls
-it while live reload is enabled. Without `?p`, every project's plan counts.
+`GET /__version?p=<id>` returns a number that changes when code, built-in or user `<home>/models/`, or that project's
+plan change. The page polls it while live reload is enabled. Without `?p`, every project's plan counts.
 
 ## Request checks (every endpoint)
 
@@ -130,10 +136,9 @@ Design: `ARCHITECTURE.md` → AI runners. Code: `ai/` (`config.py` keys and sett
   `gemini` checks `agy --version` and the required `agy --help` flags (env `HOMEPLOT_GEMINI` overrides the executable).
   `claude-code` = `shutil.which('claude')` answers `claude --version` (env `HOMEPLOT_CLAUDE` = another executable).
 - **Queue:** background threads: up to 2 `model-from-request` jobs at the same time (`MODEL_WORKERS`), other kinds one at a time
-  and without waiting for drawings. Each job is written to `jobs/<id>/` (gitignored, mode 0700
-  where the OS has modes; env `HOMEPLOT_JOBS_DIR` = another folder): `job.json`, `input.json`, its images, the model
-  answers (`answer-<n>.txt`) or what Claude wrote (`answer.json`, `model.mjs`, `plan-after.json`). Older than the last 50
-  are removed. While a job installs its output, `job.json` carries `pending: { project | model }`; a cancel that comes
+  and without waiting for drawings. Each job is written to `<home>/jobs/<id>/` (mode 0700 where the OS has modes; env
+  `HOMEPLOT_JOBS_DIR` = another folder): `job.json`, `input.json`, its images, the model answers (`answer-<n>.txt`) or
+  what Claude wrote (`answer.json`, `model.mjs`, `plan-after.json`). Older than the last 50 are removed. While a job installs its output, `job.json` carries `pending: { project | model }`; a cancel that comes
   after the install, or a restart that finds the job still queued/running, removes that project / model again (the job
   is `failed` after a restart). Ids: `<yyyymmdd>-<hhmmss>-<6 random>` (`^[a-z0-9-]{6,40}$`, random from `secrets`).
 - **api runner:** redirects are never followed (the job fails with "provider redirected to …; refusing to send the

@@ -30,11 +30,13 @@ from ai import claude_code as ai_claude, config as ai_config, jobs as ai_jobs, s
 from ai.files import lock_for, project_lock, write_atomic  # shared with ai/jobs.py: one lock per project for every plan write
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-NOTES = os.path.join(ROOT, 'notlar')
+DATA_HOME = os.path.abspath(ai_config.home())
+PROJECTS = os.path.join(DATA_HOME, 'projects')
+USER_MODELS = os.path.join(DATA_HOME, 'models')
 NAME = re.compile(r'^[A-Za-z0-9_-]{1,80}\.(jpg|md)$')
 MAX = 15 * 1024 * 1024
-PROJECTS = os.path.join(ROOT, 'projects')
 PID = re.compile(r'^[a-z0-9-]{2,40}$')
+USER_MODEL_FILE = re.compile(r'^(?:[a-z0-9-]{1,64}\.glb|src/[a-z0-9-]{1,64}\.mjs)$')
 PLAN_PUT = re.compile(r'^/projects/([a-z0-9-]{2,40})/plan\.json$')
 DESIGN_BK = re.compile(r'^/projects/([a-z0-9-]{2,40})/design-backup\.json$')
 PLAN_DEL = re.compile(r'^/projects/([a-z0-9-]{2,40})$')
@@ -129,6 +131,52 @@ def load_token():
             return t
         time.sleep(0.05)  # the other server is still writing it
     sys.exit(f'{p}: cannot read the access token')
+
+
+def notes_folder(pid=HOME):
+    return os.path.join(PROJECTS, pid, 'notlar')
+
+
+def merged_models_json():
+    """Built-in models/models.json overlaid with AI-generated models in <home>/models/models.json."""
+    merged = {}
+    for folder in (os.path.join(ROOT, 'models'), USER_MODELS):
+        path = os.path.join(folder, 'models.json')
+        try:
+            with open(path, encoding='utf-8-sig') as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                merged.update(data)
+        except (OSError, ValueError):
+            pass
+    return (json.dumps(merged, indent=2, ensure_ascii=False) + '\n').encode('utf-8')
+
+
+def resolve_static(path):
+    """Maps data-backed static routes (projects/, notlar/, models/) to (fs_path, allowed_root).
+    Returns None for normal app files under ROOT, or False for disallowed paths."""
+    rel = urllib.parse.unquote(path)
+    parts = [x for x in rel.split('/') if x]
+    if not parts:
+        return None
+    if parts[0] == 'projects':
+        return os.path.join(PROJECTS, *parts[1:]), os.path.realpath(PROJECTS)
+    if parts[0] == 'notlar':
+        if len(parts) == 2 and NAME.match(parts[1]):
+            folder = notes_folder(HOME)
+            return os.path.join(folder, parts[1]), os.path.realpath(folder)
+        if len(parts) == 3 and PID.match(parts[1]) and parts[1] != HOME and NAME.match(parts[2]):
+            folder = notes_folder(parts[1])
+            return os.path.join(folder, parts[2]), os.path.realpath(folder)
+        return False
+    if parts[0] == 'models' and len(parts) >= 2:
+        sub = '/'.join(parts[1:])
+        if USER_MODEL_FILE.fullmatch(sub):
+            cand = os.path.join(USER_MODELS, *parts[1:])
+            if os.path.isfile(cand):
+                return cand, os.path.realpath(USER_MODELS)
+        return os.path.join(ROOT, 'models', *parts[1:]), os.path.realpath(os.path.join(ROOT, 'models'))
+    return None
 
 
 def static_ok(path):
@@ -330,7 +378,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def __init__(self, *a, **k):
         self.csp = None
+        self._mapped_path = None
         super().__init__(*a, directory=ROOT, **k)
+
+    def translate_path(self, path):
+        if self._mapped_path is not None:
+            return self._mapped_path
+        return super().translate_path(path)
 
     def end_headers(self):
         self.send_header('Cache-Control', 'no-store')
@@ -354,6 +408,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def send_head(self):
         """Static files: only the allow-list; HTML gets its CSP with the hashes of its inline scripts."""
+        self._mapped_path = None
         path = self.path.split('?', 1)[0].split('#', 1)[0]
         ok = static_ok(path)
         if not ok:
@@ -362,16 +417,31 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if ok == 'private' and not self.authed():
             self.send_error(401, 'not connected')
             return None
-        fs = self.translate_path(self.path)
-        real, root = os.path.realpath(fs), os.path.realpath(ROOT)
-        private = os.path.realpath(STORE.folder)
-        if real == private or real.startswith(private + os.sep) or (real != root and not real.startswith(root + os.sep)):
-            self.send_error(404, 'File not found')  # a symlink out of the folder
+        mapped = resolve_static(path)
+        if mapped is False:
+            self.send_error(404, 'File not found')
             return None
+        if mapped is not None:
+            fs, allowed = mapped
+            real = os.path.realpath(fs)
+            if not real.startswith(allowed + os.sep):
+                self.send_error(404, 'File not found')  # a symlink out of the allowed data folder
+                return None
+            self._mapped_path = fs
+        else:
+            fs = super().translate_path(self.path)
+            real, root = os.path.realpath(fs), os.path.realpath(ROOT)
+            private = os.path.realpath(STORE.folder)
+            if real == private or real.startswith(private + os.sep) or (real != root and not real.startswith(root + os.sep)):
+                self.send_error(404, 'File not found')  # a symlink out of the folder
+                return None
         page = os.path.join(fs, 'index.html') if os.path.isdir(fs) else fs
         if page.endswith('.html') and os.path.isfile(page):
             self.csp = csp(page)
-        return super().send_head()
+        try:
+            return super().send_head()
+        finally:
+            self._mapped_path = None
 
     def list_directory(self, path):
         self.send_error(404, 'File not found')  # no folder listings
@@ -400,7 +470,22 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         for k, v in (headers or {}).items():
             self.send_header(k, v)
         self.end_headers()
-        self.wfile.write(body)
+        if self.command != 'HEAD':
+            self.wfile.write(body)
+
+    def do_HEAD(self):
+        path = self.path.split('?', 1)[0]
+        if path == '/models/models.json':
+            return self.send_body(200, merged_models_json(), 'application/json')
+        m = PLAN_PUT.match(path)
+        if m:
+            try:
+                with open(os.path.join(PROJECTS, m[1], 'plan.json'), 'rb') as f:
+                    body = f.read()
+            except OSError:
+                return self.send_error(404, 'no such plan')
+            return self.send_body(200, body, 'application/json', plan_etag(body))
+        super().do_HEAD()
 
     def parse_request(self):
         """Runs for every request (any method): Host must be this server; a writing request's Origin too."""
@@ -590,9 +675,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.send_error(404, 'unknown API path')
         if self.path == '/__projects':
             return self.send_json(200, project_list())
+        if path == '/models/models.json':
+            return self.send_body(200, merged_models_json(), 'application/json')
         m = VERSION.match(self.path)
-        if m:  # live reload: newest mtime of the app's code files (root + src/), models/ and the plan.json of ?p=<id> (no ?p: every project's)
-            dirs = [ROOT, os.path.join(ROOT, 'src'), os.path.join(ROOT, 'models')]
+        if m:  # live reload: newest mtime of app code (root + src/), built-in + user models/ and ?p=<id> plan.json
+            dirs = [ROOT, os.path.join(ROOT, 'src'), os.path.join(ROOT, 'models'), USER_MODELS]
             files = [e for d in dirs if os.path.isdir(d) for e in os.scandir(d)]
             ids = [m[1]] if m[1] else []
             if not m[1] and os.path.isdir(PROJECTS):
@@ -780,9 +867,6 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                         os.rename(trash, folder)
                     raise
                 shutil.rmtree(trash)
-            notes = os.path.join(NOTES, m[1])  # its notes mirror (never ev's: ev uses notlar/ itself)
-            if os.path.isdir(notes) and not os.path.islink(notes):
-                shutil.rmtree(notes)
         self.send_response(204)
         self.end_headers()
 
@@ -812,15 +896,18 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return self.send_error(400, 'ev mirrors into notlar/ itself')
             if not has_plan(m[1]):
                 return self.send_error(404, 'no such project')
-            folder, name = os.path.join(NOTES, m[1]), m[2]
+            folder, name = notes_folder(m[1]), m[2]
         else:
-            folder, name = NOTES, path.removeprefix('/notlar/')
+            name = path.removeprefix('/notlar/')
             if not path.startswith('/notlar/') or not NAME.match(name):
                 return self.send_error(400, 'bad name')
+            folder = notes_folder(HOME)
         size = self.body_size(MAX)
         if size is None:
             return
-        if folder != NOTES and os.path.islink(folder):
+        if not m and not has_plan(HOME):
+            return self.send_error(404, 'no such project')
+        if os.path.islink(folder):
             return self.send_error(400, 'bad folder')
         body = self.rfile.read(size)
         with lock_for(('notes', folder)):
@@ -854,7 +941,7 @@ def is_homeplot(port):
 
 
 def main(argv):
-    global JOBS, TOKEN, STORE, BACKUPS
+    global JOBS, TOKEN, STORE, BACKUPS, DATA_HOME, PROJECTS, USER_MODELS
     args = [a for a in argv if not a.startswith('--')]
     port = int(args[0]) if args else 8780
     TOKEN = load_token()
@@ -873,10 +960,14 @@ def main(argv):
             return 0
         raise
     STORE = storage.Storage(ai_config.home(), ROOT)
+    DATA_HOME = str(STORE.home)
+    PROJECTS = str(STORE.projects)
+    USER_MODELS = str(STORE.models)
     BACKUPS = Backups(STORE)
     project_files.configure_storage(STORE.lock, BACKUPS.daily, STORE.project_ids)
-    JOBS = ai_jobs.Manager(ROOT, valid_plan, dump_plan)  # after the bind: a second start must not touch the first one's jobs
+    JOBS = ai_jobs.Manager(ROOT, valid_plan, dump_plan, data_dir=DATA_HOME)  # after the bind: a second start must not touch the first one's jobs
     print(f'Homeplot: {url}  (Ctrl+C to stop)')
+    print(f'Data folder: {DATA_HOME}')
     print(f'Open this link once in each browser to connect it (it holds your access token, keep it private):\n  {link}')
     if '--open' in argv:
         webbrowser.open(link)
