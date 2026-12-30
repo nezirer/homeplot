@@ -27,7 +27,7 @@ const markSeen = (ids) => {
 const seenBefore = Object.entries(readSeen()).filter(([, t]) => Date.now() - t > 30e3).map(([id]) => id);
 const retries = new Map(); // job id -> the plan-from-image inputs (images, hint, scale) this page sent, for "Yeniden dene"
 let retryHook = null; // start.js: (inputs) => reopens the new-project dialog with them
-const DEFAULTS = { runner: null, model: null }; // "Varsayılanlara dön" (null = server default); provider and address stay: changing them drops the stored key
+const DEFAULTS = { runner: null, model: null, reviewRounds: null }; // "Varsayılanlara dön" (null = server default); provider and address stay: changing them drops the stored key
 
 let info = null, infoP = null, page = 'app', project = null, flash = () => {};
 let runnerChange = null;
@@ -87,6 +87,7 @@ function initSettings() {
       n.focus(); n.click();
     };
   });
+  $('#aiReviewRounds').onchange = (e) => put({ reviewRounds: Number(e.target.value) });
   $('#aiProvider').onchange = (e) => put({ provider: e.target.value });
   $('#aiBase').onchange = (e) => put({ baseUrl: e.target.value.trim() });
   $('#aiModel').onchange = (e) => put({ model: e.target.value.trim() });
@@ -142,6 +143,7 @@ function renderSettings(i) {
   gmi.className = gemini?.available ? 'ok' : i ? 'bad' : '';
   $('#aiApiInfo').textContent = !i ? 'Claude Code, Codex, Gemini veya bir sağlayıcının API anahtarıyla çalışır.'
     : api?.configured ? `API hazır${c.model ? ': ' + c.model : ''}.` : 'API için anahtar gerekli (aşağıda).';
+  $('#aiReviewRounds').value = c.reviewRounds ?? 1;
   const prov = $('#aiProvider'); prov.value = c.provider || 'anthropic';
   const base = $('#aiBase'), model = $('#aiModel');
   base.placeholder = BASE_HINT[prov.value] || '';

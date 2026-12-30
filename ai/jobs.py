@@ -16,7 +16,6 @@ REFERENCE_FILE = re.compile(r'^(?:photo|request)-[1-8]\.(?:jpg|png|webp)$')
 KINDS = ('plan-from-image', 'model-from-request', 'fix-notes')
 NOTES_MAX, NOTE_PHOTOS = 50000, 12  # fix-notes input: the notes text and photos the browser sends
 NOTE_PHOTO = re.compile(r'^n\d+-[A-Za-z0-9_-]{0,80}\.jpg$')
-REVIEW_ROUNDS = 2  # model-from-request: render + compare + fix rounds after the first build (ai/render.py)
 MODEL_DEADLINE = 120  # seconds for a whole model-from-request job (draw + review); env HOMEPLOT_MODEL_DEADLINE (tests)
 TIMEOUT_ERROR = 'model time limit exceeded'  # job.error; ai-ui-logic.js errorText turns it into Turkish
 IMAGE_MAX = 7 * 1024 * 1024  # 4 images as base64 (4 x 9.4 MB) stay under serve.py JOBS_MAX (40 MB)
@@ -431,26 +430,30 @@ class Manager:
                                   or not isinstance(model, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:/+@-]{0,199}', model)):
             raise BadInput('model requires a drawing runner and a valid model identifier')
         files, clean = getattr(self, 'check_' + kind.replace('-', '_'))(project, inp)
-        status, c = self.runners()
+        c = config.load()
         runner = body.get('runner') or c.get('runner')
-        cli = next((r for r in config.CLI_RUNNERS if status[r]['available']), config.CLI_RUNNERS[0])
         if kind == 'fix-notes':
             if body.get('runner') == 'api':
                 raise BadInput('fix-notes runs on Claude Code, Codex or Gemini only')
-            runner = runner if runner in config.CLI_RUNNERS else cli
+            if runner == 'api':
+                runner = None
+        elif runner not in config.RUNNERS and config.api_configured(c):
+            runner = 'api'
         if runner not in config.RUNNERS:
-            runner = 'api' if status['api']['configured'] else cli
-        if runner == 'api' and not status['api']['configured']:
+            probes = {'claude-code': claude_code.status, 'codex': codex_cli.status, 'gemini': gemini_cli.status}
+            runner = next((r for r in config.CLI_RUNNERS if probes[r]()['available']), config.CLI_RUNNERS[0])
+        if runner == 'api' and not config.api_configured(c):
             raise Unavailable('the model API is not set up (no API key)')
-        if runner == 'claude-code' and not status['claude-code']['available']:
+        if runner == 'claude-code' and not claude_code.status()['available']:
             raise Unavailable('Claude Code (the `claude` command) is not installed or does not start')
-        if runner == 'codex' and not status['codex']['available']:
+        if runner == 'codex' and not codex_cli.status()['available']:
             raise Unavailable('Codex CLI is not installed or does not support the required flags')
-        if runner == 'gemini' and not status['gemini']['available']:
+        if runner == 'gemini' and not gemini_cli.status()['available']:
             raise Unavailable('Gemini CLI is not installed or does not support the required flags')
         jid = time.strftime('%Y%m%d-%H%M%S-') + ''.join(secrets.choice(string.ascii_lowercase + string.digits) for _ in range(6))
         j = {'id': jid, 'kind': kind, 'project': project, 'runner': runner, 'state': 'queued', 'created': now_ms(), 'log': []}
         if kind == 'model-from-request':
+            j['reviewRounds'] = config.review_rounds(c) if files else 0
             if model:
                 j['model'] = model
             for key in ('request', 'requestKey', 'referenceModel'):
@@ -1130,7 +1133,7 @@ class Manager:
         if not shutil.which('node'):
             raise RuntimeError('Node.js (`node`) is needed to export a model; install it from nodejs.org')
         built = {}
-        steps = 3 + 2 * REVIEW_ROUNDS  # draw, build, (render + review) per round, install
+        steps = 3 + 2 * j['reviewRounds']  # draw, build, (render + review) per round, install
         self.progress(jid, 'draw', 1, steps)
 
         def build(src):
@@ -1210,26 +1213,27 @@ class Manager:
         shutil.rmtree(os.path.join(d, 'build'), ignore_errors=True)
 
     def review_model(self, j, priv, values, kit, photos, built, build, fixture):
-        """Up to REVIEW_ROUNDS rounds: render the current build (ai/render.py), show it beside the photos, take a corrected
+        """For each visual review: render the current build (ai/render.py), show it beside the photos, take a corrected
         source. A round that changes nothing, a render that fails or a fix that does not build ends the rounds; the last
         good build stays in `built`. Never fails the job."""
         jid, d, cli = j['id'], os.path.join(self.dir, j['id']), j['runner'] in config.CLI_RUNNERS
         mid = values['MODEL_ID']
-        for rnd in range(1, REVIEW_ROUNDS + 1):
+        rounds = j['reviewRounds']
+        for rnd in range(1, rounds + 1):
             self.check_cancel(priv)
             if priv['deadline'] - time.monotonic() < priv['limit'] / 4:  # a round needs a render and a model call
                 self.log(jid, f'review {rnd} skipped: not enough time left, keeping the previous model')
                 return
-            png, steps = f'render-{rnd}.png', 3 + 2 * REVIEW_ROUNDS
-            self.progress(jid, 'render', 1 + 2 * rnd, steps, round=rnd, rounds=REVIEW_ROUNDS)
+            png, steps = f'render-{rnd}.png', 3 + 2 * rounds
+            self.progress(jid, 'render', 1 + 2 * rnd, steps, round=rnd, rounds=rounds)
             why = render.render(built['glb'], os.path.join(d, png), cancelled=lambda: self.stop(priv))
             self.check_cancel(priv)
             if why:
                 self.log(jid, f'review skipped: {why}')
                 return
-            self.log(jid, f'review {rnd}/{REVIEW_ROUNDS}: comparing the render with the photos')
-            self.progress(jid, 'review', 2 + 2 * rnd, steps, round=rnd, rounds=REVIEW_ROUNDS)
-            rv = {**values, 'ROUND': rnd, 'ROUNDS': REVIEW_ROUNDS, 'RENDER': png, 'SOURCE': built['src']}
+            self.log(jid, f'review {rnd}/{rounds}: comparing the render with the photos')
+            self.progress(jid, 'review', 2 + 2 * rnd, steps, round=rnd, rounds=rounds)
+            rv = {**values, 'ROUND': rnd, 'ROUNDS': rounds, 'RENDER': png, 'SOURCE': built['src']}
             try:
                 if cli:
                     rv['OUTPUT'] = (f'The work folder holds the photos, {png}, the current source as {mid}.mjs and, read-only for '
