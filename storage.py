@@ -115,7 +115,7 @@ def save(db, pid, data):
         state = state.copy()
         for key in ('notes', 'requests'):
             if key in state:
-                require(isinstance(state[key], list))
+                require(isinstance(state[key], list) and all(isinstance(n, dict) for n in state[key]))
                 values = state.pop(key)
                 if v['id'] == 'main':
                     shared[key] = values
@@ -133,7 +133,7 @@ def save(db, pid, data):
 def copy_project(db, src, dst):
     require(not db.execute('SELECT 1 FROM projects WHERE id=?', (dst,)).fetchone(), 'target has data', 409)
     data, rev = read(db, src)
-    if rev == '0':
+    if rev == '0' and not db.execute('SELECT 1 FROM photos WHERE project=?', (src,)).fetchone():
         return
     if data['designs']:
         save(db, dst, data)

@@ -27,7 +27,7 @@ export async function transfer(id, etag, source, data, pictures, models) {
 function choose(sources, photos, models) {
   return new Promise((resolve) => {
     const dialog = document.createElement('dialog'), form = document.createElement('form');
-    dialog.className = 'ask-dialog'; form.method = 'dialog';
+    dialog.className = 'ask-dialog migration'; form.method = 'dialog';
     dialog.setAttribute('aria-label', 'Eski kayıtları aktar');
     const add = (tag, textContent) => form.append(Object.assign(document.createElement(tag), { textContent }));
     add('h3', 'Eski kayıtları aktar');
@@ -50,13 +50,34 @@ export async function offerMigration(id, ask, force = false) {
   if (r.status === 401 && !force) return;
   if (!r.ok) throw new Error('Sunucudaki tasarım okunamadı.');
   const server = await r.json(), key = 'ev-migrated:' + server.scope + ':' + id;
-  if (!force && server.migrated && localStorage.getItem(key)) return;
-  const browser = snapshot(localStorage, id);
+  try { if (!force && server.migrated && localStorage.getItem(key)) return; } catch {}
+  try {
+    return await scanLegacy(id, server, key, r.headers.get('etag'), ask, force);
+  } catch (error) {
+    if (force || !await ask(error.message + ' Eski kayıtlar korundu. Aktarmadan devam edilsin mi?', { confirmLabel: 'Devam et' })) throw error;
+    return false;
+  }
+}
+
+async function scanLegacy(id, server, key, etag, ask, force) {
+  let browser;
+  try { browser = snapshot(localStorage, id); }
+  catch {
+    if (!await ask('Tarayıcı kaydı okunamadı. Diğer kaynaklar kontrol edilsin mi?')) return false;
+    browser = { designs: {} };
+  }
   const [photos, models, response] = await Promise.all([
     legacyPhotos(keys(id).photos), legacyModels(), fetch('projects/' + id + '/design-backup.json'),
   ]);
   if (!response.ok && response.status !== 404) throw new Error('Eski yedek okunamadı.');
-  const backup = response.ok ? await response.json() : null;
+  let backup;
+  if (response.ok) {
+    try { backup = await response.json(); } catch {}
+    if (backup?.format !== 'homeplot-design-backup-1' || !backup.designs?.main) {
+      if (!await ask('Dosya yedeği okunamadı. Diğer kaynaklar kontrol edilsin mi?')) return false;
+      backup = null;
+    }
+  }
   const sources = {};
   if (server.index || photos.length || models.length) sources.server = ['Sunucuyu koru ve dosyaları aktar', server];
   if (browser.designs.main) sources.browser = ['Bu tarayıcı', browser];
@@ -66,9 +87,9 @@ export async function offerMigration(id, ask, force = false) {
     return;
   }
   const source = await choose(sources, photos.length, models.length);
-  if (!source) return;
-  if (source !== 'server' && server.index && !await ask('Sunucudaki tüm tasarımlar seçtiğin kayıtla değiştirilsin mi?', { confirmLabel: 'Değiştir' })) return;
-  await transfer(id, r.headers.get('etag'), source, sources[source][1], photos, models);
+  if (!source) return false;
+  if (source !== 'server' && server.index && !await ask('Sunucudaki tüm tasarımlar seçtiğin kayıtla değiştirilsin mi?', { confirmLabel: 'Değiştir' })) return false;
+  await transfer(id, etag, source, sources[source][1], photos, models);
   try { localStorage.setItem(key, '1'); } catch {}
   return true;
 }

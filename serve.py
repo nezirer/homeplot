@@ -347,7 +347,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return None
         fs = self.translate_path(self.path)
         real, root = os.path.realpath(fs), os.path.realpath(ROOT)
-        if real != root and not real.startswith(root + os.sep):
+        private = os.path.realpath(STORE.folder)
+        if real == private or real.startswith(private + os.sep) or (real != root and not real.startswith(root + os.sep)):
             self.send_error(404, 'File not found')  # a symlink out of the folder
             return None
         page = os.path.join(fs, 'index.html') if os.path.isdir(fs) else fs

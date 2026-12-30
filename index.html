@@ -494,6 +494,11 @@
   #clearBadge[hidden] { display: none; }
   #crosshair { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: rgba(255,255,255,.9); box-shadow: 0 0 0 1px rgba(0,0,0,.4); pointer-events: none; }
   .ask-dialog { max-width: min(440px, calc(100vw - 32px)); border: 1px solid var(--line); border-radius: 12px; padding: 20px; background: var(--panel); color: var(--ink); box-shadow: 0 12px 48px rgba(0,0,0,.28); }
+  .migration form { display: grid; gap: 10px; }
+  .migration h3, .migration form p { margin: 0; }
+  .migration button { white-space: normal; text-align: left; line-height: 1.5; }
+  #setp-storage .set, #setp-storage .row { flex-wrap: wrap; }
+  #backupList { max-width: 100%; }
   .ask-dialog::backdrop { background: rgba(15,17,20,.5); } .ask-dialog p { margin: 0 0 16px; white-space: pre-wrap; } .ask-dialog input { width: 100%; margin-bottom: 16px; } .ask-dialog .row { justify-content: flex-end; }
   #cameraMenu { position: absolute; right: 0; bottom: calc(100% + 8px); min-width: 160px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 4px 16px rgba(0,0,0,.16); }
   #cameraMenu[hidden] { display: none; } #cameraMenu button { display: block; width: 100%; text-align: left; border: 0; box-shadow: none; }
@@ -1010,14 +1015,14 @@
         <div id="catChips"></div>
         <div id="catalog"></div>
         <label id="umOpen" style="display:block;margin-top:8px;cursor:pointer">+ Model ekle (.glb)<input id="umFile" type="file" accept=".glb,model/gltf-binary" hidden></label>
-        <div class="row" style="margin-top:6px"><button id="umExport" title="Bu tarayıcıdaki kendi modellerini tek dosyaya yedekle">Modelleri dışa aktar</button><label class="btn" title="Model yedeğini bu tarayıcıya yükle">Modelleri içe aktar<input id="umImport" type="file" accept=".json,application/json" hidden></label></div>
+        <div class="row" style="margin-top:6px"><button id="umExport" title="Kendi modellerini tek dosyaya yedekle">Modelleri dışa aktar</button><label class="btn" title="Model yedeğini kataloğa yükle">Modelleri içe aktar<input id="umImport" type="file" accept=".json,application/json" hidden></label></div>
         <div id="umModal" hidden><div id="umBox" role="dialog" aria-label="Model ekle"><header><h2>Model ekle</h2><button class="x" aria-label="Kapat">✕</button></header>
           <div class="reqf">
             <input id="umName" placeholder="Ad" aria-label="Ad">
             <select id="umCat" aria-label="Oda"></select>
             <div class="row"><input id="umW" type="number" min="1" aria-label="En (cm)"><input id="umD" type="number" min="1" aria-label="Derinlik (cm)"><input id="umH" type="number" min="1" aria-label="Yükseklik (cm)"><small>cm · en × derinlik × yükseklik</small></div>
             <small id="umMsg" role="alert" style="color:#b3261e"></small>
-            <small style="color:var(--mute)">Model yalnızca bu tarayıcıda saklanır; başka tarayıcıya "Modelleri dışa aktar" ile taşı.</small>
+            <small style="color:var(--mute)">Model bu bilgisayarda saklanır ve tüm projelerde kullanılabilir.</small>
             <button id="umSave">Kaydet</button>
           </div></div></div>
       </details>

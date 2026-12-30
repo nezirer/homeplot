@@ -54,7 +54,7 @@ const VIEW = Math.min(18, Math.max(6, BOX[1] - BOX[0] + 2, BOX[3] - BOX[2] + 2))
 const KEYS = projectKeys(PROJECT), STORE = KEYS.store; // project 'ev': the original keys (ev-tasarim-v1, ev-variants)
 const designStorage = await openDesign(PROJECT, ask,
   (data) => downloadBlob(PROJECT + '-kurtarma.json', new Blob([JSON.stringify(data)], { type: 'application/json' })),
-  () => { syncNotesFile(); syncReqFile(); });
+  () => { if (uiUp) { syncNotesFile(); syncReqFile(); } });
 const variants = variantStore(() => designStorage, STORE, KEYS.index); // active design variant's key; just STORE without variants
 
 // ---------- state ----------
@@ -120,7 +120,7 @@ function persist() {
     console.error('save failed', err);
     problem = err instanceof VariantConflict
       ? 'Bu tasarım başka bir sekmede değişti; buradaki değişiklikler kaydedilmedi. ⋯ → Tasarımı dışa aktar ile indir, sonra sayfayı yenile.'
-      : 'Tasarım kaydedilemedi (tarayıcı depolaması dolu ya da kapalı). ⋯ → Tasarımı dışa aktar ile indir.';
+      : 'Tasarım kaydedilemedi. ⋯ → Tasarımı dışa aktar ile indir.';
   }
   const was = saveProblem;
   saveProblem = problem; window.evUnsaved = !!problem;
@@ -1408,7 +1408,7 @@ function restore(from, to) {
   persist();
   applyAll(); onSaved(); // same hooks as save(): lamps, undo buttons, notlar.md / istekler.md mirror
   const gone = missing() - before; // items of a user GLB deleted since came back: kept in the save, not shown
-  if (gone > 0) flash(`${gone} eşyanın modeli bu tarayıcıda yok (silinmiş); görünmüyor. Modeli yeniden eklersen geri gelir.`);
+  if (gone > 0) flash(`${gone} eşyanın modeli katalogda yok; görünmüyor. Modeli yeniden eklersen geri gelir.`);
 }
 const undoStructure = () => structure.undoOrder() > (history.at(-1)?.order ?? 0);
 const redoStructure = () => structure.redoOrder() < (future.at(-1)?.order ?? Infinity);
@@ -2086,10 +2086,9 @@ async function copyNotes() {
   try { await navigator.clipboard.writeText(notesText()); flash('Notlar panoya kopyalandı — sohbete yapıştırabilirsin.'); }
   catch { flash('Pano erişimi yok; Dışa aktar ile JSON indirebilirsin.'); }
 }
-// Photos live in IndexedDB (localStorage is ~5 MB and every save is copied into undo history); notes keep ids only.
+// Notes keep photo ids. The server retains removed photos for undo.
 // shortcut: photos are not part of Dışa aktar JSON and removed photos stay in the DB (so undo works); add a sweep if it grows.
 // With serve.py running, photos and a readable notes list are also mirrored to the project's notlar/ folder.
-// On a plain static server the PUTs fail and everything stays browser-only.
 // Only the user's own tab (localhost) mirrors: a 127.0.0.1 test tab would overwrite notlar/ with its test notes.
 // Project 'ev' (the user's home) mirrors into notlar/ itself, any other project into notlar/<id>/ (same file names).
 const NOTES_DIR = PROJECT === HOME ? 'notlar/' : `notlar/${PROJECT}/`, MIRROR = location.hostname === 'localhost';
@@ -2106,7 +2105,9 @@ let notesTimer = 0;
 function syncNotesFile() {
   clearTimeout(notesTimer);
   if (MIRROR && !notes().length) mirrorQ.intend('notlar.md'); // survives closing the tab before the timer runs
-  notesTimer = setTimeout(() => mirror('notlar.md', notesText(), notes().length > 0), 800);
+  notesTimer = setTimeout(() => {
+    if (!window.evSaving) mirror('notlar.md', notesText(), notes().length > 0);
+  }, 800);
 }
 async function syncPhotosToFolder() { // one-off upload of photos added before the folder existed
   for (const id of [...notes(), ...reqs()].flatMap((n) => n.photos || [])) {
@@ -2122,7 +2123,7 @@ async function photoURL(id) {
   if (!photoURLs.has(id)) { const b = await photo(id).catch(() => null); photoURLs.set(id, b ? URL.createObjectURL(b) : `${NOTES_DIR}${id}.jpg`); } // other browser: fall back to the folder copy
   return photoURLs.get(id);
 }
-// Downscales an image file to a <=1600 px JPEG, stores it in IndexedDB and mirrors it to notlar/; returns its id.
+// Downscales an image file to a <=1600 px JPEG, stores it on the server and mirrors it to notlar/; returns its id.
 async function storePhoto(f, prefix) {
   const img = await createImageBitmap(f), k = Math.min(1, 1600 / Math.max(img.width, img.height));
   const c = Object.assign(document.createElement('canvas'), { width: Math.round(img.width * k), height: Math.round(img.height * k) });
@@ -2240,7 +2241,7 @@ function renderReqs() {
     const m = document.createElement('small'); m.textContent = `${r.cat}${size} · ${drawn(r) ? 'çizildi' : 'bekliyor'}${r.photos.length ? ` · ${r.photos.length} foto` : ''}`;
     if (r.aiRunner) m.textContent += ' · ' + (r.aiModel || r.aiRunner);
     const x = document.createElement('button'); x.textContent = '✕'; x.title = 'İsteği sil (Geri al ile döner)';
-    x.onclick = () => { selectedRequests.delete(r.id); state.requests = reqs().filter((q) => q !== r); save(); renderReqs(); syncReqFile(); };
+    x.onclick = () => { selectedRequests.delete(r.id); state.requests = reqs().filter((q) => q !== r); save(); renderReqs(); };
     const status = document.createElement('small'); status.className = 'req-state';
     t.append(b, m, status); row.append(t, x);
     const label = document.createElement('label'); label.className = 'req-select';
@@ -2256,7 +2257,7 @@ function renderReqs() {
     requestCategories(category, r.category);
     category.onchange = () => {
       if (category.value) r.category = category.value; else delete r.category;
-      save(); syncReqFile();
+      save();
     };
     field.append('Kategori', category);
     row.append(field, label);
@@ -2309,7 +2310,7 @@ async function addReq(drawNow = false) {
   try {
     try { for (const f of reqPics) r.photos.push(await storePhoto(f, 'k' + id)); }
     catch (err) { console.error(err); reqErr('Fotoğraf eklenemedi, istek kaydedilmedi: ' + (err.message || err)); return; }
-    reqs().push(r); save(); renderReqs(); syncReqFile();
+    reqs().push(r); save(); renderReqs();
     if (drawNow) {
       try {
         const selectedRunner = await runner;
@@ -2434,7 +2435,7 @@ initAI({ page: 'app', project: PROJECT, flash, notesInput: async () => { // the 
   const open = notes().filter((n) => !n.done), pick = pickNotes(open, noteLine), photos = [];
   for (const id of pick.photos) {
     const d = await photoData(id).catch((e) => { throw new Error(`Not fotoğrafı okunamadı (${id}): ${e?.message || e}`); });
-    if (!d) throw new Error(`Not fotoğrafı bu tarayıcıda yok (${id}); notu açıp fotoğrafı çıkar ya da yeniden ekle.`);
+    if (!d) throw new Error(`Not fotoğrafı bulunamadı (${id}); notu açıp fotoğrafı çıkar ya da yeniden ekle.`);
     photos.push({ name: id + '.jpg', data: d });
   }
   // the notlar.md mirror is what an older job run would have read: tell when it differs from this browser's notes
@@ -2450,7 +2451,8 @@ initVariants({ store: variants, save: () => save(false), design: () => JSON.stri
 onSaved = () => { R.lamps(); syncUndo(); };
 // ev's istekler.md is taken as current at start (only changes are written); a copied project gets its istekler.md at once
 if (PROJECT === HOME && reqs().length) mirrorQ.seed('istekler.md', reqText());
-syncPhotosToFolder(); syncNotesFile(); syncReqFile();
+syncPhotosToFolder();
+if (!window.evSaving) { syncNotesFile(); syncReqFile(); }
 buildWalls();
 buildRooms();
 rebuildItems();

@@ -238,7 +238,8 @@ async function showStart(msg = '') {
       const name = cleanName(await ask('Kopyanın adı (proje kimliği bu addan oluşur)', { value: cleanName(`${p.name} (kopya)`) }));
       if (!name) return null; // cancelled
       const id = slug(name, takenIds(list));
-      await offerMigration(p.id, ask);
+      if (await offerMigration(p.id, ask) === false &&
+          !await ask('Eski kayıtları aktarmadan yalnızca sunucudaki proje kopyalansın mı?')) return null;
       await putPlan(id, { ...(await planOf(p.id)).plan, name }, { create: true });
       const r = await fetch(`projects/${id}/copy-from/${p.id}`, { method: 'POST' });
       if (!r.ok) throw new Error(`"${name}" planı oluşturuldu ama tasarım, fotoğraflar ve renderlar kopyalanamadı (HTTP ${r.status}).`);

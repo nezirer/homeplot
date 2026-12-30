@@ -35,6 +35,7 @@ export function saveQueue(url, etag, journal, status, saved) {
   const record = () => journal({ etag, data: pending, time: Date.now() });
   async function flush() {
     if (!pending || running || conflict) return;
+    clearTimeout(timer);
     const data = pending;
     running = true;
     try {
@@ -45,7 +46,10 @@ export function saveQueue(url, etag, journal, status, saved) {
       etag = r.headers.get('etag');
       if (data === pending) {
         pending = null; journal(null); status('Kaydedildi'); saved?.();
-      } else { record(); timer = setTimeout(flush, 400); }
+      } else {
+        record();
+        clearTimeout(timer); timer = setTimeout(flush, 400);
+      }
     } catch { status('Bağlantı kesildi', true); }
     finally { running = false; }
   }
@@ -65,9 +69,18 @@ export async function openDesign(id, ask, download, saved) {
   if (!r.ok) throw new Error('Tasarım yüklenemedi.');
   let data = await r.json(), etag = r.headers.get('etag');
   const prefix = 'ev-recovery:' + data.scope + ':' + id + ':', key = prefix + crypto.randomUUID();
+  let protectedCopy = false, recovered;
   const journal = (entry) => {
     try {
-      if (entry) localStorage.setItem(key, JSON.stringify(entry)); else localStorage.removeItem(key);
+      protectedCopy = false;
+      if (entry) {
+        localStorage.setItem(key, JSON.stringify(entry));
+        protectedCopy = true;
+      } else {
+        localStorage.removeItem(key);
+        if (recovered && localStorage.getItem(recovered.key) === recovered.raw) localStorage.removeItem(recovered.key);
+        recovered = null;
+      }
       return true;
     } catch { return false; }
   };
@@ -87,21 +100,24 @@ export async function openDesign(id, ask, download, saved) {
   for (const k of recoveries) {
     const raw = localStorage.getItem(k);
     if (!raw) continue;
-    const entry = JSON.parse(raw), date = new Date(entry.time).toLocaleString('tr-TR');
+    let entry;
+    try { entry = JSON.parse(raw); } catch { continue; }
+    if (!entry?.data?.designs?.main) continue;
+    const date = new Date(entry.time).toLocaleString('tr-TR');
     if (entry.etag !== etag) {
       if (await ask(date + ' tarihli değişiklikler sunucu kaydından farklı. Kopyası indirilsin mi?', { confirmLabel: 'İndir' })) download(entry.data);
       continue;
     }
     if (await ask(date + ' tarihli kaydedilmemiş değişiklikler kurtarılsın mı?', { confirmLabel: 'Kurtar' })) {
       data = entry.data;
+      recovered = { key: k, raw };
       queue.change(data);
-      if (localStorage.getItem(key) && localStorage.getItem(k) === raw) localStorage.removeItem(k);
       break;
     }
   }
   addEventListener('online', queue.flush);
   addEventListener('pagehide', queue.flush);
   document.addEventListener('visibilitychange', () => { if (document.hidden) queue.flush(); });
-  addEventListener('beforeunload', (e) => { if (queue.current() && !localStorage.getItem(key)) e.preventDefault(); });
+  addEventListener('beforeunload', (e) => { if (queue.current() && !protectedCopy) e.preventDefault(); });
   return memoryStore(id, data, queue.change);
 }
