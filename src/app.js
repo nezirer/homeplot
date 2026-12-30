@@ -38,8 +38,8 @@ import * as structure from './structure.js';
 import { initStructTab } from './struct-tab.js';
 import { footprint, labelPoint, freeSpot, passageZones, pointInPoly } from './measure-geo.js';
 import { initRender } from './render.js';
-import { isActive, STATES } from './ai-ui-logic.js';
-import { initAI, aiInfo, reqButton, drawRequest, modelRequestJobs, requestRunner, drawingOptions } from './ai-ui.js';
+import { isActive, requestStatus, runnerStatus, RUNNERS } from './ai-ui-logic.js';
+import { initAI, onInfo, openSettings, cancel as cancelJob, drawRequest, modelRequestJobs, requestRunner, drawingOptions } from './ai-ui.js';
 import { modals, MOD, ask, overlayOpen } from './dialogs.js';
 
 const $ = (s) => document.querySelector(s);
@@ -2246,63 +2246,36 @@ async function renderNotePhotos() {
 // ---------- catalog requests: models the user wants drawn; mirrored to notlar/istekler.md for Claude ----------
 const reqs = () => (state.requests ||= []);
 const matchesRequest = (model, request) => !!request.requestKey && model.requestKey === request.requestKey;
-const drawn = (r) => Object.values(CATALOG).some((d) => matchesRequest(d, r));
+const drawnId = (r) => Object.keys(CATALOG).findLast((id) => matchesRequest(CATALOG[id], r)); // redrawn: the newest one
+const drawn = (r) => !!drawnId(r);
 const reqText = () => ['# Katalog istekleri', ...reqs().map((r) => `${r.id}. [${drawn(r) ? 'çizildi' : 'bekliyor'}] ${r.name} · ${r.cat}${r.category ? ' · Kategori: ' + r.category : ''} · ${[r.w, r.d, r.h].map((v) => v || '?').join(' × ')} cm (en × derinlik × yükseklik)` +
   `${r.text.trim() ? '\n   ' + r.text.trim().replace(/\n/g, '\n   ') : ''}${r.photos.length ? `\n   fotoğraf: ${r.photos.map((p) => `${NOTES_DIR}${p}.jpg`).join(', ')}` : ''}`)].join('\n');
 const syncReqFile = () => mirror('istekler.md', reqText(), reqs().length > 0);
-const selectedRequests = new Set();
-let submittingRequests = false;
-function syncRequestBatch() {
-  const jobs = modelRequestJobs();
-  const batch = $('#reqBatch');
-  for (const row of $('#reqList').children) {
-    const id = Number(row.dataset.request), job = jobs.get(row.dataset.requestKey), active = isActive(job);
-    const check = row.querySelector('input');
-    if (active) selectedRequests.delete(id);
-    check.checked = selectedRequests.has(id);
-    check.disabled = submittingRequests || active;
-    row.querySelector('select').disabled = submittingRequests || active;
-    check.parentElement.hidden = batch.hidden;
-    const action = row.querySelector('.ai');
-    action.disabled = submittingRequests || active;
-    row.querySelector('.req-state').textContent = job ? STATES[job.state] || '' : '';
-  }
-  const count = reqs().filter((r) => selectedRequests.has(r.id)).length;
-  $('#reqSelectAll').disabled = submittingRequests;
-  const go = $('#reqBatchGo');
-  go.disabled = submittingRequests || !count;
-  go.textContent = count ? `${count} isteği çiz` : 'Seçilenleri çiz';
+const openRequests = new Set(), sendingRequests = new Set(); // ids: rows showing their details / being sent to the server
+let submittingRequests = false, requestAI = null; // requestAI: the /api/ai answer, null = no AI here (rows then offer no drawing)
+const REQ_ICON = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg>';
+const REQ_ACTS = { draw: 'Çiz', cancel: 'İptal', retry: 'Tekrar', place: 'Yerleştir' };
+const node = (tag, className, textContent = '') => Object.assign(document.createElement(tag), { className, textContent });
+const requestJob = (r) => modelRequestJobs().get(r.requestKey);
+const requestOpen = (r) => !drawn(r) && !isActive(requestJob(r)) && requestJob(r)?.state !== 'cancelled'; // what "Hepsini çiz" sends
+async function sendRequest(r) {
+  sendingRequests.add(r.id); syncRequests();
+  try {
+    const runner = await requestRunner(r.aiRunner);
+    ensureRequestKey(r);
+    await drawRequest(r, () => Promise.all(r.photos.map(photoData)), runner, false); // the row itself shows the progress
+  } finally { sendingRequests.delete(r.id); syncRequests(); }
 }
 async function submitRequestBatch() {
-  if (submittingRequests) return;
-  const list = reqs().filter((r) => selectedRequests.has(r.id) && !isActive(modelRequestJobs().get(r.requestKey)));
-  if (!list.length) return;
-  const status = $('#reqBatchStatus');
+  const list = reqs().filter(requestOpen), status = $('#reqBatchStatus'), failed = [];
+  if (submittingRequests || !list.length) return;
   submittingRequests = window.evCatalogSubmitting = true;
-  syncRequestBatch();
   try {
-    let accepted = 0;
-    const failed = [];
-    for (const r of list) {
-      try {
-        const runner = await requestRunner(r.aiRunner);
-        ensureRequestKey(r);
-        $('#reqList').querySelector(`[data-request="${r.id}"]`)?.setAttribute('data-request-key', r.requestKey);
-        await drawRequest(r, () => Promise.all(r.photos.map(photoData)), runner, false);
-        selectedRequests.delete(r.id);
-        accepted++;
-      } catch (err) {
-        failed.push(`${r.name} — ${err.message}`);
-      }
-      status.textContent = `${accepted}/${list.length} istek sıraya alındı.`;
+    for (const [i, r] of list.entries()) {
+      try { await sendRequest(r); } catch (err) { failed.push(`${r.name}: ${err.message}`); }
+      status.textContent = `${i + 1 - failed.length}/${list.length} istek sıraya alındı.${failed.length ? ' ' + failed.join(' · ') : ''}`;
     }
-    if (failed.length) status.textContent += ' ' + failed.join(' · ');
-  } catch (err) {
-    status.textContent = err.message;
-  } finally {
-    submittingRequests = window.evCatalogSubmitting = false;
-    syncRequestBatch();
-  }
+  } finally { submittingRequests = window.evCatalogSubmitting = false; syncRequests(); }
 }
 function ensureRequestKey(r) {
   if (!r.requestKey) { r.requestKey = crypto.randomUUID(); save(false); }
@@ -2311,49 +2284,87 @@ function requestCategories(select, category = '') {
   select.append(new Option('Otomatik', ''), ...CATS.map((c) => new Option(c, c)));
   select.value = CATS.includes(category) ? category : '';
 }
+// The live part of the list: updated in place on every job poll, so focus and open rows stay.
+function syncRequests() {
+  const list = reqs(), open = list.filter(requestOpen).length, running = list.filter((r) => isActive(requestJob(r))).length;
+  const waiting = list.filter((r) => !drawn(r)).length - list.filter((r) => !drawn(r) && isActive(requestJob(r))).length;
+  $('#reqCount').textContent = [running && `${running} çiziliyor`, waiting && `${waiting} bekliyor`].filter(Boolean).join(' · ') || (list.length ? 'hepsi hazır' : '');
+  for (const row of $('#reqList').children) row.sync?.();
+  const all = $('#reqBatchGo');
+  all.hidden = !requestAI || open < 2; all.disabled = submittingRequests; all.textContent = `Bekleyen ${open} isteği çiz`;
+  const st = runnerStatus(requestAI, 'model-from-request');
+  $('#reqFoot').hidden = !requestAI || !list.length;
+  $('#reqSetup').hidden = !requestAI || st.usable; $('#reqSetup span').textContent = st.reason || '';
+}
+function requestRow(r) {
+  const row = node('li', 'req'), id = drawnId(r), d = CATALOG[id];
+  const main = node('button', 'req-main'), th = node('span', 'req-th'), tx = node('span', 'req-tx'), st = node('small', 'req-st');
+  const act = node('button', 'req-act'), bar = node('div', 'req-bar'), more = node('div', 'req-more');
+  main.type = act.type = 'button'; th.innerHTML = REQ_ICON; more.id = `reqMore${r.id}`;
+  main.setAttribute('aria-controls', more.id);
+  tx.append(node('b', '', r.name), st); main.append(th, tx); row.append(main, act, bar, more);
+  bar.append(node('i', ''), node('i', 'cur')); bar.setAttribute('aria-hidden', 'true');
+  const show = (src, cls) => { const img = new Image(); img.alt = ''; img.className = cls; img.onload = () => th.replaceChildren(img); img.src = src; };
+  if (d) (d.glb ? loadGlb(d.glb).then(() => thumb(id)) : thumb(id)).then((u) => show(u, 'model'), () => {});
+  else if (r.photos.length) photoURL(r.photos[0]).then((u) => show(u, 'photo'));
+
+  // details
+  if (r.text) more.append(node('p', '', r.text));
+  const facts = [d && `Model: ${[d.w, d.d, d.h].map((v) => Math.round(v * 100)).join(' × ')} cm`, r.cat !== 'Belirtilmedi' && r.cat, [r.w, r.d, r.h].some(Boolean) && `İstenen: ${[r.w, r.d, r.h].map((v) => v || '?').join(' × ')} cm`,
+    r.aiRunner && (r.aiModel || RUNNERS[r.aiRunner] || r.aiRunner)].filter(Boolean).join(' · ');
+  if (facts) more.append(node('small', '', facts));
+  const ph = node('div', 'req-ph');
+  r.photos.forEach((pid, i) => {
+    const b = node('button', ''), img = new Image(); b.type = 'button'; b.setAttribute('aria-label', `İstek fotoğrafı ${i + 1}: büyüt`); img.alt = '';
+    b.append(img); ph.append(b); photoURL(pid).then((u) => { img.src = u; b.onclick = () => showPhoto(u); });
+  });
+  const field = node('label', 'req-category', 'Kategori'), category = document.createElement('select');
+  requestCategories(category, r.category);
+  category.onchange = () => {
+    if (category.value) r.category = category.value; else delete r.category;
+    save(); syncReqFile();
+  };
+  field.append(category);
+  const acts = node('div', 'req-acts'), again = node('button', '', 'Yeniden çiz'), look = node('button', '', 'İncele'), del = node('button', 'del', 'Sil');
+  again.type = look.type = del.type = 'button';
+  again.title = 'Yeni bir model çizdir'; look.onclick = () => showModel(id);
+  del.onclick = () => {
+    openRequests.delete(r.id); state.requests = reqs().filter((q) => q !== r); save(); renderReqs(); syncReqFile();
+    $('#reqDetails summary').focus(); flash('İstek silindi · Geri al ile döner');
+  };
+  const send = () => sendRequest(r).catch((err) => flash(err.message));
+  again.onclick = send;
+  if (d) acts.append(look, again);
+  acts.append(del); more.append(ph, field, acts);
+
+  main.onclick = () => { if (!openRequests.delete(r.id)) openRequests.add(r.id); row.sync(); };
+  act.onclick = () => {
+    const job = requestJob(r), { act: what } = requestStatus(job, !!d);
+    if (what === 'cancel') cancelJob(job, act);
+    else if (what === 'place') addItem(id);
+    else send();
+  };
+  let shown = '';
+  row.sync = () => {
+    const job = requestJob(r), s = requestStatus(job, !!d), sending = sendingRequests.has(r.id), busy = sending || isActive(job), on = openRequests.has(r.id);
+    row.dataset.state = sending ? 'run' : s.state; row.classList.toggle('open', on);
+    main.setAttribute('aria-expanded', String(on)); more.hidden = !on;
+    st.textContent = sending ? 'Gönderiliyor…' : s.text;
+    bar.hidden = !s.bar; if (s.bar) [...bar.children].forEach((x, i) => { x.style.width = s.bar[i] + '%'; });
+    act.hidden = !requestAI && s.act !== 'place';
+    const key = s.act + (job?.id || ''); // a new job or action re-enables it; a pending "İptal" stays disabled until then
+    if (sending || key !== shown) act.disabled = sending;
+    shown = sending ? '' : key;
+    act.textContent = REQ_ACTS[s.act]; act.setAttribute('aria-label', `${REQ_ACTS[s.act]}: ${r.name}`);
+    category.disabled = busy; again.disabled = busy; again.hidden = !requestAI;
+  };
+  return row;
+}
 function renderReqs() {
-  const list = $('#reqList'); list.innerHTML = '';
-  $('#reqCount').textContent = reqs().length ? `${reqs().filter((r) => !drawn(r)).length} bekliyor` : '';
-  for (const r of reqs()) {
-    const row = document.createElement('div'); row.className = 'req' + (drawn(r) ? ' done' : '');
-    row.dataset.request = r.id;
-    row.dataset.requestKey = r.requestKey || '';
-    const t = document.createElement('div');
-    const b = document.createElement('b'); b.textContent = `${r.id}. ${r.name}`;
-    const size = [r.w, r.d, r.h].every(Boolean) ? ` · ${r.w} × ${r.d} × ${r.h} cm` : '';
-    const m = document.createElement('small'); m.textContent = `${r.cat}${size} · ${drawn(r) ? 'çizildi' : 'bekliyor'}${r.photos.length ? ` · ${r.photos.length} foto` : ''}`;
-    if (r.aiRunner) m.textContent += ' · ' + (r.aiModel || r.aiRunner);
-    const x = document.createElement('button'); x.textContent = '✕'; x.title = 'İsteği sil (Geri al ile döner)';
-    x.onclick = () => { selectedRequests.delete(r.id); state.requests = reqs().filter((q) => q !== r); save(); renderReqs(); syncReqFile(); };
-    const status = document.createElement('small'); status.className = 'req-state';
-    t.append(b, m, status); row.append(t, x);
-    const label = document.createElement('label'); label.className = 'req-select';
-    const check = document.createElement('input'); check.type = 'checkbox';
-    check.setAttribute('aria-label', `Toplu çizim için seç: ${r.name}`);
-    check.onchange = () => {
-      if (check.checked) selectedRequests.add(r.id); else selectedRequests.delete(r.id);
-      syncRequestBatch();
-    };
-    label.append(check, 'Toplu çizime seç');
-    const field = document.createElement('label'), category = document.createElement('select');
-    field.className = 'req-category';
-    requestCategories(category, r.category);
-    category.onchange = () => {
-      if (category.value) r.category = category.value; else delete r.category;
-      save(); syncReqFile();
-    };
-    field.append('Kategori', category);
-    row.append(field, label);
-    const ph = document.createElement('div'); ph.className = 'req-ph';
-    r.photos.forEach(async (id) => { const url = await photoURL(id), img = new Image(); img.src = url; img.alt = r.name; img.onclick = () => showPhoto(url); ph.append(img); });
-    row.append(ph);
-    row.append(reqButton(r, () => Promise.all(r.photos.map(photoData)), () => {
-      ensureRequestKey(r);
-      row.dataset.requestKey = r.requestKey;
-    }, drawn(r))); // AI job: model-from-request
-    list.append(row);
-  }
-  syncRequestBatch();
+  const list = [...reqs()].sort((a, b) => drawn(a) - drawn(b) || b.id - a.id); // open work first, then newest
+  $('#reqList').replaceChildren(...list.map(requestRow));
+  $('#reqEmpty').hidden = !!list.length;
+  syncRequests();
 }
 let reqPics = []; // files picked for the open request dialog
 function reqErr(msg) { const e = $('#reqErr'); e.textContent = msg || ''; e.hidden = !msg; }
@@ -2393,12 +2404,12 @@ async function addReq(drawNow = false) {
   try {
     try { for (const f of reqPics) r.photos.push(await storePhoto(f, 'k' + id)); }
     catch (err) { console.error(err); reqErr('Fotoğraf eklenemedi, istek kaydedilmedi: ' + (err.message || err)); return; }
-    reqs().push(r); save(); renderReqs(); syncReqFile();
+    reqs().push(r); save(); renderReqs(); syncReqFile(); $('#reqDetails').open = true;
     if (drawNow) {
       try {
         const selectedRunner = await runner;
         if (selectedRunner instanceof Error) throw selectedRunner;
-        await drawRequest(r, () => Promise.all(r.photos.map(photoData)), selectedRunner);
+        await drawRequest(r, () => Promise.all(r.photos.map(photoData)), selectedRunner, false);
       } catch (err) { flash(err.message || String(err)); }
     } else flash('İstek kaydedildi: ' + p.name);
     $('#reqText').value = ''; $('#reqCategory').value = ''; reqPics = []; renderReqPics();
@@ -2436,13 +2447,10 @@ function bindNoteBox() {
   $('#notesBtn').onclick = () => { const on = $('#notesPanel').hidden; if (on && editNote) { save(); closeNote(); } setNotesPanel(on); };
   $('#notesClose').onclick = () => setNotesPanel(false);
   $('#reqBatchGo').onclick = submitRequestBatch;
-  $('#reqSelectAll').onclick = () => {
-    const jobs = modelRequestJobs();
-    for (const r of reqs()) if (!drawn(r) && !isActive(jobs.get(r.requestKey))) selectedRequests.add(r.id);
-    syncRequestBatch();
-  };
-  addEventListener('ai-jobs', syncRequestBatch);
-  aiInfo().then(syncRequestBatch);
+  addEventListener('ai-jobs', syncRequests);
+  onInfo((i) => { requestAI = i; syncRequests(); });
+  $('#reqSetup button').onclick = () => openSettings();
+  $('#reqDetails').open = reqs().some((r) => !drawn(r));
   $('#reqAdd').onclick = () => addReq(false);
   $('#reqDraw').onclick = () => addReq(true);
   requestCategories($('#reqCategory'));

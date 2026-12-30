@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runnerStatus, jobLine, jobResult, visibleJobs, dockJobs, dockLabel, jobTitle, canRetry, errorText, fitSize, requestInput, postError, isActive, ms } from '../src/ai-ui-logic.js';
+import { runnerStatus, jobLine, jobResult, visibleJobs, dockJobs, dockLabel, jobTitle, canRetry, errorText, fitSize, requestInput, requestStatus, postError, isActive, ms } from '../src/ai-ui-logic.js';
 
 const info = (cc, api, runner = null) => ({ runners: { 'claude-code': { available: cc, version: '2.1.0' }, api: { configured: api } }, config: { runner, provider: 'anthropic', baseUrl: '', model: 'm', keySet: api } });
 
@@ -271,4 +271,19 @@ test('otherUsage: Codex windows, Gemini and API lines, each gap said in one sent
   assert.equal(some[0].used, 85); assert.equal(some[0].warn, true); assert.match(some[0].text, /^5 saat %85 kullanıldı · \d\d:\d\d'da sıfırlanır$/);
   assert.equal(some[1].used, null); assert.match(some[1].text, /^Hafta veri eskidi/);
   assert.match(some[2].text, /^istek 5\/50 kaldı · token 1\.000 kaldı \(api\.x\.com\)$/); assert.equal(some[2].warn, true);
+});
+
+test('requestStatus: one state and one action per catalog request', () => {
+  const act = (job, drawn) => { const s = requestStatus(job, drawn, 10_000); return [s.state, s.act]; };
+  assert.deepEqual(act(undefined, false), ['wait', 'draw']);
+  assert.deepEqual(act({ state: 'queued' }, false), ['run', 'cancel']);
+  assert.deepEqual(act({ state: 'running' }, true), ['run', 'cancel']); // a redraw
+  assert.deepEqual(act({ state: 'failed', error: 'model time limit exceeded' }, false), ['bad', 'retry']);
+  assert.deepEqual(act({ state: 'cancelled' }, false), ['wait', 'retry']);
+  assert.deepEqual(act({ state: 'done' }, false), ['wait', 'retry']); // not in the catalog (yet)
+  assert.deepEqual(act({ state: 'done' }, true), ['done', 'place']);
+  assert.deepEqual(act({ state: 'failed' }, true), ['done', 'place']); // the earlier model is still there
+  assert.match(requestStatus({ state: 'failed' }, true).text, /başarısız/);
+  const run = requestStatus({ state: 'running', started: 4000, progress: { step: 2, of: 4, stage: 'draw' } }, false, 10_000);
+  assert.deepEqual(run.bar, [25, 25]); assert.match(run.text, /0:06$/);
 });
