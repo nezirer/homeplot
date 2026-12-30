@@ -134,7 +134,8 @@ async function projectRenders(card, project) {
   const strip = document.createElement('div');
   strip.className = 'proj-renders';
   const open = (start) => {
-    const dialog = $('#projectGallery'), image = dialog.querySelector('img');
+    const dialog = $('#projectGallery'), image = new Image();
+    dialog.lastElementChild.before(image);
     const close = $('#projectGalleryClose'), prev = $('#projectPrev'), next = $('#projectNext');
     $('#projectGalleryTitle').textContent = `${project.name} · Renderlar`;
     let index = 0;
@@ -156,7 +157,7 @@ async function projectRenders(card, project) {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
       e.preventDefault(); show(index + (e.key === 'ArrowLeft' ? -1 : 1));
     };
-    dialog.onclose = () => { image.removeAttribute('src'); strip.children[Math.min(start, strip.children.length - 1)]?.focus({ preventScroll: true }); };
+    dialog.onclose = () => { image.remove(); strip.children[Math.min(start, strip.children.length - 1)]?.focus({ preventScroll: true }); };
     show(start);
     dialog.showModal();
   };

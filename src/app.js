@@ -2323,7 +2323,11 @@ async function addReq(drawNow = false) {
     busy(false);
   }
 }
-function showPhoto(url) { const lb = $('#lightbox'); lb.querySelector('img').src = url; lb.hidden = false; }
+function showPhoto(url) {
+  const lb = $('#lightbox');
+  lb.replaceChildren(Object.assign(new Image(), { alt: 'Not fotoğrafı', src: url }));
+  lb.hidden = false;
+}
 // For Claude-in-Chrome: ev.photo(id) -> data URL of a note photo.
 async function photoData(id) {
   const b = await photo(id);

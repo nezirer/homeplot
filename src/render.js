@@ -346,11 +346,13 @@ export function initRender(ctx) {
       box.append(b);
     }
   }
-  const viewer = $('#rpView');
+  const viewer = $('#rpView'), renderImage = new Image();
+  renderImage.alt = 'Render';
+  viewer.querySelector('.rp-image').append(renderImage);
   function openRender(r) {
     shown = r;
     const index = renders.indexOf(r);
-    viewer.querySelector('img').src = RURL + r.file;
+    renderImage.src = RURL + r.file;
     $('#rpViewInfo').textContent = `${variantName(r.variant)} · ${r.w} × ${r.h} px`;
     $('#rpViewStatus').textContent = '';
     $('#rpDl').href = RURL + r.file; $('#rpDl').download = r.file;
@@ -444,7 +446,7 @@ export function initRender(ctx) {
   }
   function refreshPreview() {
     if (studio.hidden || busy || ptOn) return;
-    $('#rpPreview').src = thumb(1000, 2 ** renderLight(getState()).exposure);
+    preview.src = thumb(1000, 2 ** renderLight(getState()).exposure);
     $('#rpFrameInfo').textContent = `${getMode() === 3 ? 'Gez' : '3D Dekor'} · Ekran önizlemesi`;
     syncPT();
   }
@@ -540,6 +542,8 @@ export function initRender(ctx) {
     goView({ ...cur, ...nxt }); queuePreview();
   }
   const stage = $('#rpStage'), RAD = Math.PI / 180;
+  const preview = Object.assign(new Image(), { id: 'rpPreview', alt: 'Render alınacak kamera açısı', draggable: false });
+  stage.append(preview);
   const pointers = new Map(); let pinch = 0;
   stage.addEventListener('pointerdown', (e) => {
     stage.focus(); stage.setPointerCapture(e.pointerId);
