@@ -11,6 +11,7 @@ import { blankPlan } from '../src/projects.js';
 import { memoryStore, saveQueue, sameSnapshot, unpackDesignImport } from '../src/design-storage.js';
 import { modelMetadata, readModel } from '../src/usermodels.js';
 import { variantStore } from '../src/variants.js';
+import { transfer } from '../src/storage-migration.js';
 
 const design = {
   index: { active: 'v2', prev: 'main', list: [{ id: 'main', name: 'İlk' }, { id: 'v2', name: 'İkinci' }] },
@@ -207,7 +208,10 @@ test('orphan disk deletion or damaged live assets never brick writes or backup r
   fs.rmSync(path.join(folder, 'assets'), { recursive: true, force: true });
   const restored = await request('/api/storage/restore', 'POST', { name });
   assert.equal(restored.status, 200);
-  assert.equal((await restored.json()).safety, null);
+  // The safety copy leaves out the lost photo but still holds everything the restore replaces.
+  const { safety } = await restored.json();
+  assert.match(safety, /^safety-/);
+  assert.equal(fs.existsSync(path.join(folder, 'backups', safety, 'projects', 'zz-a', 'plan.json')), true);
   assert.deepEqual(Buffer.from(await (await request(photo)).arrayBuffer()), jpeg);
   assert.equal(fs.existsSync(path.join(root, 'projects', 'zz-b', 'plan.json')), true);
 });
@@ -260,4 +264,19 @@ test('portable project import succeeds even when stale browser localStorage hold
     assert.equal((await request('/projects/' + id + '/plan.json', 'PUT', data)).status, 204);
   });
   assert.deepEqual((await (await request(url.replace('zz-a', 'zz-stale'))).json()).designs, pack.designs);
+});
+
+test('migration: a stale variant entry is dropped, and keeping the server design keeps its sky photo', async (t) => {
+  const { base, request } = await isolated(t);
+  const nativeFetch = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', (p, opts) => nativeFetch(new URL(p, base), authed(opts)));
+  const stale = { index: { active: 'gone', prev: 'main', list: [{ id: 'main', name: 'A' }, { id: 'gone', name: 'B' }] }, designs: { main: { items: [] } } };
+  await transfer('zz-a', etag(await request(url)), 'browser', stale, [['sky-photo', jpeg]], []);
+  const r = await request(url), server = await r.json();
+  assert.deepEqual(server.index, { active: 'main', list: [{ id: 'main', name: 'A' }], prev: 'main' });
+  const other = Buffer.from([255, 216, 255, 2]);
+  await transfer('zz-a', etag(r), 'server', server, [['sky-photo', other], ['n1', other]], []);
+  const bytes = async (key) => Buffer.from(await (await request(project + '/photos/' + key)).arrayBuffer());
+  assert.deepEqual(await bytes('sky-photo'), jpeg);
+  assert.deepEqual(await bytes('n1'), other);
 });

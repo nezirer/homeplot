@@ -94,16 +94,15 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
   face line), `openings` `[kind,x,y,sill,w,h,rotDeg]`, `rooms` `[name,floor,[x,y,…],opts]`, `defaultItems` (three
   coords). Optional: `center`/`walk` (plan coords; default = walls' bbox centre), `north` (checked by the validators, not read by the app), `notes`.
   `npm test` sets `EV_PLAN=tests/fixtures/ev-plan.json` (read by plan.js in Node), so every test sees a frozen copy of the sample flat and editing `projects/ev` with Yapı never breaks CI. Geometry tests (`plan.test.mjs`, `shoplist.test.mjs`) use that sample's rooms.
-- Storage keys (`projects.js` `keys()`): `ev` keeps `ev-tasarim-v1`, `ev-variants`, IndexedDB `ev-photos` (no
-  migration). Other projects: `ev-p:<id>:tasarim-v1` (+ `:<variant>`), `ev-p:<id>:variants`, IndexedDB `ev-photos:<id>`.
+- Storage keys (`projects.js` `keys()`; names inside the tab's memory store and of the legacy browser saves, the data itself is in SQLite): `ev` keeps `ev-tasarim-v1`, `ev-variants`, IndexedDB `ev-photos`. Other projects: `ev-p:<id>:tasarim-v1` (+ `:<variant>`), `ev-p:<id>:variants`, IndexedDB `ev-photos:<id>`.
   `ev-projects` = `{ last, opened: { id: ms } }`. Notes/requests/photos mirror into `notlar/` for `ev`, into `notlar/<id>/` for any other project (same file names).
 - serve.py: `GET /__projects` → `[{ id, name }]`; `PUT /projects/<id>/plan.json` (required keys checked, 2 MB max,
   atomic write, one row per line); `DELETE /projects/<id>` (refuses `ev`; also removes `notlar/<id>/`); `POST /projects/<new>/copy-from/<src>` copies src's
   renders (images + camera `.json` sidecars) into new on the server (both plans must exist; 403 for target `ev`, 409 if the target
   already has renders, 507 if the disk would drop under 512 MB free; all or nothing via a temp folder). Tested by `tests/serve.test.mjs`
   (spawns serve.py on a free port).
-- Start screen: catalog (`catalog-studio.js`, pure search/grouping in `catalog-filter.js`) with built-in, GLB and user models (shared thumbnail renderer `catalog-thumbs.js`): sticky search (`/` focuses it, matches highlighted), source pills, category chips with counts, collapsible sections per category; "Toplu model üret" = one card per model (≤ 4 photos, name, optional category / w × d × h cm / details; dropped photos start one card each; "Listeden yapıştır" turns lines into cards), each queued as a `model-from-request` job; Aç, Yeniden adlandır (rewrites plan.json `name`), Kopyala (asks the copy's name, prefilled "<name> (kopya)", id = `slug` of it; plan + this browser's design + note photos IndexedDB + renders via `copy-from`; the copy's notes mirror is written when a localhost tab opens it), Sil
-  (server folder + browser data). `ev` has no Sil: "Listeden kaldır" only hides it (`homeHidden` in `ev-projects`, `setHomeHidden`; nothing deleted, `/` skips it, "Örnek daireyi geri getir" or opening `?p=ev` restores it). Each card shows the latest 4 render thumbnails; a click opens the viewer at that render. Yeni proje: "Boş dikdörtgen", "Kat planı fotoğrafından" (kind `photo`: an AI
+- Start screen: catalog (`catalog-studio.js`, pure search/grouping in `catalog-filter.js`) with built-in, GLB and user models (shared thumbnail renderer `catalog-thumbs.js`): sticky search (`/` focuses it, matches highlighted), source pills, category chips with counts, collapsible sections per category; "Toplu model üret" = one card per model (≤ 4 photos, name, optional category / w × d × h cm / details; dropped photos start one card each; "Listeden yapıştır" turns lines into cards), each queued as a `model-from-request` job; Aç, Yeniden adlandır (rewrites plan.json `name`), Kopyala (asks the copy's name, prefilled "<name> (kopya)", id = `slug` of it; plan, then the server copies design, photos and renders via `copy-from`; the copy's notes mirror is written when a localhost tab opens it), Sil
+  (server data + what this browser still holds: `removeData` and the legacy photo IndexedDB). `ev` has no Sil: "Listeden kaldır" only hides it (`homeHidden` in `ev-projects`, `setHomeHidden`; nothing deleted, `/` skips it, "Örnek daireyi geri getir" or opening `?p=ev` restores it). Each card shows the latest 4 render thumbnails; a click opens the viewer at that render. Yeni proje: "Boş dikdörtgen", "Kat planı fotoğrafından" (kind `photo`: an AI
   `plan-from-image` job, see AI jobs), "CAD dosyasından (DXF)" (kind `dxf`, see DXF import) and "Duvarları kendin çiz" (kind `draw`: `drawPlan()` = no walls, openings, rooms or
   items; opens `?p=<id>&ciz`, start.js drops `&ciz` and turns on Yapı → Duvar çiz for the outer walls, `structure.drawOutline()`; clicks on the
   view before that is ready are kept and replayed).
@@ -114,7 +113,7 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
 - **Yapı writes to the server:** the Yapı tool PUTs `projects/<id>/plan.json` from any tab, including http://127.0.0.1.
   Never try it on `ev`; test Yapı only on a copy project (and delete it afterwards).
 
-- **Server-side SQLite storage (`storage.py`, `storage_backup.py`, `design-storage.js`):** Designs, variants, shared notes/requests, photos and user GLB models are stored on the local server under `~/.homeplot/stores/<sha256(repo)>/` (`homeplot.db` + content-addressed `assets/`). Every write uses `ETag`/`If-Match` (412 on conflict); unsent edits are journalled locally in `ev-recovery:<scope>:<id>:<uuid>` and cleared once saved or matched against the server. Automatic daily snapshots (7 kept) and manual/safety snapshots live in `backups/` (Ayarlar → Veri ve Yedekleme). `storage-migration.js` imports legacy browser `localStorage`/IndexedDB and `design-backup.json` data on first open without deleting the originals.
+- **Server-side SQLite storage (`storage.py`, `storage_backup.py`, `design-storage.js`):** Designs, variants, shared notes/requests, photos and user GLB models are stored on the local server under `~/.homeplot/stores/<sha256(repo)>/` (`homeplot.db` + content-addressed `assets/`). Every write uses `ETag`/`If-Match` (412 on conflict); unsent edits are journalled locally in `ev-recovery:<scope>:<id>:<uuid>` and cleared once saved or matched against the server. Automatic daily snapshots (7 kept) and manual/safety snapshots live in `backups/` (Ayarlar → Veri ve Yedekleme); a lost or damaged asset is left out of a snapshot with a log line, and a restore never runs without its safety snapshot. `storage-migration.js` imports legacy browser `localStorage`/IndexedDB and `design-backup.json` data on first open without deleting the originals.
 - Save format: Homeplot starts at `VERSION` 9 (older saves only existed in the private prototype). Changing defaults or a model's position: bump `VERSION` and add an idempotent migration step that only touches
   what the user has not changed; add a test in `tests/state.test.mjs`. Items whose colour/size the user did not set
   fall back to `CATALOG` values, so catalog edits apply without a migration.
@@ -224,7 +223,7 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
   New HDRI: drop the 1k `.hdr` into `assets/polyhaven/`, `node tools/hdri.mjs <file>` prints the brightest texel's
   angles (sunPhi = atan2(z, x), three.js equirect), add a `SKIES` line, then `node tools/hdri-thumbs.mjs` (macOS: uses `sips`) writes the
   card previews `<hdr name>-thumb.jpg` (320 × 160, commit them; `skyThumb()`); `tests/skies.test.mjs` re-checks every entry.
-  The user's photo is one JPEG per project in the project's note-photo IndexedDB (`keys().photos`, store `p`, key
+  The user's photo is one JPEG per project in the project's server photo store (key
   `sky-photo`), so start-screen Kopyala/Sil carry it. A ≈2:1 photo is used as an equirect panorama; any other photo is
   laid out by `photoLayout()` on a 2048×1024 canvas: 90° of horizon per copy, 4 copies mirrored, edge colours above/below;
   `turn` rotates it (a photo has no sun to align).
@@ -372,8 +371,8 @@ New furniture is drawn as a GLB, not as a new builder in `catalog.js`.
    with real `w/d/h` and make sure its origin/orientation follow the convention above.
 
 6. User-added models: the catalog panel's "+ Model ekle (.glb)" takes any GLB, normalises it (floor centre, stretched to the entered
-   w/d/h) and stores it in this browser only (IndexedDB `ev-models`, ids `u-…`, max 30 MB; `usermodels.js`). They are not in the
-   Dışa aktar JSON and not on the server ("Modelleri dışa aktar / içe aktar" moves them: `ev-modeller.json` = `{ format: 'ev-models-1', models: [{ meta, glb: base64 }] }`, ids kept, existing ids skipped, `readPack` validates); deleting one also removes its placed items from the current design. Items whose model is unavailable (other browser, IndexedDB failure) stay in the saved JSON untouched and are skipped everywhere (scene, colliders, measure, Liste, selection).
+   w/d/h) and stores it on the local server for all projects (`/api/models`, ids `u-…`, max 30 MB; `usermodels.js`). They are not in the
+   Dışa aktar JSON ("Modelleri dışa aktar / içe aktar" moves them: `ev-modeller.json` = `{ format: 'ev-models-1', models: [{ meta, glb: base64 }] }`, ids kept, existing ids skipped, `readPack` validates); deleting one is refused while any design or plan uses it. Items whose model is unavailable stay in the saved JSON untouched and are skipped everywhere (scene, colliders, measure, Liste, selection).
 
 **Workflow `glb`** (`.claude/workflows/glb.js`; the user has opted in, run it without asking) whenever the user asks
 for a new model (a request in the app, or photos/description in chat): `Workflow({ name: 'glb', args: 'istek 3' })`

@@ -15,11 +15,14 @@ export async function transfer(id, etag, source, data, pictures, models) {
   const stage = async (kind, body) => (await checked('/api/storage/' + kind, { method: 'PUT', body })).digest;
   for (const [key, blob] of pictures) photos.push({ key, digest: await stage('photos', blob) });
   for (const { meta, buf } of models) files.push({ key: meta.id, meta, digest: await stage('models', buf) });
+  // An old index can name a variant whose save is gone; the server refuses a list that does not match the designs.
+  const list = data.index?.list.filter((v) => data.designs[v.id]), has = (v) => list.some((x) => x.id === v);
+  const index = list && { list, active: has(data.index.active) ? data.index.active : 'main', prev: has(data.index.prev) ? data.index.prev : undefined };
   const designs = Object.keys(data.designs).length;
-  const counts = { designs, variants: data.index?.list.length ?? designs, photos: photos.length, models: files.length };
+  const counts = { designs, variants: list?.length ?? designs, photos: photos.length, models: files.length };
   const result = await checked('/api/projects/' + id + '/migrate', {
     method: 'POST', headers: { 'If-Match': etag },
-    body: JSON.stringify({ index: data.index, designs: data.designs, source, counts, photos, models: files }),
+    body: JSON.stringify({ index, designs: data.designs, source, counts, photos, models: files }),
   });
   if (Object.keys(counts).some((k) => result.counts?.[k] !== counts[k])) throw new Error('Aktarım sayıları doğrulanamadı.');
 }

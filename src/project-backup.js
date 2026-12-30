@@ -205,7 +205,9 @@ export async function restoreProject(pack, id, name, putPlan) {
     }
     await transfer(id, '"0"', 'import', pack, images, models);
   } catch (err) {
-    await response(`projects/${id}`, { method: 'DELETE' });
+    await response(`projects/${id}`, { method: 'DELETE' }).catch(() => {
+      throw new Error(`Geri yükleme yarıda kaldı (${err.message}). "${name}" projesini projeler ekranında kontrol et.`);
+    });
     throw err;
   }
 }

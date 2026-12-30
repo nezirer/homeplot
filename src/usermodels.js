@@ -48,17 +48,17 @@ export function readPack(x, cats) {
   return { ok, bad: x.models.length - ok.length };
 }
 
-// ---- IndexedDB (browser only) ----
+// ---- legacy IndexedDB store (read only, for the import) ----
 const db = () => new Promise((ok, fail) => {
   const r = indexedDB.open('ev-models', 1);
   r.onupgradeneeded = () => r.result.createObjectStore('m');
   r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error);
 });
-async function tx(fn, rw = 'readonly') {
+async function tx(fn) {
   const d = await db();
   try {
     return await new Promise((ok, fail) => {
-      const t = d.transaction('m', rw), q = fn(t.objectStore('m'));
+      const t = d.transaction('m', 'readonly'), q = fn(t.objectStore('m'));
       t.oncomplete = () => ok(q?.result);
       t.onerror = t.onabort = () => fail(t.error || new Error('IndexedDB işlemi iptal edildi')); // quota aborts at commit
     });

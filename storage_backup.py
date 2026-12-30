@@ -1,7 +1,6 @@
 """Local snapshots. Only managed files are restored, never the entire checkout."""
 from contextlib import closing
 from datetime import date, datetime
-import errno
 import hashlib
 import json
 import os
@@ -101,14 +100,20 @@ class Backups:
                 src.backup(dst)
                 dst.execute('PRAGMA foreign_keys=ON')
                 orphans = [pid for pid, in dst.execute('SELECT id FROM projects') if pid not in plan_ids]
-                if orphans:
-                    with dst:
-                        dst.executemany('DELETE FROM projects WHERE id=?', [(pid,) for pid in orphans])
+                linked = []
+                with dst:
+                    dst.executemany('DELETE FROM projects WHERE id=?', [(pid,) for pid in orphans])
+                    for rel, checksum in list(assets(dst)):
+                        path = self.store.folder / rel
+                        if path.is_file() and digest(path) == checksum:
+                            linked.append(rel)
+                            continue
+                        # One lost file must not stop every later backup: leave out only its row.
+                        print('Backup without damaged asset:', rel, file=sys.stderr)
+                        for table in ('photos', 'user_models'):
+                            dst.execute(f'DELETE FROM {table} WHERE path=?', (rel,))
                 dst.execute('PRAGMA journal_mode=DELETE')
-                linked = dict(assets(dst))
             to_copy = proj + [(r, self.store.folder / r) for r in linked]
-            for _, path in to_copy:
-                require(path.is_file(), 'missing asset', 500)
             needed = sum(path.stat().st_size for _, path in to_copy)
             require(needed <= shutil.disk_usage(self.folder).free - MIN_FREE_BYTES, 'disk full', 507)
             files = {'homeplot.db': digest(folder / 'homeplot.db')}
@@ -130,18 +135,7 @@ class Backups:
             require(isinstance(name, str) and name in self.names(), 'unknown backup')
             folder = self.folder / name
             files = verify(folder, name.split('-')[-1])
-            try:
-                safety = self.create('safety')
-            except Error as error:
-                if error.status == 507:
-                    raise
-                print('Safety backup skipped before restore:', error, file=sys.stderr)
-                safety = None
-            except (OSError, sqlite3.Error) as error:
-                if getattr(error, 'errno', None) == errno.ENOSPC or 'disk is full' in str(error):
-                    raise
-                print('Safety backup skipped before restore:', error, file=sys.stderr)
-                safety = None
+            safety = self.create('safety')  # no safety copy, no restore: projects newer than the backup are removed below
             # Stage on the destination volumes. Roll back file swaps if SQLite cannot commit.
             with tempfile.TemporaryDirectory(dir=self.store.projects.parent) as temp, \
                     tempfile.TemporaryDirectory(dir=self.store.folder) as local:

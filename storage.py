@@ -158,7 +158,7 @@ def stage(store, kind, body):
     return digest
 
 
-def attach(store, db, pid, kind, key, digest, meta=None, replace=False):
+def attach(store, db, pid, kind, key, digest, meta=None):
     require(isinstance(digest, str) and re.fullmatch('[0-9a-f]{64}', digest) and isinstance(key, str))
     rel = f'assets/{kind}/{digest}'
     path = store.folder / rel
@@ -174,8 +174,6 @@ def attach(store, db, pid, kind, key, digest, meta=None, replace=False):
         db.execute('INSERT OR IGNORE INTO user_models VALUES(?,?,?,?,?)', (key, rel, size, digest, encode(meta)))
     else:
         require(re.fullmatch('[a-zA-Z0-9_-]{1,128}', key))
-        old = db.execute('SELECT digest FROM photos WHERE project=? AND key=?', (pid, key)).fetchone()
-        require(replace or not old or old[0] == digest, 'photo key in use', 409)
         with path.open('rb') as f:
             mime = {b'\xff': 'image/jpeg', b'\x89': 'image/png', b'R': 'image/webp'}[f.read(1)]
         db.execute('INSERT OR IGNORE INTO projects(id,revision) VALUES(?,?)', (pid, '0'))
@@ -195,8 +193,12 @@ def migrate(store, db, pid, data):
         seen = set()
         for entry in entries:
             require(isinstance(entry, dict) and entry.get('key') not in seen)
-            attach(store, db, pid, kind, entry.get('key'), entry.get('digest'), entry.get('meta'))
-            seen.add(entry['key'])
+            key = entry.get('key')
+            # Keeping the server's design keeps its photos too (another browser may hold a different sky photo).
+            if not (source == 'server' and kind == 'photos' and isinstance(key, str) and db.execute(
+                    'SELECT 1 FROM photos WHERE project=? AND key=?', (pid, key)).fetchone()):
+                attach(store, db, pid, kind, key, entry.get('digest'), entry.get('meta'))
+            seen.add(key)
         counts[kind] = len(seen)
     result, _ = read(db, pid)
     counts.update(designs=len(result['designs']), variants=len((result['index'] or {}).get('list', [])))

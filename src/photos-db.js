@@ -5,12 +5,12 @@ const open = (name) => new Promise((ok, fail) => {
   r.onupgradeneeded = () => r.result.createObjectStore('p');
   r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error);
 });
-// fn(store) -> request (its result is returned) or nothing. Resolves once the data is committed.
-async function legacyTx(name, fn, rw = 'readonly') {
+// fn(store) -> request (its result is returned).
+async function legacyTx(name, fn) {
   const db = await open(name);
   try {
     return await new Promise((ok, fail) => {
-      const t = db.transaction('p', rw), q = fn(t.objectStore('p'));
+      const t = db.transaction('p', 'readonly'), q = fn(t.objectStore('p'));
       t.oncomplete = () => ok(q?.result);
       t.onerror = t.onabort = () => fail(t.error || new Error('IndexedDB işlemi iptal edildi')); // a full disk only aborts, at commit
     });

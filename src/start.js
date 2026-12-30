@@ -2,12 +2,11 @@ import { initStorageSettings } from './storage-settings.js';
 import { offerMigration } from './storage-migration.js';
 // Entry point: opens the project in ?p=<id> (app.js reads its plan via plan.js), or shows the start screen
 // (project cards, new project). A visit without ?p opens the last opened project; ?projeler always shows the list.
-import { ID, HOME, markOpened, readList, lastProject, localIds, isHomeHidden, setHomeHidden, slug, blankPlan, drawPlan, cleanName } from './projects.js';
+import { ID, HOME, keys, removeData, markOpened, readList, lastProject, localIds, isHomeHidden, setHomeHidden, slug, blankPlan, drawPlan, cleanName } from './projects.js';
 import { initAI, initNewPhoto, openSettings, onRetry, planJobs, openDock } from './ai-ui.js';
 import { initNewDxf } from './dxf-ui.js';
 import { modals, ask } from './dialogs.js';
 import { restoreProject } from './project-backup.js';
-
 
 const $ = (s) => document.querySelector(s);
 // Access token (serve.py): a tab opened without the launcher's ?t= link has no token cookie. Viewing still works; every
@@ -253,9 +252,10 @@ async function showStart(msg = '') {
       if (!await ask('"Örnek daire" bu listeden kaldırılsın mı? Hiçbir şey silinmez: planı ve sunucudaki tasarımı yerinde kalır. Listenin üstündeki "Örnek daireyi geri getir" ile geri gelir.')) return null;
       setHomeHidden(ls, true);
     }) : act(async () => {
-      if (!await ask(`"${p.name}" projesi silinsin mi? Planı, renderları ve sunucudaki tasarımı, varyantları, notları silinir. Bu geri alınamaz.`)) return null;
+      if (!await ask(`"${p.name}" projesi silinsin mi? Planı, renderları, sunucudaki ve bu tarayıcıdaki tasarımı, varyantları, notları silinir. Bu geri alınamaz.`)) return null;
       const r = await fetch(`projects/${p.id}`, { method: 'DELETE' }).catch(() => null);
       if (!r?.ok) throw new Error('Proje klasörü silinemedi' + (r ? ` (HTTP ${r.status})` : ''));
+      try { removeData(ls, p.id); indexedDB.deleteDatabase(keys(p.id).photos); } catch {}
     });
     grid.append(card);
     projectRenders(card, p);

@@ -2287,14 +2287,14 @@ function requestRow(r) {
   requestCategories(category, r.category);
   category.onchange = () => {
     if (category.value) r.category = category.value; else delete r.category;
-    save(); syncReqFile();
+    save();
   };
   field.append(category);
   const acts = node('div', 'req-acts'), again = node('button', '', 'Yeniden çiz'), look = node('button', '', 'İncele'), del = node('button', 'del', 'Sil');
   again.type = look.type = del.type = 'button';
   again.title = 'Yeni bir model çizdir'; look.onclick = () => showModel(id);
   del.onclick = () => {
-    openRequests.delete(r.id); state.requests = reqs().filter((q) => q !== r); save(); renderReqs(); syncReqFile();
+    openRequests.delete(r.id); state.requests = reqs().filter((q) => q !== r); save(); renderReqs();
     $('#reqDetails summary').focus(); flash('İstek silindi · Geri al ile döner');
   };
   const send = () => sendRequest(r).catch((err) => flash(err.message));
@@ -2369,7 +2369,7 @@ async function addReq(drawNow = false) {
   try {
     try { for (const f of reqPics) r.photos.push(await storePhoto(f, 'k' + id)); }
     catch (err) { console.error(err); reqErr('Fotoğraf eklenemedi, istek kaydedilmedi: ' + (err.message || err)); return; }
-    reqs().push(r); save(); renderReqs(); syncReqFile(); $('#reqDetails').open = true;
+    reqs().push(r); save(); renderReqs(); $('#reqDetails').open = true;
     if (drawNow) {
       try {
         const selectedRunner = await runner;

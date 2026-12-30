@@ -66,10 +66,10 @@ Use the portable project export before moving. The store and backups are outside
   the import in `migrations`. The original sources remain available. Retry from the project's storage settings.
 - `backups/` holds daily, manual and pre-restore snapshots. The first managed change of the day triggers a
   SQLite backup and copies referenced assets, plans and render files including camera metadata. Seven daily
-  snapshots are kept. Manual and safety snapshots have no automatic expiry. Snapshots exclude browser preferences,
+  snapshots are kept. A missing or damaged asset is left out with a log line. Manual and safety snapshots have no automatic expiry. Snapshots exclude browser preferences,
   unsent changes, legacy data, AI configuration, the built-in catalog and the readable notes mirror.
 - Project writes, AI plan changes and backups share a process lock. Restore verifies the manifest, file digests,
-  database integrity and references before making a safety snapshot. It stages files on the destination volumes,
+  database integrity and references before making a safety snapshot, and stops if that snapshot fails. It stages files on the destination volumes,
   rolls back file swaps on errors and restores SQLite with fresh design revisions. Close other tabs before restoring.
   A power loss during filesystem swaps can require the safety snapshot. Avoid external edits during backup or restore.
 

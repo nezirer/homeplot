@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { toCentreLines, trimOrphanEnds } from '../src/plan.js';
-import { localIds, keys, copyData, removeData, markOpened, readList, lastProject, isHomeHidden, setHomeHidden, slug, blankPlan, LIST, cleanName } from '../src/projects.js';
+import { localIds, keys, removeData, markOpened, readList, lastProject, isHomeHidden, setHomeHidden, slug, blankPlan, LIST, cleanName } from '../src/projects.js';
 import { variantStore } from '../src/variants.js';
 import { project } from './helpers.mjs';
 
@@ -35,29 +35,14 @@ test('variant store on a project uses only that project\'s keys', () => {
   assert.ok([...ls.m.keys()].filter((n) => !n.startsWith('ev-tasarim-v1') && n !== 'ev-variants').every((n) => n.startsWith(k.prefix)));
 });
 
-test('copy maps every variant key; delete removes only that project and never ev', () => {
-  const ls = memLS({ 'ev-tasarim-v1': 'A', 'ev-tasarim-v1:v1': 'B', 'ev-variants': 'I', 'ev-tasarim-v1-backup-v8': 'old', 'ev-quality': 'hq', 'ev-p:x:tasarim-v1': 'X' });
-  copyData(ls, 'ev', 'kopya');
-  assert.equal(ls.getItem('ev-p:kopya:tasarim-v1'), 'A');
-  assert.equal(ls.getItem('ev-p:kopya:tasarim-v1:v1'), 'B');
-  assert.equal(ls.getItem('ev-p:kopya:variants'), 'I');
-  assert.equal(ls.getItem('ev-p:kopya:tasarim-v1-backup-v8'), null);
-  copyData(ls, 'kopya', 'k2');
-  assert.equal(ls.getItem('ev-p:k2:tasarim-v1:v1'), 'B');
+test('delete removes only that project, with its recovery copies, and never ev', () => {
+  const ls = memLS({ 'ev-tasarim-v1': 'A', 'ev-p:x:tasarim-v1': 'X', 'ev-p:kopya:tasarim-v1': 'A', 'ev-p:kopya:tasarim-v1:v1': 'B', 'ev-p:kopya:variants': 'I',
+    'ev-recovery:s:kopya:1': 'R', 'ev-recovery:s:x:1': 'R', 'ev-migrated:s:kopya': '1', 'ev-migrated-models:s': '1' });
   markOpened(ls, 'kopya', 5);
   assert.equal(removeData(ls, 'ev'), false);
   assert.equal(removeData(ls, 'kopya'), true);
-  assert.deepEqual([...ls.m.keys()].filter((n) => n.includes('kopya')), []);
-  assert.equal(ls.getItem('ev-tasarim-v1'), 'A');
-  assert.equal(ls.getItem('ev-p:x:tasarim-v1'), 'X');
+  assert.deepEqual([...ls.m.keys()].sort(), ['ev-migrated-models:s', 'ev-p:x:tasarim-v1', 'ev-projects', 'ev-recovery:s:x:1', 'ev-tasarim-v1']);
   assert.deepEqual(readList(ls), { opened: {} });
-});
-
-test('copy rolls back when the storage is full', () => {
-  const ls = memLS({ 'ev-tasarim-v1': 'A', 'ev-tasarim-v1:v1': 'B' }), set = ls.setItem;
-  let n = 0; ls.setItem = (k, v) => { if (++n === 2) throw new Error('quota'); set(k, v); };
-  assert.throws(() => copyData(ls, 'ev', 'c'));
-  assert.deepEqual([...ls.m.keys()].sort(), ['ev-tasarim-v1', 'ev-tasarim-v1:v1']);
 });
 
 test('last project: the last opened, else ev when the old save exists, else none', () => {

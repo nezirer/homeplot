@@ -37,7 +37,6 @@ PROJECTS = os.path.join(ROOT, 'projects')
 PID = re.compile(r'^[a-z0-9-]{2,40}$')
 PLAN_PUT = re.compile(r'^/projects/([a-z0-9-]{2,40})/plan\.json$')
 DESIGN_BK = re.compile(r'^/projects/([a-z0-9-]{2,40})/design-backup\.json$')
-DESIGN_BK_MAX = 8 * 1024 * 1024
 PLAN_DEL = re.compile(r'^/projects/([a-z0-9-]{2,40})$')
 PLAN_MAX = 2 * 1024 * 1024
 PLAN_KEYS = {'name': str, 'wallH': (int, float), 'faceWalls': list, 'openings': list, 'rooms': list, 'defaultItems': list}
@@ -475,7 +474,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 try:
                     meta = None if pid else json.loads(urllib.parse.unquote(self.headers.get('X-Model-Meta', '')))
                     digest = storage.stage(STORE, kind, body)
-                    storage.attach(STORE, db, pid, kind, key, digest, meta, replace=True)
+                    storage.attach(STORE, db, pid, kind, key, digest, meta)
                 except (ValueError, TypeError):
                     raise storage.Error(400, 'invalid asset')
             elif self.command == 'DELETE':
@@ -646,28 +645,6 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_header('ETag', plan_etag(body))
         self.end_headers()
 
-    def put_design_backup(self, pid):
-        size = self.body_size(DESIGN_BK_MAX)
-        if size is None:
-            return
-        body = self.rfile.read(size)
-        try:
-            data = json.loads(body.decode('utf-8'))
-        except ValueError:
-            return self.send_error(400, 'bad json')
-        if not (isinstance(data, dict) and data.get('format') == 'homeplot-design-backup-1'
-                and isinstance(data.get('designs'), dict) and data['designs']):
-            return self.send_error(400, 'bad design backup')
-        path = os.path.join(PROJECTS, pid, 'design-backup.json')
-        with project_lock(pid):
-            if not has_plan(pid):
-                return self.send_error(404, 'no such project')
-            if os.path.isfile(path):  # keep one generation: a bad write from a confused tab is never the only copy
-                os.replace(path, path + '.prev')
-            write_atomic(path, body)
-        self.send_response(204)
-        self.end_headers()
-
     def put_render(self, m):
         size = self.body_size(MAX)
         if size is None:
@@ -818,9 +795,6 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         m = PLAN_PUT.match(self.path.split('?')[0])
         if m:
             return self.put_plan(m[1])
-        m = DESIGN_BK.match(self.path.split('?')[0])
-        if m:
-            return self.put_design_backup(m[1])
         path = self.path.split('?')[0]
         m = NOTE_SUB.match(path)  # notlar/<id>/<file>: the mirror of a project other than ev
         if m:
