@@ -1,3 +1,4 @@
+import { initStorageSettings } from './storage-settings.js';
 import { offerMigration } from './storage-migration.js';
 // Entry point: opens the project in ?p=<id> (app.js reads its plan via plan.js), or shows the start screen
 // (project cards, new project). A visit without ?p opens the last opened project; ?projeler always shows the list.
@@ -33,6 +34,7 @@ const go = (id) => { location.href = '?p=' + encodeURIComponent(id); };
 let photo = null; // the "Kat planı fotoğrafından" fields of #newBox (ai-ui.js), wired by the first showStart
 let dxf = null; // the "CAD dosyasından (DXF)" fields (dxf-ui.js)
 
+initStorageSettings(pid && ID.test(pid) ? pid : null, ask);
 $('#projBtn').onclick = () => { location.href = '?projeler'; };
 
 if (pid && ID.test(pid)) {

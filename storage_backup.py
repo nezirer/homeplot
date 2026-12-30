@@ -1,0 +1,158 @@
+"""Local snapshots. Only managed files are restored, never the entire checkout."""
+from contextlib import closing
+from datetime import date, datetime
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sqlite3
+import tempfile
+
+from storage import encode, require, revision
+
+NAME = re.compile(r'(daily|manual|safety)-[0-9]{8}-[0-9]{12}-[a-f0-9]{16}')
+PROJECT_FILE = re.compile(r'projects/[a-z0-9-]{2,40}/(plan\.json|renders/[0-9]{10,14}-[a-z0-9]{1,24}-[0-9]{2,5}x[0-9]{2,5}\.(jpg|png|json))')
+
+
+def digest(path):
+    h = hashlib.sha256()
+    with path.open('rb') as f:
+        for block in iter(lambda: f.read(1024 * 1024), b''):
+            h.update(block)
+    return h.hexdigest()
+
+
+def project_files(store):
+    for pattern in ('*/plan.json', '*/renders/*'):
+        for path in store.projects.glob(pattern):
+            rel = str(path.relative_to(store.projects.parent))
+            if PROJECT_FILE.fullmatch(rel):
+                require(path.is_file() and path.resolve() == path, 'unsafe project file')
+                yield rel, path
+
+
+def assets(db):
+    for kind, table in [('photos', 'photos'), ('models', 'user_models')]:
+        for path, checksum in db.execute(f'SELECT DISTINCT path,digest FROM {table}'):
+            require(re.fullmatch('[0-9a-f]{64}', checksum) and path == f'assets/{kind}/{checksum}')
+            yield path, checksum
+
+
+def verify(folder, checksum):
+    manifest = folder / 'manifest.json'
+    require(manifest.is_file() and not manifest.is_symlink() and digest(manifest)[:16] == checksum)
+    files = json.loads(manifest.read_text('utf8'))
+    require(isinstance(files, dict) and 'homeplot.db' in files)
+    for rel, expected in files.items():
+        require(rel == 'homeplot.db' or PROJECT_FILE.fullmatch(rel) or
+                re.fullmatch('assets/(photos|models)/[a-f0-9]{64}', rel))
+        path = folder / rel
+        require(path.is_file() and path.resolve() == path and digest(path) == expected, 'damaged backup')
+    with closing(sqlite3.connect((folder / 'homeplot.db').as_uri() + '?immutable=1', uri=True)) as db:
+        require(db.execute('PRAGMA integrity_check').fetchone() == ('ok',) and
+                db.execute('PRAGMA user_version').fetchone() == (1,) and
+                not db.execute('PRAGMA foreign_key_check').fetchone())
+        for rel, expected in assets(db):
+            require(files.get(rel) == expected)
+        for pid, in db.execute('SELECT id FROM projects'):
+            require(f'projects/{pid}/plan.json' in files, 'missing plan')
+    return files
+
+
+class Backups:
+    def __init__(self, store):
+        self.store = store
+        self.folder = (store.folder / 'backups').resolve()
+        self.folder.mkdir(exist_ok=True)
+        self.day = None
+
+    def names(self):
+        return sorted((p.name for p in self.folder.iterdir() if NAME.fullmatch(p.name)
+                       and p.is_dir() and not p.is_symlink()), key=lambda n: n.split('-', 1)[1], reverse=True)
+
+    def daily(self):
+        today = date.today().strftime('%Y%m%d')
+        if self.day == today:
+            return
+        with self.store.lock:
+            if not any(n.startswith('daily-' + today) for n in self.names()):
+                self.create('daily')
+            self.day = today
+            for old in [n for n in self.names() if n.startswith('daily-')][7:]:
+                shutil.rmtree(self.folder / old)
+
+    def create(self, kind):
+        with self.store.lock, tempfile.TemporaryDirectory(dir=self.folder) as tmp:
+            folder = Path(tmp)
+            with closing(self.store.connect()) as src, closing(sqlite3.connect(folder / 'homeplot.db')) as dst:
+                src.backup(dst)
+                dst.execute('PRAGMA journal_mode=DELETE')
+                linked = dict(assets(dst))
+            files = {'homeplot.db': digest(folder / 'homeplot.db')}
+            for rel, path in list(project_files(self.store)) + [(r, self.store.folder / r) for r in linked]:
+                target = folder / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(path, target)
+                files[rel] = digest(target)
+            manifest = folder / 'manifest.json'
+            manifest.write_text(encode(files), 'utf8')
+            checksum = digest(manifest)[:16]
+            verify(folder, checksum)
+            name = kind + datetime.now().strftime('-%Y%m%d-%H%M%S%f-') + checksum
+            folder.rename(self.folder / name)
+            return name
+
+    def restore(self, name):
+        with self.store.lock:
+            require(isinstance(name, str) and name in self.names(), 'unknown backup')
+            folder = self.folder / name
+            files = verify(folder, name.split('-')[-1])
+            safety = self.create('safety')
+            # Stage on the destination volumes. Roll back file swaps if SQLite cannot commit.
+            with tempfile.TemporaryDirectory(dir=self.store.projects.parent) as temp, \
+                    tempfile.TemporaryDirectory(dir=self.store.folder) as local:
+                stage = Path(temp)
+                current = dict(project_files(self.store))
+                targets = {}
+                for rel, expected in files.items():
+                    if rel.startswith('assets/'):
+                        target = self.store.folder / rel
+                        if not target.exists() or digest(target) != expected:
+                            target.parent.mkdir(parents=True, exist_ok=True)
+                            tmp = Path(local) / 'asset'
+                            shutil.copyfile(folder / rel, tmp)
+                            os.replace(tmp, target)
+                    elif rel.startswith('projects/'):
+                        path = self.store.projects.parent / rel
+                        require(path.resolve() == path, 'unsafe restore path')
+                        targets[rel] = path
+                        tmp = stage / rel
+                        tmp.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copyfile(folder / rel, tmp)
+                source = Path(local) / 'restore.db'
+                shutil.copyfile(folder / 'homeplot.db', source)
+                with closing(sqlite3.connect(source)) as src, closing(self.store.connect()) as dst:
+                    # An old tab must never regain its former If-Match after restore.
+                    with src:
+                        src.execute('UPDATE projects SET revision=?', (revision(),))
+                    removed, added = [], []
+                    try:
+                        for rel, path in current.items():
+                            old = stage / 'old' / rel
+                            old.parent.mkdir(parents=True, exist_ok=True)
+                            path.rename(old)
+                            removed.append((old, path))
+                        for rel, path in targets.items():
+                            path.parent.mkdir(parents=True, exist_ok=True)
+                            (stage / rel).rename(path)
+                            added.append(path)
+                        src.backup(dst)
+                    except BaseException:
+                        for path in added:
+                            path.unlink()
+                        for old, path in removed:
+                            old.rename(path)
+                        raise
+            return safety

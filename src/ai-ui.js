@@ -108,7 +108,24 @@ function initSettings() {
     const close = () => { modal.hidden = true; back?.focus(); };
     modal.addEventListener('click', (e) => { if (e.target === modal || e.target.closest('.x')) close(); });
     modal.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
+    const tabs = [$('#sett-ai'), $('#sett-storage')];
+    for (const tab of tabs) {
+      tab.onclick = () => {
+        for (const button of tabs) {
+          button.setAttribute('aria-selected', button === tab);
+          button.tabIndex = button === tab ? 0 : -1;
+          $('#setp-' + button.dataset.tab).hidden = button !== tab;
+        }
+      };
+      tab.onkeydown = (e) => {
+        if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+        e.preventDefault();
+        const next = tabs.find((button) => button !== tab);
+        next.click(); next.focus();
+      };
+    }
     openSettings = () => {
+      tabs[0].click();
       back = document.activeElement;
       document.querySelectorAll('.setpane').forEach((p) => { p.hidden = p !== pane; });
       modal.hidden = false; (pane.querySelector('button:not(:disabled), input:not(:disabled)') || pane).focus();

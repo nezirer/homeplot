@@ -17,6 +17,8 @@
 import sys
 import sqlite3
 import storage
+from storage_backup import Backups
+from ai import files as project_files
 
 if sys.version_info < (3, 9):
     sys.exit('Homeplot needs Python 3.9 or newer (this is %d.%d): https://www.python.org/downloads/' % sys.version_info[:2])
@@ -268,6 +270,20 @@ def storage_routes(handler):
     def dispatch(self):
         path = self.path.partition('?')[0]
         try:
+            if path in ('/api/storage/backup', '/api/storage/restore'):
+                if self.command == 'GET' and path.endswith('/backup'):
+                    return self.send_json(200, BACKUPS.names())
+                storage.require(self.command == 'POST', 'bad method', 405)
+                if path.endswith('/backup'):
+                    return self.send_json(200, {'name': BACKUPS.create('manual')})
+                data = self.read_json(1024)
+                if data is None:
+                    return
+                storage.require(isinstance(data, dict))
+                return self.send_json(200, {'safety': BACKUPS.restore(data.get('name'))})
+            if self.command in ('PUT', 'POST', 'DELETE') and (
+                    path.startswith(('/projects/', '/api/projects/', '/api/models/'))):
+                BACKUPS.daily()
             if self.command == 'PUT' and path in ('/api/storage/photos', '/api/storage/models'):
                 return self.stage_asset(path.split('/')[-1])
             asset = re.fullmatch(r'/api/(?:projects/([a-z0-9-]{2,40})/photos|models)(?:/([a-zA-Z0-9_-]{1,128}))?', path)
@@ -279,6 +295,8 @@ def storage_routes(handler):
             return handler(self)
         except storage.Error as error:
             return self.send_error(error.status, str(error))
+        except (ValueError, RecursionError):
+            return self.send_error(400, 'invalid storage data')
         except (sqlite3.Error, OSError) as error:
             print('Storage error:', error, file=sys.stderr)
             return self.send_error(507 if getattr(error, 'errno', None) == errno.ENOSPC or
@@ -833,7 +851,7 @@ def is_homeplot(port):
 
 
 def main(argv):
-    global JOBS, TOKEN, STORE
+    global JOBS, TOKEN, STORE, BACKUPS
     args = [a for a in argv if not a.startswith('--')]
     port = int(args[0]) if args else 8780
     TOKEN = load_token()
@@ -852,6 +870,8 @@ def main(argv):
             return 0
         raise
     STORE = storage.Storage(ai_config.home(), ROOT)
+    BACKUPS = Backups(STORE)
+    project_files.configure_storage(STORE.lock, BACKUPS.daily)
     JOBS = ai_jobs.Manager(ROOT, valid_plan, dump_plan)  # after the bind: a second start must not touch the first one's jobs
     print(f'Homeplot: {url}  (Ctrl+C to stop)')
     print(f'Open this link once in each browser to connect it (it holds your access token, keep it private):\n  {link}')
