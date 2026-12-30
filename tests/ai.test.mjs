@@ -57,13 +57,13 @@ test('GET /api/ai reports runners; config round trip never returns the key', asy
   let s = await (await fetch(base + '/api/ai')).json();
   assert.deepEqual(s.runners['claude-code'], { available: false, version: null });
   assert.equal(s.runners.api.configured, false);
-  assert.deepEqual(s.config, { runner: null, provider: 'anthropic', baseUrl: '', model: 'claude-sonnet-5-5', keySet: false });
+  assert.deepEqual(s.config, { reviewRounds: 1, runner: null, provider: 'anthropic', baseUrl: '', model: 'claude-sonnet-5-5', keySet: false });
   const r = await json('PUT', '/api/ai/config', { runner: 'api', provider: 'openai', model: 'gpt-test', baseUrl: 'https://example.test/v1', apiKey: KEY });
   assert.equal(r.status, 200);
   const text = await r.text();
   assert.ok(!text.includes(KEY));
   s = JSON.parse(text);
-  assert.deepEqual(s.config, { runner: 'api', provider: 'openai', baseUrl: 'https://example.test/v1', model: 'gpt-test', keySet: true });
+  assert.deepEqual(s.config, { reviewRounds: 1, runner: 'api', provider: 'openai', baseUrl: 'https://example.test/v1', model: 'gpt-test', keySet: true });
   assert.equal(s.runners.api.configured, true);
   assert.ok(!(await (await fetch(base + '/api/ai')).text()).includes(KEY));
   assert.equal(JSON.parse(fs.readFileSync(CONFIG, 'utf8')).apiKey, KEY);
@@ -71,7 +71,7 @@ test('GET /api/ai reports runners; config round trip never returns the key', asy
   // absent = unchanged; bad values refused
   // a new provider / address drops the stored key (it must not go to a host it was not entered for) and says so
   s = await (await json('PUT', '/api/ai/config', { provider: 'anthropic', model: '', baseUrl: '' })).json();
-  assert.deepEqual(s.config, { runner: 'api', provider: 'anthropic', baseUrl: '', model: 'claude-sonnet-5-5', keySet: false });
+  assert.deepEqual(s.config, { reviewRounds: 1, runner: 'api', provider: 'anthropic', baseUrl: '', model: 'claude-sonnet-5-5', keySet: false });
   assert.equal(s.keyCleared, true);
   assert.equal(JSON.parse(fs.readFileSync(CONFIG, 'utf8')).apiKey, undefined);
   s = await (await json('PUT', '/api/ai/config', { baseUrl: 'https://other.test', apiKey: KEY })).json(); // new key in the same request: kept
@@ -82,7 +82,7 @@ test('GET /api/ai reports runners; config round trip never returns the key', asy
   assert.equal(s.config.keySet, false); assert.equal(s.config.baseUrl, ''); assert.equal(s.keyCleared, true);
   s = await (await json('PUT', '/api/ai/config', { apiKey: KEY })).json();
   assert.equal(s.config.keySet, true);
-  for (const bad of [{ provider: 'x' }, { baseUrl: 'ftp://a' }, { baseUrl: 'javascript:alert(1)' }, { baseUrl: 'http://example.test/v1' }, { baseUrl: 'http://127.evil.example/v1' }, { baseUrl: 'http://127.0.0.1.evil.example/v1' }, { baseUrl: 'http://localhost.evil.example/v1' }, { model: 'm'.repeat(201) }, { runner: 'cloud' }, { other: 1 }, [1]])
+  for (const bad of [{ provider: 'x' }, { baseUrl: 'ftp://a' }, { baseUrl: 'javascript:alert(1)' }, { baseUrl: 'http://example.test/v1' }, { baseUrl: 'http://127.evil.example/v1' }, { baseUrl: 'http://127.0.0.1.evil.example/v1' }, { baseUrl: 'http://localhost.evil.example/v1' }, { model: 'm'.repeat(201) }, { reviewRounds: true }, { reviewRounds: 3 }, { runner: 'cloud' }, { other: 1 }, [1]])
     assert.equal((await json('PUT', '/api/ai/config', bad)).status, 400, JSON.stringify(bad));
   assert.equal((await json('PUT', '/api/ai/config', '{nope')).status, 400);
   // http only for a loopback address: localhost, 127.0.0.0/8, [::1] (checked with ipaddress, not by prefix)
@@ -636,6 +636,7 @@ test('model-from-request (claude-code): render + review rounds, then installed u
     const jobs = path.join(TMP, 'jobs-review');
     const s = await start(FAKE_CLAUDE, jobs, { HOMEPLOT_CHROME: chrome });
     let mid, redrawn;
+    const skipped = [];
     try {
       const requestKey = 'c6a639a8-a39e-4330-832f-270da1f12a88';
       const r = await fetch(s.base + '/api/jobs', { method: 'POST', body: JSON.stringify({
@@ -649,7 +650,7 @@ test('model-from-request (claude-code): render + review rounds, then installed u
       assert.match(mid, /^sandik(-\d+)?$/); // from meta.name 'Sandık', not the request's first line
       const log = j.log.map((l) => l.text ?? l).join('\n');
       assert.match(log, /review 1: model updated/);
-      assert.match(log, /review 2: no change/);
+      assert.doesNotMatch(log, /review 2/);
       assert.match(fs.readFileSync(path.join(ROOT, 'models', 'src', mid + '.mjs'), 'utf8'), /\/\/ reviewed/);
       const entry = JSON.parse(fs.readFileSync(manifest, 'utf8'))[mid];
       assert.equal(entry.ai, true);
@@ -670,11 +671,24 @@ test('model-from-request (claude-code): render + review rounds, then installed u
       const replay = () => fetch(s.base + '/api/jobs', { method: 'POST', body: JSON.stringify({
         kind: 'model-from-request', runner: 'claude-code', input: { referenceModel: mid },
       }) });
+      assert.equal((await json('PUT', '/api/ai/config', { reviewRounds: 2 })).status, 200);
       const responses = await Promise.all([replay(), replay()]);
       assert.deepEqual(responses.map((r) => r.status).sort(), [202, 409]);
       const next = await until((await responses.find((r) => r.status === 202).json()).id, undefined, s.base);
       assert.equal(next.state, 'done', JSON.stringify(next));
       redrawn = next.result.model;
+      assert.match(next.log.join('\n'), /review 2: no change/);
+      for (const photos of [[], [PNG]]) {
+        if (photos.length) assert.equal((await json('PUT', '/api/ai/config', { reviewRounds: 0 })).status, 200);
+        const result = await fetch(s.base + '/api/jobs', { method: 'POST', body: JSON.stringify({
+          kind: 'model-from-request', runner: 'claude-code', input: { text: 'Sandık', photos },
+        }) });
+        const fast = await until((await result.json()).id, undefined, s.base);
+        assert.equal(fast.state, 'done', JSON.stringify(fast));
+        skipped.push(fast.result.model);
+        assert.equal(fast.reviewRounds, 0);
+        assert.equal(fs.existsSync(path.join(jobs, fast.id, 'render-1.png')), false);
+      }
       assert.notEqual(redrawn, mid);
       const redrawnEntry = JSON.parse(fs.readFileSync(manifest, 'utf8'))[redrawn];
       assert.equal(redrawnEntry.referenceModel, mid);
@@ -690,7 +704,8 @@ test('model-from-request (claude-code): render + review rounds, then installed u
       assert.equal(lim.windows.seven_day.extra, undefined);
       assert.deepEqual((await (await fetch(s.base + '/api/ai')).json()).runners['claude-code'].limit, lim);
     } finally {
-      for (const id of [mid, redrawn].filter(Boolean)) {
+      await json('PUT', '/api/ai/config', { reviewRounds: null });
+      for (const id of [mid, redrawn, ...skipped].filter(Boolean)) {
         for (const f of [`src/${id}.mjs`, `${id}.glb`]) fs.rmSync(path.join(ROOT, 'models', f), { force: true });
       }
       if (before) fs.writeFileSync(manifest, before); else fs.rmSync(manifest, { force: true });
@@ -705,7 +720,7 @@ test('model-from-request: the time limit fails a slow drawing and keeps the last
     const manifest = path.join(ROOT, 'models', 'models.json'), before = fs.existsSync(manifest) ? fs.readFileSync(manifest) : null;
     let mid;
     const run = async (s, text) => until((await (await fetch(s.base + '/api/jobs', { method: 'POST', body: JSON.stringify({
-      kind: 'model-from-request', runner: 'claude-code', input: { text, w: 0.8, d: 0.4, h: 0.5 } }) })).json()).id, undefined, s.base);
+      kind: 'model-from-request', runner: 'claude-code', input: { text, photos: [PNG], w: 0.8, d: 0.4, h: 0.5 } }) })).json()).id, undefined, s.base);
     try {
       const t0 = Date.now();
       const s1 = await start(FAKE_CLAUDE, path.join(TMP, 'jobs-limit1'), { HOMEPLOT_MODEL_DEADLINE: '2' });
