@@ -77,15 +77,22 @@ export function startTour() {
   show();
 }
 
-// Offered once per browser: a small prompt, not a modal. Both buttons count as an answer.
+// Offered once per browser: a centred welcome window. Both buttons and Esc count as an answer.
 export function offerTour() {
   if (!store || store.getItem(KEY)) return;
   setTimeout(() => {
     if (store.getItem(KEY) || document.querySelector('dialog[open]') || document.querySelector('#tourPop')) return;
-    const p = el('div', { id: 'tourPrompt', role: 'region' }, el('span', { textContent: 'Homeplot’a yeni misin? 1 dakikalık kısa bir tur var.' }),
-      el('button', { type: 'button', className: 'on', textContent: 'Turu başlat', onclick: startTour }),
-      el('button', { type: 'button', textContent: 'Şimdi değil', onclick: () => { done(); p.remove(); } }));
-    p.setAttribute('aria-label', 'Tur önerisi');
+    const close = () => { done(); p.remove(); };
+    const p = el('dialog', { id: 'tourPrompt', oncancel: close, onkeydown: (e) => e.stopPropagation() }, // app shortcuts stay quiet
+      el('img', { src: 'assets/help/gorunumler.webp', width: 640, height: 488, alt: '' }),
+      el('div', { className: 'body' },
+        el('h2', { id: 'tourPromptTitle', textContent: 'Homeplot’a hoş geldin' }),
+        el('p', { textContent: 'Evini planla, 3D gör, içinde gez. 1 dakikalık kısa turla başla.' }),
+        el('div', { className: 'row' },
+          el('button', { type: 'button', className: 'on', textContent: 'Turu başlat', autofocus: true, onclick: startTour }),
+          el('button', { type: 'button', textContent: 'Şimdi değil', onclick: close }))));
+    p.setAttribute('aria-labelledby', 'tourPromptTitle');
     document.body.append(p);
+    p.showModal();
   }, 1500);
 }

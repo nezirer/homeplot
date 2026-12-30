@@ -146,6 +146,19 @@ export function requestInput(r, photos = []) {
   return input;
 }
 
+// One catalog request row: what its latest job (or none) and the catalog say → { state, text, act, bar? }.
+// act = the row's single button: draw | cancel | retry | place.
+export function requestStatus(job, isDrawn, now = Date.now()) {
+  const p = jobProgress(job, now);
+  if (p) return { state: 'run', text: [p.text, p.elapsed].filter(Boolean).join(' · '), act: 'cancel', bar: [p.done, p.cur] };
+  const failed = job?.state === 'failed';
+  if (isDrawn) return { state: 'done', text: failed ? 'Katalogda · son çizim başarısız' : 'Katalogda', act: 'place' };
+  if (failed) return { state: 'bad', text: errorText(job.error).text, act: 'retry' };
+  if (job?.state === 'cancelled') return { state: 'wait', text: 'Çizim iptal edildi', act: 'retry' };
+  if (job?.state === 'done') return { state: 'wait', text: 'Çizildi. Katalogda görmek için sayfayı yenile', act: 'retry' };
+  return { state: 'wait', text: 'Çizilmeyi bekliyor', act: 'draw' };
+}
+
 // Readable error for a failed POST /api/jobs.
 export function postError(status, body) {
   let why = String(body || '').trim();

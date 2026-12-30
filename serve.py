@@ -452,7 +452,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if value is None:
                 raise ValueError()
             return value
-        except (ValueError, UnicodeDecodeError):
+        except ValueError:
             self.send_error(400, 'bad json')
             return None
 
