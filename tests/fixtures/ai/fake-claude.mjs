@@ -6,6 +6,7 @@
 //   fake:slow          sleep 30 s first (cancel test)        fake:sleep2   sleep 2 s first
 //   fake:escape        try to leave the work folder: plant a validator, settings, write into the repo; then a bad plan
 //   fake:model=<name>  write tests/fixtures/models/<name>.mjs (with __MARKER__ = the path after "marker=") as the model
+//   fake:fixable       model jobs: a refused source first, the good one when the rejected file is back in the folder
 //   fake:limit         also print a rate_limit_event line (usage limit), like the real CLI (the limit probe always does)
 //   fake:reviewslow    sleep 30 s in a review round only (model time limit test)
 //   fake:codexlimit    (Codex) also print a token_count event with rate_limits
@@ -123,7 +124,9 @@ if (reviewOut) {
   write(planOut, JSON.stringify(plan));
   done(true, `wrote ${planOut}; tools ${arg('--allowedTools')}; refused ${refused.join(' ')}`);
 } else if (modelOut) {
-  const name = prompt.match(/fake:model=([a-z0-9-]+)/)?.[1] || 'good';
+  if (report.files.includes('catalog.js')) done(false, 'catalog.js in the work folder: the prompt already describes the kit');
+  const fixable = prompt.includes('fake:fixable') && !(report.files.includes(modelOut) && prompt.includes('The validator rejected it'));
+  const name = fixable ? 'bypass-import' : prompt.match(/fake:model=([a-z0-9-]+)/)?.[1] || 'good';
   const marker = prompt.match(/marker=(\S+)/)?.[1] || '/nonexistent';
   const req = prompt.match(/set meta\.req: (\d+)/)?.[1];
   const src = fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'models', `${name}.mjs`), 'utf8').replaceAll('__MARKER__', marker);

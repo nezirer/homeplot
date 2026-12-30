@@ -68,6 +68,8 @@ Rules:
 
 ## The primitive kit (exports of catalog.js)
 
+This list is complete. `catalog.js` itself is not available to read; the server adds it when it builds the file.
+
 All functions add a mesh to the group `g` and return it (a `THREE.Mesh`, so you can set `.rotation`). Positions are the
 CENTRE of the shape. Colours are hex strings like `'#8a6545'`.
 

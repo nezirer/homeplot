@@ -100,7 +100,8 @@ Design: `ARCHITECTURE.md` → AI runners. Code: `ai/` (`config.py` keys and sett
   `codex` checks `codex --version` and the required `codex exec` flags (env `HOMEPLOT_CODEX` overrides the executable).
   `gemini` checks `agy --version` and the required `agy --help` flags (env `HOMEPLOT_GEMINI` overrides the executable).
   `claude-code` = `shutil.which('claude')` answers `claude --version` (env `HOMEPLOT_CLAUDE` = another executable).
-- **Queue:** one job at a time in a background thread. Each job is written to `jobs/<id>/` (gitignored, mode 0700
+- **Queue:** background threads: up to 2 `model-from-request` jobs at the same time (`MODEL_WORKERS`), other kinds one at a time
+  and without waiting for drawings. Each job is written to `jobs/<id>/` (gitignored, mode 0700
   where the OS has modes; env `HOMEPLOT_JOBS_DIR` = another folder): `job.json`, `input.json`, its images, the model
   answers (`answer-<n>.txt`) or what Claude wrote (`answer.json`, `model.mjs`, `plan-after.json`). Older than the last 50
   are removed. While a job installs its output, `job.json` carries `pending: { project | model }`; a cancel that comes
@@ -116,9 +117,10 @@ Design: `ARCHITECTURE.md` → AI runners. Code: `ai/` (`config.py` keys and sett
   '{"mcpServers":{}}'` (+ `--safe-mode`, `--permission-prompts none`, `--no-session-persistence` when `claude --help`
   lists them; a `claude` without the others fails the job: "update it"), prompt on stdin, cwd = a fresh temp folder
   outside the repository with copies of the inputs only: plan-from-image the images (output `plan.json`);
-  model-from-request the photos, `catalog.js` and `models-README.md` (output `<id>.mjs`); fix-notes `plan.json`,
+  model-from-request the photos (output `<id>.mjs`; the prompt describes the primitive kit); fix-notes `plan.json`,
   `notlar.md` and the note photos `n<id>-*.jpg` (output the edited `plan.json`). No shell: the server reads the output
-  back (a plain file, no link, ≤ 4 MB) and validates it with its own validators; the folder is deleted afterwards.
+  back (a plain file, no link, ≤ 4 MB) and validates it with its own validators; the folder is deleted afterwards. A plan or
+  model that fails validation goes back once with the errors, in a fresh folder with the rejected file (all CLI runners).
 - **codex runner:** `codex exec` reads the prompt on stdin and attaches job photos with `--image`. It uses the
   CLI's existing login and a permission profile for the temporary work folder with tool network access disabled.
   It ignores user config, disables hooks and MCP servers, and uses ephemeral sessions. Output files and validators

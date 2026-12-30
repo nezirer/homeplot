@@ -88,6 +88,8 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   actions. Built-in items merge meshes per material (-20% draw calls in 3D); the sun shadow box fits big plans.
 - **Model generation time** — A model drawing job has a two-minute limit (`MODEL_DEADLINE`, env
   `HOMEPLOT_MODEL_DEADLINE`): reviews start only with a quarter of it left and a timeout there keeps the last good build.
+  Two drawings run at once, plan and note jobs do not wait for them, CLI runners read no kit source, and a rejected
+  plan or model is corrected once before the job fails.
 
 - **Failed model jobs** — A failed or cancelled model job card shows the request text and reference photos
   (`GET /api/jobs/<id>/input`).
