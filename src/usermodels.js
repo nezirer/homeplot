@@ -1,4 +1,4 @@
-// User-added GLB models: pure helpers (tested in Node) + the browser-local IndexedDB store 'ev-models' (shared by all projects).
+// User-added GLB models: pure helpers (tested in Node) + server storage and the legacy IndexedDB reader.
 export const MAX_BYTES = 30 * 1024 * 1024;
 const PREFIX = 'u-';
 

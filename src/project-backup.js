@@ -95,7 +95,7 @@ export async function exportProject(id, plan, catalog, live, ask) {
   const pictureData = [];
   const stored = new Map(await allPhotos(keys(id).photos)), localPhotos = new Map();
   const shared = designs.main;
-  // only photos the project still uses: removed notes' pictures stay in this browser (undo) but never leave it
+  // only photos the project still uses: removed notes' pictures stay on the server (undo) but never leave it
   const referenced = new Set([...(shared?.notes || []), ...(shared?.requests || [])].flatMap((n) => n.photos || []));
   if (Object.values(designs).some((d) => d?.sky?.bg === 'photo')) referenced.add(PHOTO_KEY);
   let gone = 0;
@@ -107,7 +107,7 @@ export async function exportProject(id, plan, catalog, live, ask) {
     if (r?.ok) localPhotos.set(key, await r.blob()); else gone++;
   }
   const lacks = [lost.length && `${lost.length} model (${lost.slice(0, 3).join(', ')}${lost.length > 3 ? '…' : ''})`, gone && `${gone} fotoğraf`].filter(Boolean);
-  if (lacks.length && ask && !await ask(`Yedekte eksik kalacak: ${lacks.join(' ve ')} bu tarayıcıda bulunamadı. Yine de indirilsin mi?`)) return false;
+  if (lacks.length && ask && !await ask(`Yedekte eksik kalacak: ${lacks.join(' ve ')} bulunamadı. Yine de indirilsin mi?`)) return false;
   for (const [key, blob] of localPhotos) pictureData.push([key, await encode(blob)]);
   const products = Object.fromEntries([...used].map((type) => [type, readCatalogProduct(type)]).filter(([, p]) => p)); // prices and links set in the catalog
   const pack = { format: FORMAT, plan, designs, index, photos: pictureData, renders, models, products };

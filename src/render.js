@@ -268,7 +268,7 @@ export function initRender(ctx) {
     t.minFilter = t.magFilter = THREE.LinearFilter; t.userData.photo = true; t.needsUpdate = true;
     return t;
   }
-  // The photo lives in the project's note-photo IndexedDB (projects.js keys().photos, store 'p', key PHOTO_KEY),
+  // The sky photo shares the project's photo store,
   // so Kopyala / Sil on the start screen copy and delete it with the project.
   const photo = (key) => getPhoto(ctx.photoDB, key);
   function tick() {
@@ -689,7 +689,7 @@ export function initRender(ctx) {
     $('#skyPhotoBtn').hidden = !photo || !photoInfo; $('#skyTurnRow').hidden = !photo || !photoInfo;
     $('#skyTurn').value = s.turn; $('#skyTurnVal').textContent = `${s.turn}°`;
     $('#skyInfo').textContent = !photo ? `${def.credit}`
-      : !photoInfo ? 'Bu tarayıcıda fotoğraf yok: kartı seçip bir fotoğraf yükle.'
+      : !photoInfo ? 'Bu projede fotoğraf yok: kartı seçip bir fotoğraf yükle.'
         : isPanorama(photoInfo.w, photoInfo.h) ? `Panorama ${photoInfo.w}×${photoInfo.h}: tüm çevreyi sarar.`
           : `Normal fotoğraf ${photoInfo.w}×${photoInfo.h}: ufka dört kez (aynalanarak) döşenir, güneşi yok.`;
     $('#eveInfo').textContent = evening ? `${lampCount} ışık açık` : 'Lambalar kapalı';

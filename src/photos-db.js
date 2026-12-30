@@ -1,4 +1,4 @@
-// The project's photo store: one IndexedDB per project (projects.js keys().photos), object store 'p', id -> JPEG blob.
+// Legacy photo import: one IndexedDB per project (projects.js keys().photos), object store 'p', id -> JPEG blob.
 // Holds note and request photos and the window view photo (skies.js PHOTO_KEY).
 const open = (name) => new Promise((ok, fail) => {
   const r = indexedDB.open(name, 1);

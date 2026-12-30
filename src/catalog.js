@@ -287,7 +287,7 @@ export async function loadModels() { // a missing or broken manifest leaves the 
     const r = await fetch('models/models.json', { cache: 'no-store' });
     if (r.ok) for (const [id, m] of Object.entries(await r.json())) CATALOG[id] = { ...m, build: glbBuild(m) };
   } catch (err) { console.error('models.json', err); }
-  for (const { meta, buf } of await allModels()) { // user-added models (browser-local, IndexedDB)
+  for (const { meta, buf } of await allModels()) { // user-added models shared across projects
     try { registerUserModel(meta, (await parseGlb(buf)).scene); } catch (err) { console.error('user model', meta?.id, err); }
   }
 }
