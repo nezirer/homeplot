@@ -1,6 +1,6 @@
 import { roomArea, roomHoles } from './rooms-geo.js';
 import { normalize, matchesSearch } from './catalog-filter.js';
-import { photoTx as projectPhotos } from './photos-db.js';
+import { getPhoto, putPhoto } from './photos-db.js';
 import { downloadBlob, exportPresentation, exportProject } from './project-backup.js';
 import { planSheet } from './plan-sheet.js';
 import { listRows } from './shoplist.js';
@@ -21,7 +21,8 @@ import { parseRequest } from './reqparse.js';
 import { createMirror, pickNotes } from './notes-mirror.js';
 import { WALL_H, WALLS, OPENINGS, ROOMS, DEFAULT_ITEMS, PLAN, PLAN_ETAG, PROJECT, applyPlan } from './plan.js';
 import { keys as projectKeys, HOME } from './projects.js';
-import { readDesigns, mayWriteBackup, applyBackup, fetchBackup, putBackup, holdKey } from './design-backup.js';
+import { openDesign } from './design-storage.js';
+
 import { CATALOG, DETAIL, mat, loadModels, loadGlb, parseGlb, registerUserModel, unregisterUserModel } from './catalog.js';
 import { validateMeta, checkSize, makeId, storeModel, deleteModel, allModels, readPack, PACK } from './usermodels.js';
 import { CATS } from './catalog-filter.js';
@@ -50,9 +51,11 @@ const wallBox = () => (WALLS.length ? WALLS.reduce((b, [x1, y1, x2, y2]) => [Mat
 const BOX = wallBox();
 const [CX, CZ] = PLAN.center ? [PLAN.center[0], -PLAN.center[1]] : [(BOX[0] + BOX[1]) / 2, (BOX[2] + BOX[3]) / 2];
 const VIEW = Math.min(18, Math.max(6, BOX[1] - BOX[0] + 2, BOX[3] - BOX[2] + 2)); // plan view height (m): whole plan, 18 at most
-const HAD_DESIGN = (() => { try { return localStorage.getItem(projectKeys(PROJECT).store) != null; } catch { return true; } })(); // before the first load/save
 const KEYS = projectKeys(PROJECT), STORE = KEYS.store; // project 'ev': the original keys (ev-tasarim-v1, ev-variants)
-const variants = variantStore(() => localStorage, STORE, KEYS.index); // active design variant's key; just STORE without variants
+const designStorage = await openDesign(PROJECT, ask,
+  (data) => downloadBlob(PROJECT + '-kurtarma.json', new Blob([JSON.stringify(data)], { type: 'application/json' })),
+  () => { syncNotesFile(); syncReqFile(); });
+const variants = variantStore(() => designStorage, STORE, KEYS.index); // active design variant's key; just STORE without variants
 
 // ---------- state ----------
 const FLOORS = {
@@ -105,13 +108,8 @@ function load(id) { // id: a design variant (default: the active one)
     return migrate(s, stateDeps);
   } catch (err) { // keep the unreadable save: the next save() would overwrite STORE
     console.error('load failed', err);
-    const k = variants.key(id), raw = localStorage.getItem(k), copy = k + '-unreadable-' + Date.now();
-    try { localStorage.setItem(copy, raw); } catch {}
-    if (localStorage.getItem(copy) === raw) loadError = 'Kayıt okunamadı, yedeklendi; başlangıç planı açıldı.';
-    else { // no room for the copy: the unreadable save is the only one, so this tab never writes over it
-      keepKeys.add(k);
-      loadError = 'Kayıt okunamadı ve depolama dolu olduğu için yedeklenemedi. Eski kayıt korunuyor; bu sekmedeki değişiklikler kaydedilmeyecek.';
-    }
+    keepKeys.add(variants.key(id));
+    loadError = 'Kayıt okunamadı. Eski kayıt korunuyor.';
     return null;
   }
 }
@@ -1732,7 +1730,7 @@ function buildUI() {
     button.disabled = true;
     try {
       lastSaved = JSON.stringify(state); persist(); // a failed write is shown; the backup takes this tab's design from memory
-      if (await exportProject(PROJECT, PLAN, CATALOG, { variant: variants.active(), state }, ask)) flash('Proje yedeği hazır.');
+      if (await exportProject(PROJECT, PLAN, CATALOG, { variant: variants.active(), state, storage: designStorage }, ask)) flash('Proje yedeği hazır.');
     } catch (err) { flash('Proje yedeği alınamadı: ' + err.message); }
     finally { button.disabled = false; }
   };
@@ -1974,21 +1972,22 @@ async function saveUserModel() {
   const r = validateMeta({ name: $('#umName').value, cat: $('#umCat').value, w: $('#umW').value, d: $('#umD').value, h: $('#umH').value }, cats);
   if (r.error) { $('#umMsg').textContent = r.error; return; }
   const meta = { id: makeId(Object.keys(CATALOG)), ...r.meta };
-  try { await storeModel(meta.id, meta, umPending.buf); } catch (err) { console.error(err); $('#umMsg').textContent = 'Tarayıcı kaydetmedi (depolama dolu ya da kapalı).'; return; }
+  try { await storeModel(meta.id, meta, umPending.buf); } catch (err) { console.error(err); $('#umMsg').textContent = 'Sunucu modeli kaydedemedi.'; return; }
   registerUserModel(meta, umPending.scene); umPending = null;
   $('#umModal').hidden = true; renderCatalog(); flash(`"${meta.name}" kataloğa eklendi.`);
 }
 async function delUserModel(id) {
   const n = state.items.filter((i) => i.type === id).length;
-  if (!await ask(`"${CATALOG[id].name}" modeli bu tarayıcıdan silinsin mi?${n ? ` Bu tasarıma yerleştirilmiş ${n} kopyası da kalkar.` : ''} Model dosyası geri alınamaz: Geri al eşyaları geri getirir ama model yeniden eklenmeden görünmezler.`)) return;
-  await deleteModel(id).catch(() => {});
+  if (n) return flash('Önce bu modelin yerleştirilmiş kopyalarını kaldır.');
+  if (!await ask(`"${CATALOG[id].name}" modeli sunucudan silinsin mi?`)) return;
+  try { await deleteModel(id); } catch (err) { flash(err.message); return; }
   unregisterUserModel(id);
-  state.items = state.items.filter((i) => i.type !== id); applyAll(); save(); renderCatalog();
+  renderCatalog();
 }
 const toB64 = (buf) => new Promise((ok, fail) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => fail(r.error); r.readAsDataURL(new Blob([buf])); });
 async function exportUserModels() {
   const rows = await allModels();
-  if (!rows.length) return flash('Bu tarayıcıda eklenmiş model yok.');
+  if (!rows.length) return flash('Sunucuda eklenmiş model yok.');
   const models = await Promise.all(rows.map(async ({ meta, buf }) => ({ meta, glb: await toB64(buf) })));
   downloadBlob('ev-modeller.json', new Blob([JSON.stringify({ format: PACK, models })], { type: 'application/json' }));
 }
@@ -2139,44 +2138,6 @@ async function copyNotes() {
 // Only the user's own tab (localhost) mirrors: a 127.0.0.1 test tab would overwrite notlar/ with its test notes.
 // Project 'ev' (the user's home) mirrors into notlar/ itself, any other project into notlar/<id>/ (same file names).
 const NOTES_DIR = PROJECT === HOME ? 'notlar/' : `notlar/${PROJECT}/`, MIRROR = location.hostname === 'localhost';
-// Design backup (design-backup.js): the user's own tab (MIRROR) copies all variants to projects/<id>/design-backup.json
-// after saves; an empty browser never overwrites a backup, it offers to restore it. shortcut: a close within 3 s of the
-// last edit skips the copy, and photos / user models are not in it; upgrade with a keepalive PUT like plan.json's.
-const backup = { serverHas: null, timer: 0 };
-const holdNow = () => { try { return localStorage.getItem(holdKey(PROJECT)) != null; } catch { return false; } };
-function backupSoon() {
-  if (!MIRROR || backup.serverHas == null) return;
-  clearTimeout(backup.timer);
-  backup.timer = setTimeout(async () => {
-    if (!mayWriteBackup({ mirror: MIRROR, serverHas: backup.serverHas, hadDesign: HAD_DESIGN, hold: holdNow() })) return;
-    const b = readDesigns(localStorage, PROJECT);
-    if (b && await putBackup(PROJECT, b)) backup.serverHas = true;
-  }, 3000);
-}
-function offerBackup(b) {
-  const bar = Object.assign(document.createElement('div'), { id: 'backupBar', role: 'alert' });
-  bar.style.cssText = 'position:fixed;left:50%;top:60px;transform:translateX(-50%);z-index:60;background:#fff8e1;color:#222;border:1px solid #c9a227;border-radius:8px;padding:10px 14px;box-shadow:0 4px 16px #0004;display:flex;gap:10px;align-items:center;flex-wrap:wrap;max-width:90vw';
-  const when = b.t ? new Date(b.t).toLocaleString('tr-TR') : '';
-  const btn = (text, fn) => Object.assign(document.createElement('button'), { textContent: text, onclick: fn });
-  const done = (msg) => { localStorage.removeItem(holdKey(PROJECT)); bar.remove(); if (msg) flash(msg); };
-  bar.append(Object.assign(document.createElement('span'), { textContent: `Bu tarayıcıda bu projenin tasarımı yok, ama sunucuda yedeği var (${when}).` }),
-    btn('Sunucudaki yedekten geri yükle', async () => {
-      if (HAD_DESIGN || localStorage.getItem(STORE) != null) {
-        if (!await ask('Bu tarayıcıdaki tasarım yedekle değiştirilsin mi? Mevcut tasarımın bir kopyası tarayıcıda saklanır.')) return;
-        try { localStorage.setItem(STORE + '-replaced-' + Date.now(), localStorage.getItem(STORE)); } catch { flash('Mevcut tasarımın kopyası alınamadı; geri yükleme iptal.'); return; }
-      }
-      try { applyBackup(localStorage, PROJECT, b); } catch (err) { flash('Geri yüklenemedi: ' + err.message); return; }
-      localStorage.removeItem(holdKey(PROJECT)); location.reload(); // load() runs migrate() on the restored saves
-    }),
-    btn('Yedeği yoksay', async () => { if (await ask('Sunucudaki yedek, bu tarayıcıdaki tasarımla değiştirilecek (bir önceki sürüm design-backup.json.prev olarak kalır). Devam?')) { backup.serverHas = true; done('Yedek yoksayıldı; değişiklikler yeniden yedeklenecek.'); backupSoon(); } }));
-  document.body.append(bar);
-}
-if (MIRROR) fetchBackup(PROJECT).then((b) => {
-  backup.serverHas = !!b;
-  if (!b) { backupSoon(); return; }
-  if (!HAD_DESIGN) try { localStorage.setItem(holdKey(PROJECT), '1'); } catch {} // empty browser: the backup stays untouched until a decision
-  if (holdNow()) offerBackup(b);
-});
 const putNoteFile = (name, body) => !MIRROR ? Promise.resolve(false) : fetch(NOTES_DIR + name, { method: 'PUT', body }).then((r) => r.ok, () => false);
 // Mirror writes are skipped when the text is unchanged. An empty list is written only once this tab knew a non-empty one
 // (the last note/request was removed, or an undo took it away): a browser without the house's notes must not wipe the file.
@@ -2196,14 +2157,14 @@ async function syncPhotosToFolder() { // one-off upload of photos added before t
   for (const id of [...notes(), ...reqs()].flatMap((n) => n.photos || [])) {
     if (!MIRROR) return; // a tab that does not mirror needs no HEAD requests either
     if ((await fetch(NOTES_DIR + id + '.jpg', { method: 'HEAD' }).catch(() => null))?.ok) continue;
-    const b = await photoTx((st) => st.get(id)).catch(() => null);
+    const b = await photo(id).catch(() => null);
     if (b && !(await putNoteFile(id + '.jpg', b))) return; // no PUT support here: stop trying
   }
 }
-const photoTx = (fn, rw) => projectPhotos(KEYS.photos, fn, rw);
+const photo = (key) => getPhoto(KEYS.photos, key);
 const photoURLs = new Map();
 async function photoURL(id) {
-  if (!photoURLs.has(id)) { const b = await photoTx((st) => st.get(id)).catch(() => null); photoURLs.set(id, b ? URL.createObjectURL(b) : `${NOTES_DIR}${id}.jpg`); } // other browser: fall back to the folder copy
+  if (!photoURLs.has(id)) { const b = await photo(id).catch(() => null); photoURLs.set(id, b ? URL.createObjectURL(b) : `${NOTES_DIR}${id}.jpg`); } // other browser: fall back to the folder copy
   return photoURLs.get(id);
 }
 // Downscales an image file to a <=1600 px JPEG, stores it in IndexedDB and mirrors it to notlar/; returns its id.
@@ -2214,7 +2175,7 @@ async function storePhoto(f, prefix) {
   const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85));
   if (!blob) throw new Error('görsel küçültülemedi');
   const id = `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
-  await photoTx((st) => st.put(blob, id), 'readwrite');
+  await putPhoto(KEYS.photos, id, blob);
   putNoteFile(id + '.jpg', blob);
   return id;
 }
@@ -2418,10 +2379,14 @@ async function addReq(drawNow = false) {
     busy(false);
   }
 }
-function showPhoto(url) { const lb = $('#lightbox'); lb.querySelector('img').src = url; lb.hidden = false; }
+function showPhoto(url) {
+  const lb = $('#lightbox');
+  lb.replaceChildren(Object.assign(new Image(), { alt: 'Not fotoğrafı', src: url }));
+  lb.hidden = false;
+}
 // For Claude-in-Chrome: ev.photo(id) -> data URL of a note photo.
 async function photoData(id) {
-  const b = await photoTx((st) => st.get(id));
+  const b = await photo(id);
   return b && new Promise((r, fail) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.onerror = fr.onabort = () => fail(fr.error); fr.readAsDataURL(b); });
 }
 function bindNoteBox() {
@@ -2539,7 +2504,7 @@ initAI({ page: 'app', project: PROJECT, flash, notesInput: async () => { // the 
   if (PROJECT !== HOME) b.append(Object.assign(document.createElement('small'), { className: 'pid', textContent: PROJECT, title: 'Proje kimliği: bu bir kopya ya da ayrı bir proje' }));
 }
 initVariants({ store: variants, save: () => save(false), design: () => JSON.stringify(state), fresh: () => JSON.stringify(freshState()), switchTo: switchVariant, capture: captureVariants, mode: () => mode, flash });
-onSaved = () => { R.lamps(); syncUndo(); syncNotesFile(); syncReqFile(); backupSoon(); };
+onSaved = () => { R.lamps(); syncUndo(); };
 // ev's istekler.md is taken as current at start (only changes are written); a copied project gets its istekler.md at once
 if (PROJECT === HOME && reqs().length) mirrorQ.seed('istekler.md', reqText());
 syncPhotosToFolder(); syncNotesFile(); syncReqFile();

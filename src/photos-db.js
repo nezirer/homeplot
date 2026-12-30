@@ -6,7 +6,7 @@ const open = (name) => new Promise((ok, fail) => {
   r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error);
 });
 // fn(store) -> request (its result is returned) or nothing. Resolves once the data is committed.
-export async function photoTx(name, fn, rw = 'readonly') {
+async function legacyTx(name, fn, rw = 'readonly') {
   const db = await open(name);
   try {
     return await new Promise((ok, fail) => {
@@ -16,9 +16,23 @@ export async function photoTx(name, fn, rw = 'readonly') {
     });
   } finally { db.close(); }
 }
-export async function allPhotos(name) { // [[id, blob]…]
+export async function legacyPhotos(name) { // [[id, blob]…]
   let ids;
-  const blobs = await photoTx(name, (s) => { ids = s.getAllKeys(); return s.getAll(); });
+  const blobs = await legacyTx(name, (s) => { ids = s.getAllKeys(); return s.getAll(); });
   return blobs.map((b, i) => [ids.result[i], b]);
 }
-export const putPhotos = (name, entries) => photoTx(name, (s) => { for (const [id, blob] of entries) s.put(blob, id); }, 'readwrite');
+
+async function request(name, key, options) {
+  const id = name.split(':')[1] || 'ev';
+  const r = await fetch('/api/projects/' + id + '/photos' + (key ? '/' + encodeURIComponent(key) : ''), options);
+  if (r.status === 404 && key && !options) return null;
+  if (!r.ok) throw new Error('Fotoğraf işlemi başarısız (HTTP ' + r.status + ').');
+  return r;
+}
+export async function getPhoto(name, key) { return (await request(name, key))?.blob(); }
+export const putPhoto = (name, key, body) => request(name, key, { method: 'PUT', body });
+export async function allPhotos(name) {
+  const photos = [];
+  for (const key of await (await request(name)).json()) photos.push([key, await getPhoto(name, key)]);
+  return photos;
+}

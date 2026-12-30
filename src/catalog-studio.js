@@ -21,7 +21,7 @@ export function openCatalogDetail(id, onSave = () => {}) {
   const model = CATALOG[id], dialog = $('#catalogDetail'), form = $('#catalogProductForm');
   const { link, brand, price } = form.elements;
   const status = $('#catalogProductStatus'), go = $('#catalogProductLink');
-  const image = $('#catalogDetailImage'), references = $('#catalogReferences');
+  const image = Object.assign(new Image(), { className: 'catalog-preview', id: 'catalogDetailImage', alt: '' }), references = $('#catalogReferences');
   const refStatus = $('#catalogReferenceStatus'), regenerate = $('#catalogRegenerate');
   const showLink = () => {
     go.hidden = !isHttpUrl(model.link);
@@ -35,7 +35,8 @@ export function openCatalogDetail(id, onSave = () => {}) {
   link.setCustomValidity('');
   status.textContent = '';
   showLink();
-  image.removeAttribute('src');
+  $('#catalogDetailImage')?.remove();
+  form.prepend(image);
   preview(id, model).then((url) => { if (dialog.dataset.model === id) image.src = url; }, () => {});
   references.replaceChildren();
   refStatus.textContent = '';

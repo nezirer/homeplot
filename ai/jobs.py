@@ -985,7 +985,8 @@ class Manager:
         if jid:
             self.set_pending(jid, {'project': pid})
         try:
-            write_atomic(os.path.join(base, pid, 'plan.json'), self.dump_plan(plan))
+            with project_lock(pid):
+                write_atomic(os.path.join(base, pid, 'plan.json'), self.dump_plan(plan))
         except BaseException:
             shutil.rmtree(os.path.join(base, pid), ignore_errors=True)
             if jid:

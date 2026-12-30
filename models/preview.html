@@ -4,12 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Model Önizleme</title>
+<meta name="description" content="Katalog modelinin ön, çapraz ve yan görünüşlerini karşılaştır.">
 <style>
-  body { margin: 0; background: #ffffff; font: 13px system-ui, sans-serif; color: #333; }
-  #views { display: grid; grid-template-columns: repeat(3, 1fr); }
+  html, body { overflow-x: clip; }
+  :root { --canvas-bg: #ffffff; --ink: #333; --mute: #777; }
+  body { margin: 0; background: var(--canvas-bg); font: 13px system-ui, sans-serif; color: var(--ink); }
+  #views { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   figure { margin: 0; text-align: center; }
   canvas { width: 100%; aspect-ratio: 4 / 3; display: block; }
-  figcaption { padding: 4px; color: #777; }
+  figcaption { padding: 4px; color: var(--mute); }
   #info { padding: 8px 12px; }
 </style>
 </head>
