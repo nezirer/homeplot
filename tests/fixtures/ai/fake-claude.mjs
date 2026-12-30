@@ -6,6 +6,7 @@
 //   fake:slow          sleep 30 s first (cancel test)        fake:sleep2   sleep 2 s first
 //   fake:escape        try to leave the work folder: plant a validator, settings, write into the repo; then a bad plan
 //   fake:model=<name>  write tests/fixtures/models/<name>.mjs (with __MARKER__ = the path after "marker=") as the model
+//   fake:fixable       model jobs: a refused source first, the good one when the rejected file is back in the folder
 //   fake:limit         also print a rate_limit_event line (usage limit), like the real CLI (the limit probe always does)
 //   fake:reviewslow    sleep 30 s in a review round only (model time limit test)
 //   fake:codexlimit    (Codex) also print a token_count event with rate_limits
@@ -37,7 +38,7 @@ const done = (ok, result) => {
     process.exit(ok ? 0 : 1);
   }
   console.log(JSON.stringify(codex ? { type: 'item.completed', item: { type: 'agent_message', text: result } }
-    : { type: 'result', is_error: !ok, result, num_turns: 1, total_cost_usd: 0 }));
+    : { type: 'result', is_error: !ok, result, num_turns: 1, total_cost_usd: 0, usage: { input_tokens: 5, cache_creation_input_tokens: 1000, cache_read_input_tokens: 2000, output_tokens: 300 } }));
   process.exit(codex && !ok ? 1 : 0);
 };
 const arg = (k) => (argv.includes(k) ? argv[argv.indexOf(k) + 1] : undefined);
@@ -114,6 +115,7 @@ const reviewOut = prompt.match(/edit (\S+\.mjs) \(change no other file\)/)?.[1];
 if (reviewOut) {
   if (prompt.includes('fake:reviewslow')) await new Promise((r) => setTimeout(r, 30000));
   const src = fs.readFileSync(path.join(cwd, reviewOut), 'utf8');
+  if (prompt.includes(src.trim()) || prompt.includes('## Examples from')) done(false, 'review prompt repeats the source or the examples');
   const shot = fs.readdirSync(cwd).some((n) => /^render-\d\.png$/.test(n));
   if (prompt.includes('fake:review') && shot && !src.includes('// reviewed')) write(reviewOut, src + '// reviewed\n');
   done(true, shot ? 'reviewed' : 'no render in the work folder');
@@ -123,7 +125,9 @@ if (reviewOut) {
   write(planOut, JSON.stringify(plan));
   done(true, `wrote ${planOut}; tools ${arg('--allowedTools')}; refused ${refused.join(' ')}`);
 } else if (modelOut) {
-  const name = prompt.match(/fake:model=([a-z0-9-]+)/)?.[1] || 'good';
+  if (report.files.includes('catalog.js')) done(false, 'catalog.js in the work folder: the prompt already describes the kit');
+  const fixable = prompt.includes('fake:fixable') && !(report.files.includes(modelOut) && prompt.includes('The validator rejected it'));
+  const name = fixable ? 'bypass-import' : prompt.match(/fake:model=([a-z0-9-]+)/)?.[1] || 'good';
   const marker = prompt.match(/marker=(\S+)/)?.[1] || '/nonexistent';
   const req = prompt.match(/set meta\.req: (\d+)/)?.[1];
   const src = fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'models', `${name}.mjs`), 'utf8').replaceAll('__MARKER__', marker);

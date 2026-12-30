@@ -299,7 +299,7 @@ Design: `ARCHITECTURE.md` → AI runners; HTTP: `docs/API.md` → AI jobs.
   overwritten. `ai/providers.py`: Anthropic and OpenAI-compatible over urllib, redirects refused (the key never follows one)
   (env `HOMEPLOT_AI_FAKE` = fixtures dir for tests). `ai/claude_code.py`: `claude -p`
   headless in a throwaway work folder outside the repo (system temp, removed after the job) holding only copies of the
-  job's inputs; `--restricted`, `--tools Read,Write,Edit,Glob,Grep` (no Bash, no web), `--permission-mode dontAsk`,
+  job's inputs; `--restricted`, `--tools Read,Write,Edit` (no Bash, no web), `--permission-mode dontAsk`,
   `--strict-mcp-config` with no servers, `--safe-mode` when the CLI has it; a `claude` without these flags is refused.
   `ai/cli.py`: shared by the Codex and Gemini runners (find, cached probe, run in its own process group, kill on cancel, time limit or
   server exit; the job error ends with the CLI's own reason). `ai/codex_cli.py`: signed-in `codex exec` with a dedicated sandbox profile for the job folder and tool network
@@ -310,7 +310,7 @@ Design: `ARCHITECTURE.md` → AI runners; HTTP: `docs/API.md` → AI jobs.
   `ai/usage.py`: free usage info in `~/.homeplot/usage.json` (API rate-limit response headers, a Codex `rate_limits` event; shown by `otherUsage`, never probed; agy reports none). `ai/sandbox.py`: minimal subprocess env (`env()`, `claude_env()`: no `*_API_KEY`/`*_TOKEN`; never `ANTHROPIC_API_KEY` to
   claude, or it bills that key instead of the subscription; `CLAUDE_CODE_OAUTH_TOKEN` passes), the node sandbox for model
   sources, the meta whitelist (= `models/meta.mjs`), `slug()` (= `projects.js` slug, `tests/models-sandbox.test.mjs` runs both).
-  `ai/jobs.py`: one worker thread, jobs in memory (last 50) and in `jobs/<id>/` (gitignored, 0700, ids from `secrets`);
+  `ai/jobs.py`: two workers for `model-from-request` (`MODEL_WORKERS`; id choice + install under `install_lock`), one for the other kinds; `ask_cli` / `ask_api` send a plan or model that fails validation back once; jobs in memory (last 50) and in `jobs/<id>/` (gitignored, 0700, ids from `secrets`);
   kinds `plan-from-image` (new project only, never `ev`/existing), `model-from-request` (regex first filter, then the
   sandboxed build, metadata whitelist, and geometry fitted to its catalog dimensions; then up to `REVIEW_ROUNDS` (2) review rounds within the job's 2-minute limit (`MODEL_DEADLINE`, env `HOMEPLOT_MODEL_DEADLINE`; the runners' `cancelled()` is `Manager.stop`; rounds need a quarter of it left; a timeout in review keeps the last good build, before that the job fails `model time limit exceeded`): `ai/render.py` renders the
   GLB in headless Chrome (`ai/render.html`, four views, file:// page, three.js from the CDN; `HOMEPLOT_CHROME` = path or `off`,

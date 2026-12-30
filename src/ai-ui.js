@@ -3,7 +3,7 @@
 // (docs/API.md); the AI settings live on the server (~/.homeplot/config.json), not in this browser.
 // Without /api/ai (older server, static file) everything here stays off and says so.
 import { jobHistory, historySummary, quotaWindows, otherUsage, KINDS, STATES, RUNNERS, BASE_HINT, MAX_IMAGES, isActive, runnerStatus, jobLine, jobProgress, jobResult, dockJobs, dockLabel, jobTitle, canRetry, errorText,
-  fitSize, requestInput, postError,
+  fitSize, MODEL_SIDE, requestInput, postError,
   SCALE_MAX, SCALE_MIN_PX, segPx, mpp, toImage, toScreen, fitView, zoomAt, pinchView, clampPt, parseLength, trNum, mppText, pctText,
   scaleReport, scaleWarning, scaleInput, dropImage } from './ai-ui-logic.js';
 import { cleanName } from './projects.js';
@@ -668,20 +668,20 @@ export async function drawRequest(r, photos, runner, showJobs = true) {
 
 // ---------- images ----------
 const loadImg = (src) => new Promise((ok, fail) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => fail(new Error('decode')); i.src = src; });
-function toJpeg(img) {
-  const { w, h } = fitSize(img.naturalWidth || img.width, img.naturalHeight || img.height);
+function toJpeg(img, max) {
+  const { w, h } = fitSize(img.naturalWidth || img.width, img.naturalHeight || img.height, max);
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.drawImage(img, 0, 0, w, h); // white under transparent PNGs
   return c.toDataURL('image/jpeg', 0.88);
 }
-// File → JPEG data URL at most MAX_SIDE px on the longer side.
-export async function shrinkFile(file) {
+// File → JPEG data URL at most `max` (default MAX_SIDE) px on the longer side.
+export async function shrinkFile(file, max) {
   let src;
   try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
   catch { const u = URL.createObjectURL(file); try { src = await loadImg(u); } finally { URL.revokeObjectURL(u); } }
-  try { return toJpeg(src); } finally { src.close?.(); }
+  try { return toJpeg(src, max); } finally { src.close?.(); }
 }
-const shrinkData = async (url) => (url ? toJpeg(await loadImg(url)) : null);
+const shrinkData = async (url) => (url ? toJpeg(await loadImg(url), MODEL_SIDE) : null);
 
 // ---------- start screen: new project from a floor-plan photo (#newBox kind "photo") ----------
 let pics = []; // [{ name, data }] picked for the open dialog

@@ -37,6 +37,11 @@ def save(key, rec):
             pass
 
 
+def tokens(total_in, cached, out):
+    """The job log's line about one CLI run (all its turns together)."""
+    return f'tokens: {total_in:,} in ({cached:,} from cache), {out:,} out'
+
+
 def _num(v):
     try:
         v = float(v)

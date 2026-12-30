@@ -494,7 +494,7 @@ test('fix-notes (claude-code): edits a copy, the server validates and applies it
       for (const k of Object.keys(SECRETS)) assert.ok(!rep.env.includes(k), `${k} passed to claude`);
       assert.ok(!rep.env.some((k) => /HOMEPLOT/.test(k)), rep.env.join(' '));
       for (const f of ['--restricted', '--strict-mcp-config', '--safe-mode']) assert.ok(rep.args.includes(f), f);
-      assert.equal(rep.args[rep.args.indexOf('--tools') + 1], 'Read,Write,Edit,Glob,Grep');
+      assert.equal(rep.args[rep.args.indexOf('--tools') + 1], 'Read,Write,Edit');
       assert.equal(rep.args[rep.args.indexOf('--permission-mode') + 1], 'dontAsk');
       assert.ok(!rep.args.includes('--add-dir'));
       // the user's tab saves a Yapı edit while the job runs: the job's plan is not applied over it
@@ -650,6 +650,7 @@ test('model-from-request (claude-code): render + review rounds, then installed u
       assert.match(mid, /^sandik(-\d+)?$/); // from meta.name 'Sandık', not the request's first line
       const log = j.log.map((l) => l.text ?? l).join('\n');
       assert.match(log, /review 1: model updated/);
+      assert.match(log, /tokens: 3,005 in \(2,000 from cache\), 300 out/);
       assert.doesNotMatch(log, /review 2/);
       assert.match(fs.readFileSync(path.join(ROOT, 'models', 'src', mid + '.mjs'), 'utf8'), /\/\/ reviewed/);
       const entry = JSON.parse(fs.readFileSync(manifest, 'utf8'))[mid];
@@ -735,6 +736,34 @@ test('model-from-request: the time limit fails a slow drawing and keeps the last
       assert.match(kept.log.map((l) => l.text ?? l).join('\n'), /review 1 failed, keeping the previous model|review 1 skipped|did not finish|cancelled/);
     } finally {
       if (mid) for (const f of [`src/${mid}.mjs`, `${mid}.glb`]) fs.rmSync(path.join(ROOT, 'models', f), { force: true });
+      if (before) fs.writeFileSync(manifest, before); else fs.rmSync(manifest, { force: true });
+    }
+  });
+
+test('model-from-request (claude-code): two drawings run at once beside a plan job, a rejected source is corrected once',
+  { skip: !sandboxed && 'node without --permission' }, async () => {
+    fs.chmodSync(FAKE_CLAUDE, 0o755);
+    const manifest = path.join(ROOT, 'models', 'models.json'), before = fs.existsSync(manifest) ? fs.readFileSync(manifest) : null;
+    const s = await start(FAKE_CLAUDE, path.join(TMP, 'jobs-parallel'));
+    const post = async (body) => (await (await fetch(s.base + '/api/jobs', { method: 'POST', body: JSON.stringify({ runner: 'claude-code', ...body }) })).json()).id;
+    const model = (text) => post({ kind: 'model-from-request', input: { text } });
+    const mids = [];
+    try {
+      const ids = [await model('zz bir fake:sleep2'), await model('zz iki fake:sleep2'), await model('zz üç fake:fixable')];
+      const plan = await post({ kind: 'plan-from-image', input: { name: 'zz ai yan', images: [PNG], hint: 'fake:sleep2' } });
+      const [a, b, c, p] = await Promise.all([...ids, plan].map((id) => until(id, undefined, s.base)));
+      for (const j of [a, b, c]) if (j.result?.model) mids.push(j.result.model);
+      for (const j of [a, b, c, p]) assert.equal(j.state, 'done', JSON.stringify(j));
+      const overlap = (x, y) => x.started < y.finished && y.started < x.finished;
+      assert.ok(overlap(a, b), 'two drawings at once');
+      assert.ok(overlap(a, p), 'a plan job does not wait for drawings');
+      assert.ok(c.started >= Math.min(a.finished, b.finished), 'the third drawing waits');
+      assert.equal(new Set(mids).size, 3); // same meta.name in all: each gets its own id
+      const entries = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+      for (const m of mids) assert.ok(entries[m], `${m} missing from models.json`);
+      assert.equal(c.log.filter((l) => l.includes('output rejected')).length, 1, c.log.join('\n'));
+    } finally {
+      for (const m of mids) for (const f of [`src/${m}.mjs`, `${m}.glb`]) fs.rmSync(path.join(ROOT, 'models', f), { force: true });
       if (before) fs.writeFileSync(manifest, before); else fs.rmSync(manifest, { force: true });
     }
   });

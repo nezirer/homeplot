@@ -16,6 +16,7 @@ REFERENCE_FILE = re.compile(r'^(?:photo|request)-[1-8]\.(?:jpg|png|webp)$')
 KINDS = ('plan-from-image', 'model-from-request', 'fix-notes')
 NOTES_MAX, NOTE_PHOTOS = 50000, 12  # fix-notes input: the notes text and photos the browser sends
 NOTE_PHOTO = re.compile(r'^n\d+-[A-Za-z0-9_-]{0,80}\.jpg$')
+MODEL_WORKERS = 2  # model drawings at the same time; every other kind runs one at a time
 MODEL_DEADLINE = 120  # seconds for a whole model-from-request job (draw + review); env HOMEPLOT_MODEL_DEADLINE (tests)
 TIMEOUT_ERROR = 'model time limit exceeded'  # job.error; ai-ui-logic.js errorText turns it into Turkish
 IMAGE_MAX = 7 * 1024 * 1024  # 4 images as base64 (4 x 9.4 MB) stay under serve.py JOBS_MAX (40 MB)
@@ -281,10 +282,12 @@ class Manager:
         self.jobs = {}  # id -> job dict (the public record)
         self.private = {}  # id -> { cancel: Event, input: dict (decoded) }
         self.lock = threading.Lock()
-        self.q = queue.Queue()
+        self.q, self.model_q = queue.Queue(), queue.Queue()
+        self.install_lock = threading.Lock()  # two drawings must not pick the same model id or overwrite each other's models.json
         self.mkdir(self.dir)
         self.load()
-        threading.Thread(target=self.worker, daemon=True, name='homeplot-jobs').start()
+        for q in (self.q, *[self.model_q] * MODEL_WORKERS):
+            threading.Thread(target=self.worker, args=(q,), daemon=True, name='homeplot-jobs').start()
 
     # ---------- records ----------
     @staticmethod
@@ -483,7 +486,7 @@ class Manager:
             self.jobs[jid] = j
             self.private[jid] = {'cancel': threading.Event(), 'input': clean, 'files': [n for n, _ in files]}
             self.prune()
-        self.q.put(jid)
+        (self.model_q if kind == 'model-from-request' else self.q).put(jid)
         return jid
 
     def title(self, kind, project, clean):
@@ -659,9 +662,10 @@ class Manager:
             clean['request'] = req
         if block is not None:
             clean.update(request=req, requestText=block)
-            for i, p in enumerate(re.findall(r'(notlar/[A-Za-z0-9_/-]+\.jpg)', block)[:4]):
+            mirror = [] if files else re.findall(r'(notlar/[A-Za-z0-9_/-]+\.jpg)', block)  # the browser's photos are the same ones
+            for i, p in enumerate(mirror[:4]):
                 full = os.path.join(self.root, *p.split('/'))
-                if os.path.isfile(full) and len(files) < 8:
+                if os.path.isfile(full):
                     with open(full, 'rb') as f:
                         files.append((f'request-{i + 1}.jpg', f.read()))
             if not size:  # "<w> × <d> × <h> cm" on the request's first line
@@ -715,10 +719,10 @@ class Manager:
                 out.append(line)
         return '\n'.join(out).strip() if out else None
 
-    # ---------- the worker ----------
-    def worker(self):
+    # ---------- the workers ----------
+    def worker(self, q):
         while True:
-            jid = self.q.get()
+            jid = q.get()
             with self.lock:
                 j = self.jobs.get(jid)
                 if not j or j['state'] != 'queued':
@@ -824,6 +828,33 @@ class Manager:
         if j['runner'] == 'gemini':
             return gemini_cli.run(prompt, work, lambda: self.stop(priv), lambda s: self.log(j['id'], s), model=j.get('model'))
         return self.run_claude(j, priv, prompt, work)
+
+    def ask_cli(self, j, priv, prompt, inputs, out, kept, limit, what, check):
+        """CLI counterpart of ask_api: the runner writes the file `out`, `check(text)` -> (value, errors) validates it; one
+        retry with the errors, in a fresh work folder that holds only the inputs and the rejected file."""
+        jid, text, ask = j['id'], None, prompt
+        for attempt in (1, 2):
+            work = self.work_dir()
+            try:
+                for n in inputs:
+                    shutil.copyfile(os.path.join(self.dir, jid, n), os.path.join(work, n))
+                if text is not None:
+                    write_atomic(os.path.join(work, out), text)
+                self.run_cli(j, priv, ask, work, inputs)
+                self.check_cancel(priv)
+                self.keep(jid, work, out, kept)
+                text = self.read_output(work, out, limit)
+            finally:
+                shutil.rmtree(work, ignore_errors=True)
+            if text is None:
+                raise RuntimeError(f'The runner did not write {out}')
+            value, errors = check(text)
+            if not errors:
+                return value
+            self.log(jid, 'output rejected: ' + '; '.join(errors[:10]))
+            ask = (prompt + f'\n\nYour earlier {out} is in the work folder. The validator rejected it:\n- ' + '\n- '.join(errors[:30]) +
+                   f'\nEdit {out} so that every error is fixed and keep the rest as it is.')
+        raise RuntimeError(f'the {what} did not pass validation: ' + '; '.join(errors[:10]))
 
     def keep(self, jid, work, name, as_name=None):
         """Copies a work-folder file into the job folder (the record of what the runner wrote)."""
@@ -932,25 +963,12 @@ class Manager:
             plan = self.ask_api(j, priv, prompt, images, fake_name(inp.get('hint'), 'plan-from-image'), check)
         else:
             prompt += (f'\n\nYou are in an empty work folder. Use the supplied floor plan images: {values["IMAGES"]}. '
-                       'Write the complete plan JSON to plan.json in this folder and nothing else. The '
+                       'Open them all in one step. Write the complete plan JSON to plan.json in this folder and nothing else. The '
                        'server checks the file with tools/check-plan.mjs after you finish.')
             with open(os.path.join(d, 'prompt.txt'), 'w', encoding='utf-8') as f:
                 f.write(prompt)
-            work = self.work_dir()
-            try:
-                for n in imgs:
-                    shutil.copyfile(os.path.join(d, n), os.path.join(work, n))
-                self.run_cli(j, priv, prompt, work, imgs)
-                self.check_cancel(priv)
-                self.keep(jid, work, 'plan.json', 'answer.json')
-                text = self.read_output(work, 'plan.json')
-            finally:
-                shutil.rmtree(work, ignore_errors=True)
-            if text is None:
-                raise RuntimeError('The runner did not write plan.json')
-            plan, errs = check('```json\n' + text + '\n```')
-            if errs:
-                raise RuntimeError('the plan did not pass validation: ' + '; '.join(errs[:10]))
+            plan = self.ask_cli(j, priv, prompt, imgs, 'plan.json', 'answer.json', 4 * 1024 * 1024, 'plan',
+                                lambda text: check('```json\n' + text + '\n```'))
         self.check_cancel(priv)
         for line in plan_scale_warnings(plan, scale, sizes):
             self.log(jid, line)
@@ -1129,7 +1147,8 @@ class Manager:
         values = {'REQUEST': req, 'REQUEST_ID': inp.get('request') if inp.get('request') is not None else 'none', 'SIZE': size,
                   'MODEL_ID': mid, 'OUTPUT_PATH': f'{mid}.mjs' if cli else '', 'IMAGES': ', '.join(photos) or '(none)'}
         prompt = self.prompt('model-from-request', values)
-        kit = '## File contract' + prompt.split('## File contract', 1)[-1]  # the review rounds get the same rules and kit
+        # the review rounds get the same rules and kit; the model's own source replaces the examples
+        kit = '## File contract' + prompt.split('## File contract', 1)[-1].split('## Examples from', 1)[0]
         self.log(jid, f'model id {mid}')
         if not shutil.which('node'):
             raise RuntimeError('Node.js (`node`) is needed to export a model; install it from nodejs.org')
@@ -1162,6 +1181,13 @@ class Manager:
                 built.update(src=src, meta=meta, glb=glb)
             return errs
 
+        def draft(src):
+            self.progress(jid, 'build', 2, steps)
+            errs = build(src)
+            if errs:
+                self.progress(jid, 'draw', 1, steps)  # goes back to the model once
+            return src, errs
+
         if not cli:
             images = [(MIME[n.rsplit('.', 1)[1]], open(os.path.join(d, n), 'rb').read()) for n in photos]
             prompt += f'\n\nReply with the complete source of models/src/{mid}.mjs as one ```js fenced block.'
@@ -1174,43 +1200,27 @@ class Manager:
                     return None, ['no ```js block with the model source found']
                 with open(os.path.join(d, 'model.mjs'), 'w', encoding='utf-8') as f:
                     f.write(src)
-                self.progress(jid, 'build', 2, steps)
-                return src, build(src)
+                return draft(src)
 
             self.ask_api(j, priv, prompt, images, fake_name(inp.get('text'), 'model-from-request'), check)
         else:
-            prompt += (f'\n\nYou are in a work folder with photos ({values["IMAGES"]}), catalog.js and models-README.md. Write the '
+            prompt += (f'\n\nYou are in a work folder with photos ({values["IMAGES"]}). Write the '
                        f'model source to {mid}.mjs in this folder and change no other file. The server '
-                       'builds the GLB and checks the size after you finish.')
-            work = self.work_dir()
-            try:
-                for n in photos:
-                    shutil.copyfile(os.path.join(d, n), os.path.join(work, n))
-                shutil.copyfile(os.path.join(self.root, 'src', 'catalog.js'), os.path.join(work, 'catalog.js'))
-                shutil.copyfile(os.path.join(self.root, 'models', 'README.md'), os.path.join(work, 'models-README.md'))
-                self.run_cli(j, priv, prompt, work, photos)
-                self.check_cancel(priv)
-                self.keep(jid, work, f'{mid}.mjs', 'model.mjs')
-                src = self.read_output(work, f'{mid}.mjs', 1024 * 1024)
-            finally:
-                shutil.rmtree(work, ignore_errors=True)
-            if src is None:
-                raise RuntimeError(f'The runner did not write {mid}.mjs')
-            self.progress(jid, 'build', 2, steps)
-            errs = build(src)
-            if errs:
-                raise RuntimeError('the model did not pass validation: ' + '; '.join(errs[:10]))
+                       'builds the GLB and checks the size after you finish. Open all photos in one step, write the file in one '
+                       'go and do not read it back.')
+            self.ask_cli(j, priv, prompt, photos, f'{mid}.mjs', 'model.mjs', 1024 * 1024, 'model', draft)
         self.review_model(j, priv, values, kit, photos, built, build, fake_name(inp.get('text'), 'model-from-request'))
         self.check_cancel(priv)
         self.progress(jid, 'install', steps, steps)
-        # the id comes from the model's own name: the request's first line can be any sentence ("Yüksek doğrulukta istiyorum.")
-        mid = slug(built['meta'].get('name', ''), lambda i: i in self.taken_model_ids(), mid)
-        self.log(jid, f'installing as {mid}')
-        self.install_model(j, mid, built, inp, photos)
-        if not self.finish(jid, state='done', result={'model': mid}):  # cancelled meanwhile: take it back
-            self.drop_model(mid)
-            self.set_pending(jid, None)
-            raise Cancelled()
+        with self.install_lock:
+            # the id comes from the model's own name: the request's first line can be any sentence ("Yüksek doğrulukta istiyorum.")
+            mid = slug(built['meta'].get('name', ''), lambda i: i in self.taken_model_ids(), mid)
+            self.log(jid, f'installing as {mid}')
+            self.install_model(j, mid, built, inp, photos)
+            if not self.finish(jid, state='done', result={'model': mid}):  # cancelled meanwhile: take it back
+                self.drop_model(mid)
+                self.set_pending(jid, None)
+                raise Cancelled()
         shutil.rmtree(os.path.join(d, 'build'), ignore_errors=True)
 
     def review_model(self, j, priv, values, kit, photos, built, build, fixture):
@@ -1234,21 +1244,20 @@ class Manager:
                 return
             self.log(jid, f'review {rnd}/{rounds}: comparing the render with the photos')
             self.progress(jid, 'review', 2 + 2 * rnd, steps, round=rnd, rounds=rounds)
-            rv = {**values, 'ROUND': rnd, 'ROUNDS': rounds, 'RENDER': png, 'SOURCE': built['src']}
+            rv = {**values, 'ROUND': rnd, 'ROUNDS': rounds, 'RENDER': png,
+                  'SOURCE': f'`{mid}.mjs` in the work folder.' if cli else '```js\n' + built['src'] + '\n```'}
             try:
                 if cli:
-                    rv['OUTPUT'] = (f'The work folder holds the photos, {png}, the current source as {mid}.mjs and, read-only for '
-                                    'reference, catalog.js and models-README.md. If the '
+                    rv['OUTPUT'] = (f'The work folder holds the photos, {png} and the current source as {mid}.mjs. If the '
                                     f'model needs fixing, edit {mid}.mjs (change no other file); if it already matches, leave '
-                                    'it untouched. Answer with one line: what you changed, or "no change". The '
+                                    'it untouched. Open the photos, the render and the source in one step, make your edits in as few '
+                                    'steps as you can and do not read the file back. Answer with one line: what you changed, or "no change". The '
                                     'server builds and renders it again.')
                     prompt = self.prompt('model-review', rv) + '\n\n# Reference: the source rules and the primitive kit\n\n' + kit
                     work = self.work_dir()
                     try:
                         for n in photos + [png]:
                             shutil.copyfile(os.path.join(d, n), os.path.join(work, n))
-                        shutil.copyfile(os.path.join(self.root, 'src', 'catalog.js'), os.path.join(work, 'catalog.js'))
-                        shutil.copyfile(os.path.join(self.root, 'models', 'README.md'), os.path.join(work, 'models-README.md'))
                         write_atomic(os.path.join(work, f'{mid}.mjs'), built['src'])
                         self.run_cli(j, priv, prompt, work, photos + [png])
                         self.check_cancel(priv)
