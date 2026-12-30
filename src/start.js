@@ -1,12 +1,12 @@
 import { offerMigration } from './storage-migration.js';
 // Entry point: opens the project in ?p=<id> (app.js reads its plan via plan.js), or shows the start screen
 // (project cards, new project). A visit without ?p opens the last opened project; ?projeler always shows the list.
-import { ID, HOME, keys, copyData, removeData, markOpened, readList, lastProject, localIds, isHomeHidden, setHomeHidden, slug, blankPlan, drawPlan, cleanName } from './projects.js';
+import { ID, HOME, markOpened, readList, lastProject, localIds, isHomeHidden, setHomeHidden, slug, blankPlan, drawPlan, cleanName } from './projects.js';
 import { initAI, initNewPhoto, openSettings, onRetry, planJobs, openDock } from './ai-ui.js';
 import { initNewDxf } from './dxf-ui.js';
 import { modals, ask } from './dialogs.js';
 import { restoreProject } from './project-backup.js';
-import { allPhotos, putPhotos } from './photos-db.js';
+
 
 const $ = (s) => document.querySelector(s);
 // Access token (serve.py): a tab opened without the launcher's ?t= link has no token cookie. Viewing still works; every
@@ -238,23 +238,16 @@ async function showStart(msg = '') {
       const id = slug(name, takenIds(list));
       await offerMigration(p.id, ask);
       await putPlan(id, { ...(await planOf(p.id)).plan, name }, { create: true });
-      // every step runs even when one fails, so the message lists exactly what the copy is missing
-      const missing = [];
-      try { copyData(ls, p.id, id); } catch { missing.push('tasarım (tarayıcı depolaması dolu)'); }
-      try { await putPhotos(keys(id).photos, await allPhotos(keys(p.id).photos)); } catch (e) { console.error(e); missing.push('not fotoğrafları'); }
-      const r = await fetch(`projects/${id}/copy-from/${p.id}`, { method: 'POST' }).catch(() => null); // renders are copied on the server
-      if (!r?.ok) missing.push('renderlar' + (r ? ` (HTTP ${r.status})` : ''));
-      if (missing.length) return `"${name}" kopyası oluşturuldu ama eksik: ${missing.join(', ')}. Yeniden denemeden önce bu eksik kopyayı silebilirsin.`;
+      const r = await fetch(`projects/${id}/copy-from/${p.id}`, { method: 'POST' });
+      if (!r.ok) throw new Error(`"${name}" planı oluşturuldu ama tasarım, fotoğraflar ve renderlar kopyalanamadı (HTTP ${r.status}).`);
     });
     del.onclick = () => p.id === HOME ? act(async () => {
-      if (!await ask('"Örnek daire" bu listeden kaldırılsın mı? Hiçbir şey silinmez: planı ve bu tarayıcıdaki tasarımı yerinde kalır. Listenin üstündeki "Örnek daireyi geri getir" ile geri gelir.')) return null;
+      if (!await ask('"Örnek daire" bu listeden kaldırılsın mı? Hiçbir şey silinmez: planı ve sunucudaki tasarımı yerinde kalır. Listenin üstündeki "Örnek daireyi geri getir" ile geri gelir.')) return null;
       setHomeHidden(ls, true);
     }) : act(async () => {
-      if (!await ask(`"${p.name}" projesi silinsin mi? Planı, renderları ve bu tarayıcıdaki tasarımı, varyantları, notları silinir. Bu geri alınamaz.`)) return null;
+      if (!await ask(`"${p.name}" projesi silinsin mi? Planı, renderları ve sunucudaki tasarımı, varyantları, notları silinir. Bu geri alınamaz.`)) return null;
       const r = await fetch(`projects/${p.id}`, { method: 'DELETE' }).catch(() => null);
       if (!r?.ok) throw new Error('Proje klasörü silinemedi' + (r ? ` (HTTP ${r.status})` : ''));
-      try { removeData(ls, p.id); } catch {}
-      indexedDB.deleteDatabase(keys(p.id).photos);
     });
     grid.append(card);
     projectRenders(card, p);

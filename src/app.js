@@ -1,6 +1,6 @@
 import { roomArea, roomHoles } from './rooms-geo.js';
 import { normalize, matchesSearch } from './catalog-filter.js';
-import { photoTx as projectPhotos } from './photos-db.js';
+import { getPhoto, putPhoto } from './photos-db.js';
 import { downloadBlob, exportPresentation, exportProject } from './project-backup.js';
 import { planSheet } from './plan-sheet.js';
 import { listRows } from './shoplist.js';
@@ -1928,21 +1928,22 @@ async function saveUserModel() {
   const r = validateMeta({ name: $('#umName').value, cat: $('#umCat').value, w: $('#umW').value, d: $('#umD').value, h: $('#umH').value }, cats);
   if (r.error) { $('#umMsg').textContent = r.error; return; }
   const meta = { id: makeId(Object.keys(CATALOG)), ...r.meta };
-  try { await storeModel(meta.id, meta, umPending.buf); } catch (err) { console.error(err); $('#umMsg').textContent = 'Tarayıcı kaydetmedi (depolama dolu ya da kapalı).'; return; }
+  try { await storeModel(meta.id, meta, umPending.buf); } catch (err) { console.error(err); $('#umMsg').textContent = 'Sunucu modeli kaydedemedi.'; return; }
   registerUserModel(meta, umPending.scene); umPending = null;
   $('#umModal').hidden = true; renderCatalog(); flash(`"${meta.name}" kataloğa eklendi.`);
 }
 async function delUserModel(id) {
   const n = state.items.filter((i) => i.type === id).length;
-  if (!await ask(`"${CATALOG[id].name}" modeli bu tarayıcıdan silinsin mi?${n ? ` Bu tasarıma yerleştirilmiş ${n} kopyası da kalkar.` : ''} Model dosyası geri alınamaz: Geri al eşyaları geri getirir ama model yeniden eklenmeden görünmezler.`)) return;
-  await deleteModel(id).catch(() => {});
+  if (n) return flash('Önce bu modelin yerleştirilmiş kopyalarını kaldır.');
+  if (!await ask(`"${CATALOG[id].name}" modeli sunucudan silinsin mi?`)) return;
+  try { await deleteModel(id); } catch (err) { flash(err.message); return; }
   unregisterUserModel(id);
-  state.items = state.items.filter((i) => i.type !== id); applyAll(); save(); renderCatalog();
+  renderCatalog();
 }
 const toB64 = (buf) => new Promise((ok, fail) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => fail(r.error); r.readAsDataURL(new Blob([buf])); });
 async function exportUserModels() {
   const rows = await allModels();
-  if (!rows.length) return flash('Bu tarayıcıda eklenmiş model yok.');
+  if (!rows.length) return flash('Sunucuda eklenmiş model yok.');
   const models = await Promise.all(rows.map(async ({ meta, buf }) => ({ meta, glb: await toB64(buf) })));
   downloadBlob('ev-modeller.json', new Blob([JSON.stringify({ format: PACK, models })], { type: 'application/json' }));
 }
@@ -2111,14 +2112,14 @@ async function syncPhotosToFolder() { // one-off upload of photos added before t
   for (const id of [...notes(), ...reqs()].flatMap((n) => n.photos || [])) {
     if (!MIRROR) return; // a tab that does not mirror needs no HEAD requests either
     if ((await fetch(NOTES_DIR + id + '.jpg', { method: 'HEAD' }).catch(() => null))?.ok) continue;
-    const b = await photoTx((st) => st.get(id)).catch(() => null);
+    const b = await photo(id).catch(() => null);
     if (b && !(await putNoteFile(id + '.jpg', b))) return; // no PUT support here: stop trying
   }
 }
-const photoTx = (fn, rw) => projectPhotos(KEYS.photos, fn, rw);
+const photo = (key) => getPhoto(KEYS.photos, key);
 const photoURLs = new Map();
 async function photoURL(id) {
-  if (!photoURLs.has(id)) { const b = await photoTx((st) => st.get(id)).catch(() => null); photoURLs.set(id, b ? URL.createObjectURL(b) : `${NOTES_DIR}${id}.jpg`); } // other browser: fall back to the folder copy
+  if (!photoURLs.has(id)) { const b = await photo(id).catch(() => null); photoURLs.set(id, b ? URL.createObjectURL(b) : `${NOTES_DIR}${id}.jpg`); } // other browser: fall back to the folder copy
   return photoURLs.get(id);
 }
 // Downscales an image file to a <=1600 px JPEG, stores it in IndexedDB and mirrors it to notlar/; returns its id.
@@ -2129,7 +2130,7 @@ async function storePhoto(f, prefix) {
   const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85));
   if (!blob) throw new Error('görsel küçültülemedi');
   const id = `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
-  await photoTx((st) => st.put(blob, id), 'readwrite');
+  await putPhoto(KEYS.photos, id, blob);
   putNoteFile(id + '.jpg', blob);
   return id;
 }
@@ -2325,7 +2326,7 @@ async function addReq(drawNow = false) {
 function showPhoto(url) { const lb = $('#lightbox'); lb.querySelector('img').src = url; lb.hidden = false; }
 // For Claude-in-Chrome: ev.photo(id) -> data URL of a note photo.
 async function photoData(id) {
-  const b = await photoTx((st) => st.get(id));
+  const b = await photo(id);
   return b && new Promise((r, fail) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.onerror = fr.onabort = () => fail(fr.error); fr.readAsDataURL(b); });
 }
 function bindNoteBox() {

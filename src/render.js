@@ -9,7 +9,7 @@ import { lampPoints } from './lamps.js';
 import { ROOMS, WALL_H } from './plan.js';
 import { CATALOG, rgbaColors } from './catalog.js';
 import { downloadBlob } from './project-backup.js';
-import { photoTx as projectPhotos } from './photos-db.js';
+import { getPhoto, putPhoto } from './photos-db.js';
 
 const DEG = Math.PI / 180;
 // Evening lamps: point lights in physical units (cd, decay 2), the same in the raster view and the path tracer.
@@ -239,7 +239,7 @@ export function initRender(ctx) {
     return ptLib.hdrs.get(def.id);
   }
   async function photoSky() { // the user's picture as an equirectangular sky (skies.js photoLayout for a normal photo)
-    const blob = await photoTx((st) => st.get(PHOTO_KEY));
+    const blob = await photo(PHOTO_KEY);
     if (!blob) return null;
     const img = await createImageBitmap(blob), W = 2048, H = 1024;
     const cv = Object.assign(document.createElement('canvas'), { width: W, height: H }), g = cv.getContext('2d');
@@ -270,7 +270,7 @@ export function initRender(ctx) {
   }
   // The photo lives in the project's note-photo IndexedDB (projects.js keys().photos, store 'p', key PHOTO_KEY),
   // so Kopyala / Sil on the start screen copy and delete it with the project.
-  const photoTx = (fn, rw) => projectPhotos(ctx.photoDB, fn, rw);
+  const photo = (key) => getPhoto(ctx.photoDB, key);
   function tick() {
     raf = requestAnimationFrame(tick);
     const done = pathTracer.samples >= PT.max;
@@ -675,7 +675,7 @@ export function initRender(ctx) {
   const markSky = radios($('#skyCards')), markEve = radios($('#skyEve'));
   let photoUrl = null; // object URL of the stored photo's thumbnail card
   let photoInfo = null; // { w, h } of the stored photo, null = none in this browser
-  const readPhotoInfo = () => photoTx((st) => st.get(PHOTO_KEY)).then(async (b) => {
+  const readPhotoInfo = () => photo(PHOTO_KEY).then(async (b) => {
     if (photoUrl) URL.revokeObjectURL(photoUrl); photoUrl = null;
     if (!b) return (photoInfo = null);
     photoUrl = URL.createObjectURL(b);
@@ -711,7 +711,7 @@ export function initRender(ctx) {
       const c = Object.assign(document.createElement('canvas'), { width: Math.round(img.width * k), height: Math.round(img.height * k) });
       c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); img.close?.();
       const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.88));
-      await photoTx((st) => st.put(blob, PHOTO_KEY), 'readwrite');
+      await putPhoto(ctx.photoDB, PHOTO_KEY, blob);
       editSky('bg', PHOTO); await readPhotoInfo();
       flash('Manzara fotoğrafı kaydedildi; bir sonraki renderda pencerelerden görünür.');
     } catch (err) { console.error(err); flash('Fotoğraf eklenemedi: ' + (err.message || err)); }

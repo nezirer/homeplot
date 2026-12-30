@@ -203,3 +203,15 @@ def migrate(store, db, pid, data):
     db.execute('UPDATE projects SET migrated=1, revision=? WHERE id=?', (rev, pid))
     db.execute('INSERT OR REPLACE INTO migrations(project,source,counts) VALUES(?,?,?)', (pid, source, encode(counts)))
     return rev, counts
+
+
+def delete_model(store, db, key):
+    def unused(items):
+        require(not any(item.get('type') == key for item in items), 'model in use', 409)
+
+    for row in db.execute('SELECT design FROM variants'):
+        unused(json.loads(row[0])['items'])
+    for plan in store.projects.glob('*/plan.json'):
+        if re.fullmatch('[a-z0-9-]{2,40}', plan.parent.name):
+            unused(json.loads(plan.read_text('utf-8-sig'))['defaultItems'])
+    db.execute('DELETE FROM user_models WHERE id=?', (key,))

@@ -64,8 +64,19 @@ async function tx(fn, rw = 'readonly') {
     });
   } finally { d.close(); }
 }
-export const storeModel = (id, meta, buf) => tx((s) => s.put({ meta, buf }, id), 'readwrite');
-export const deleteModel = (id) => tx((s) => s.delete(id), 'readwrite');
-export const legacyModels = () => tx((s) => s.getAll()).then((rows) => rows ?? []); // throws when the store cannot be read
-export const readModels = legacyModels;
-export const allModels = () => readModels().catch(() => []); // no IndexedDB: no user models
+export const legacyModels = () => tx((s) => s.getAll());
+async function request(id, options) {
+  const r = await fetch('/api/models' + (id ? '/' + id : ''), options);
+  if (!r.ok) throw new Error(r.status === 409 ? 'Bu model kullanımda.' : 'Model işlemi başarısız (HTTP ' + r.status + ').');
+  return r;
+}
+export const storeModel = (id, meta, buf) => request(id, {
+  method: 'PUT', headers: { 'X-Model-Meta': encodeURIComponent(JSON.stringify(meta)) }, body: buf,
+});
+export const deleteModel = (id) => request(id, { method: 'DELETE' });
+export async function readModels() {
+  const models = [];
+  for (const meta of await (await request()).json()) models.push({ meta, buf: await (await request(meta.id)).arrayBuffer() });
+  return models;
+}
+export const allModels = () => readModels().catch((error) => { console.warn(error); return []; });

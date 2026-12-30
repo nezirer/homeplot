@@ -1,10 +1,11 @@
+import { transfer } from './storage-migration.js';
 import { snapshot } from './design-storage.js';
 // Portable project data. Restore always creates a new project.
-import { cleanName, keys, removeData } from './projects.js';
-import { readModels, storeModel, deleteModel, makeId, checkSize, extraMeta, ID_RE } from './usermodels.js';
+import { cleanName, keys } from './projects.js';
+import { readModels, makeId, checkSize, extraMeta, ID_RE } from './usermodels.js';
 import { readCatalogProduct, saveCatalogProduct } from './catalog-products.js';
 import { PHOTO_KEY } from './skies.js';
-import { allPhotos, putPhotos } from './photos-db.js';
+import { allPhotos } from './photos-db.js';
 import { validOpeningStyle } from './opening-style.js';
 import { isHttpUrl } from './shoplist.js';
 
@@ -195,32 +196,18 @@ export async function restoreProject(pack, id, name, putPlan) {
     if (!item || typeof item.type !== 'string' || !Number.isFinite(item.x) || !Number.isFinite(item.z)) throw invalid();
     if (replacements.has(item.type)) item.type = replacements.get(item.type);
   }
-  const installed = [];
   await putPlan(id, plan, { create: true });
   try {
-    for (const { meta, buf } of models) {
-      await storeModel(meta.id, meta, buf); installed.push(meta.id);
-    }
-    for (const [key, state] of entries) localStorage.setItem(key === 'main' ? k.store : k.store + ':' + key, JSON.stringify(state));
-    if (pack.index) localStorage.setItem(k.index, JSON.stringify(pack.index));
     for (const [type, p] of Object.entries(pack.products || {})) { // never over what this browser already has
       const to = replacements.get(type) || type, { link, price, brand } = extraMeta(p);
       if (p && !readCatalogProduct(to)) saveCatalogProduct(to, { link, brand, price: price ?? null });
     }
-    await putPhotos(k.photos, images);
     for (const { file, cam, image } of rendered) {
       await response(`projects/${id}/renders/${file}`, { method: 'PUT', body: image, headers: cam ? { 'X-Cam': JSON.stringify(cam) } : {} });
     }
+    await transfer(id, '"0"', 'import', pack, images, models);
   } catch (err) {
-    const cleanup = await Promise.allSettled([
-      ...installed.map(deleteModel), Promise.resolve().then(() => removeData(localStorage, id)),
-      new Promise((resolve, reject) => {
-        const request = indexedDB.deleteDatabase(k.photos);
-        request.onsuccess = resolve; request.onerror = request.onblocked = reject;
-      }),
-      response(`projects/${id}`, { method: 'DELETE' })
-    ]);
-    if (cleanup.some((r) => r.status === 'rejected')) throw new Error(`Geri yükleme yarıda kaldı. "${name}" projesini projeler ekranında kontrol et.`);
+    await response(`projects/${id}`, { method: 'DELETE' });
     throw err;
   }
 }

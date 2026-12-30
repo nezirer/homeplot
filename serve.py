@@ -270,6 +270,9 @@ def storage_routes(handler):
         try:
             if self.command == 'PUT' and path in ('/api/storage/photos', '/api/storage/models'):
                 return self.stage_asset(path.split('/')[-1])
+            asset = re.fullmatch(r'/api/(?:projects/([a-z0-9-]{2,40})/photos|models)(?:/([a-zA-Z0-9_-]{1,128}))?', path)
+            if asset:
+                return self.asset(*asset.groups())
             match = DESIGN.fullmatch(path)
             if match:
                 return self.design(*match.groups())
@@ -426,6 +429,44 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def ai_status(self):
         runners, c = JOBS.runners()
         return {'runners': runners, 'config': ai_config.public(c)}
+
+    def asset(self, pid, key):
+        kind = 'photos' if pid else 'models'
+        storage.require(self.command == 'GET' or key and self.command in ('PUT', 'DELETE'), 'bad method', 405)
+        if self.command == 'PUT':
+            size = self.body_size((30 if not pid else 15) * 1024 * 1024)
+            if size is None:
+                return
+            body = self.rfile.read(size)
+            storage.require(len(body) == size)
+        with STORE.transaction(self.command != 'GET') as db:
+            storage.require(not pid or has_plan(pid), 'no such project', 404)
+            if self.command == 'PUT':
+                try:
+                    meta = None if pid else json.loads(urllib.parse.unquote(self.headers.get('X-Model-Meta', '')))
+                    digest = storage.stage(STORE, kind, body)
+                    storage.attach(STORE, db, pid, kind, key, digest, meta, replace=True)
+                except (ValueError, TypeError):
+                    raise storage.Error(400, 'invalid asset')
+            elif self.command == 'DELETE':
+                if pid:
+                    db.execute('DELETE FROM photos WHERE project=? AND key=?', (pid, key))
+                else:
+                    storage.delete_model(STORE, db, key)
+            elif not key:
+                rows = ([r[0] for r in db.execute('SELECT key FROM photos WHERE project=?', (pid,))] if pid else
+                        [json.loads(r[0]) for r in db.execute('SELECT meta FROM user_models ORDER BY id')])
+                return self.send_json(200, rows)
+            else:
+                row = (db.execute('SELECT * FROM photos WHERE project=? AND key=?', (pid, key)) if pid else
+                       db.execute('SELECT * FROM user_models WHERE id=?', (key,))).fetchone()
+                storage.require(row, 'no such asset', 404)
+                body = (STORE.folder / row['path']).read_bytes()
+                storage.require(hashlib.sha256(body).hexdigest() == row['digest'], 'damaged asset', 500)
+                mime = row['mime'] if pid else 'model/gltf-binary'
+        if self.command == 'GET':
+            return self.send_body(200, body, mime)
+        return self.send_json(200, {'ok': True})
 
     def stage_asset(self, kind):
         size = self.body_size((30 if kind == 'models' else 15) * 1024 * 1024)
