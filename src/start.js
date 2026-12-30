@@ -1,11 +1,13 @@
+import { initStorageSettings } from './storage-settings.js';
+import { offerMigration } from './storage-migration.js';
 // Entry point: opens the project in ?p=<id> (app.js reads its plan via plan.js), or shows the start screen
 // (project cards, new project). A visit without ?p opens the last opened project; ?projeler always shows the list.
-import { ID, HOME, keys, copyData, removeData, markOpened, readList, lastProject, localIds, isHomeHidden, setHomeHidden, slug, blankPlan, drawPlan, cleanName } from './projects.js';
+import { ID, HOME, markOpened, readList, lastProject, localIds, isHomeHidden, setHomeHidden, slug, blankPlan, drawPlan, cleanName } from './projects.js';
 import { initAI, initNewPhoto, openSettings, onRetry, planJobs, openDock } from './ai-ui.js';
 import { initNewDxf } from './dxf-ui.js';
 import { modals, ask } from './dialogs.js';
 import { restoreProject } from './project-backup.js';
-import { allPhotos, putPhotos } from './photos-db.js';
+
 
 const $ = (s) => document.querySelector(s);
 // Access token (serve.py): a tab opened without the launcher's ?t= link has no token cookie. Viewing still works; every
@@ -32,6 +34,7 @@ const go = (id) => { location.href = '?p=' + encodeURIComponent(id); };
 let photo = null; // the "Kat planı fotoğrafından" fields of #newBox (ai-ui.js), wired by the first showStart
 let dxf = null; // the "CAD dosyasından (DXF)" fields (dxf-ui.js)
 
+initStorageSettings(pid && ID.test(pid) ? pid : null, ask);
 $('#projBtn').onclick = () => { location.href = '?projeler'; };
 
 if (pid && ID.test(pid)) {
@@ -40,6 +43,7 @@ if (pid && ID.test(pid)) {
   const early = [], keep = (e) => { if (e.isTrusted && e.target.closest?.('#view') && !e.target.closest('button, input, select, a')) { e.stopPropagation(); e.preventDefault(); if (e.type === 'pointerdown') early.push([e.clientX, e.clientY]); } };
   if (q.has('ciz')) for (const t of ['pointerdown', 'pointerup', 'click']) addEventListener(t, keep, true);
   try {
+    await offerMigration(pid, ask);
     await import('./app.js');
     try { markOpened(ls, pid); } catch {}
     if (!q.has('ciz')) import('./tour.js').then((m) => m.offerTour());
@@ -61,7 +65,7 @@ if (pid && ID.test(pid)) {
     for (const t of ['pointerdown', 'pointerup', 'click']) removeEventListener(t, keep, true);
     console.error(err);
     try { const x = readList(ls); if (x.last === pid) { delete x.last; ls.setItem('ev-projects', JSON.stringify(x)); } } catch {}
-    showStart(`"${pid}" projesi açılamadı (plan bulunamadı ya da okunamadı).`);
+    showStart(`"${pid}" projesi açılamadı. ${err.message}`);
   }
 } else {
   let last = null;
@@ -130,7 +134,8 @@ async function projectRenders(card, project) {
   const strip = document.createElement('div');
   strip.className = 'proj-renders';
   const open = (start) => {
-    const dialog = $('#projectGallery'), image = dialog.querySelector('img');
+    const dialog = $('#projectGallery'), image = new Image();
+    dialog.lastElementChild.before(image);
     const close = $('#projectGalleryClose'), prev = $('#projectPrev'), next = $('#projectNext');
     $('#projectGalleryTitle').textContent = `${project.name} · Renderlar`;
     let index = 0;
@@ -152,7 +157,7 @@ async function projectRenders(card, project) {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
       e.preventDefault(); show(index + (e.key === 'ArrowLeft' ? -1 : 1));
     };
-    dialog.onclose = () => { image.removeAttribute('src'); strip.children[Math.min(start, strip.children.length - 1)]?.focus({ preventScroll: true }); };
+    dialog.onclose = () => { image.remove(); strip.children[Math.min(start, strip.children.length - 1)]?.focus({ preventScroll: true }); };
     show(start);
     dialog.showModal();
   };
@@ -238,24 +243,18 @@ async function showStart(msg = '') {
       const name = cleanName(await ask('Kopyanın adı (proje kimliği bu addan oluşur)', { value: cleanName(`${p.name} (kopya)`) }));
       if (!name) return null; // cancelled
       const id = slug(name, takenIds(list));
+      await offerMigration(p.id, ask);
       await putPlan(id, { ...(await planOf(p.id)).plan, name }, { create: true });
-      // every step runs even when one fails, so the message lists exactly what the copy is missing
-      const missing = [];
-      try { copyData(ls, p.id, id); } catch { missing.push('tasarım (tarayıcı depolaması dolu)'); }
-      try { await putPhotos(keys(id).photos, await allPhotos(keys(p.id).photos)); } catch (e) { console.error(e); missing.push('not fotoğrafları'); }
-      const r = await fetch(`projects/${id}/copy-from/${p.id}`, { method: 'POST' }).catch(() => null); // renders are copied on the server
-      if (!r?.ok) missing.push('renderlar' + (r ? ` (HTTP ${r.status})` : ''));
-      if (missing.length) return `"${name}" kopyası oluşturuldu ama eksik: ${missing.join(', ')}. Yeniden denemeden önce bu eksik kopyayı silebilirsin.`;
+      const r = await fetch(`projects/${id}/copy-from/${p.id}`, { method: 'POST' });
+      if (!r.ok) throw new Error(`"${name}" planı oluşturuldu ama tasarım, fotoğraflar ve renderlar kopyalanamadı (HTTP ${r.status}).`);
     });
     del.onclick = () => p.id === HOME ? act(async () => {
-      if (!await ask('"Örnek daire" bu listeden kaldırılsın mı? Hiçbir şey silinmez: planı ve bu tarayıcıdaki tasarımı yerinde kalır. Listenin üstündeki "Örnek daireyi geri getir" ile geri gelir.')) return null;
+      if (!await ask('"Örnek daire" bu listeden kaldırılsın mı? Hiçbir şey silinmez: planı ve sunucudaki tasarımı yerinde kalır. Listenin üstündeki "Örnek daireyi geri getir" ile geri gelir.')) return null;
       setHomeHidden(ls, true);
     }) : act(async () => {
-      if (!await ask(`"${p.name}" projesi silinsin mi? Planı, renderları ve bu tarayıcıdaki tasarımı, varyantları, notları silinir. Bu geri alınamaz.`)) return null;
+      if (!await ask(`"${p.name}" projesi silinsin mi? Planı, renderları ve sunucudaki tasarımı, varyantları, notları silinir. Bu geri alınamaz.`)) return null;
       const r = await fetch(`projects/${p.id}`, { method: 'DELETE' }).catch(() => null);
       if (!r?.ok) throw new Error('Proje klasörü silinemedi' + (r ? ` (HTTP ${r.status})` : ''));
-      try { removeData(ls, p.id); } catch {}
-      indexedDB.deleteDatabase(keys(p.id).photos);
     });
     grid.append(card);
     projectRenders(card, p);

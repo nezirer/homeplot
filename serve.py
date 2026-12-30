@@ -15,6 +15,10 @@
 # Only an allow-list of paths is served (app code, assets, models, docs, plans and renders): never .git, jobs/, .claude/.
 # Responses carry a Content-Security-Policy (inline scripts allowed by their sha256) and X-Frame-Options: DENY.
 import sys
+import sqlite3
+import storage
+from storage_backup import Backups
+from ai import files as project_files
 
 if sys.version_info < (3, 9):
     sys.exit('Homeplot needs Python 3.9 or newer (this is %d.%d): https://www.python.org/downloads/' % sys.version_info[:2])
@@ -203,7 +207,12 @@ def copy_renders(src, dst):
         return 400
     a, b = sorted((src, dst))  # both project locks, always in the same order
     with project_lock(a), project_lock(b):
-        return _copy_renders(src, dst)
+        with STORE.transaction(True) as db:
+            storage.copy_project(db, src, dst)
+            code = _copy_renders(src, dst)
+            if code != 204:
+                db.rollback()
+            return code
 
 
 def _copy_renders(src, dst):
@@ -261,6 +270,47 @@ def render_list(pid, cards=False):
         except (OSError, ValueError):
             pass
     return out
+
+
+DESIGN = re.compile(r'/api/projects/([a-z0-9-]{2,40})/(design|migrate)')
+
+
+def storage_routes(handler):
+    def dispatch(self):
+        path = self.path.partition('?')[0]
+        try:
+            if path in ('/api/storage/backup', '/api/storage/restore'):
+                if self.command == 'GET' and path.endswith('/backup'):
+                    return self.send_json(200, BACKUPS.names())
+                storage.require(self.command == 'POST', 'bad method', 405)
+                if path.endswith('/backup'):
+                    return self.send_json(200, {'name': BACKUPS.create('manual')})
+                data = self.read_json(1024)
+                if data is None:
+                    return
+                storage.require(isinstance(data, dict))
+                return self.send_json(200, {'safety': BACKUPS.restore(data.get('name'))})
+            if self.command in ('PUT', 'POST', 'DELETE') and (
+                    path.startswith(('/projects/', '/api/projects/', '/api/models/'))):
+                BACKUPS.daily()
+            if self.command == 'PUT' and path in ('/api/storage/photos', '/api/storage/models'):
+                return self.stage_asset(path.split('/')[-1])
+            asset = re.fullmatch(r'/api/(?:projects/([a-z0-9-]{2,40})/photos|models)(?:/([a-zA-Z0-9_-]{1,128}))?', path)
+            if asset:
+                return self.asset(*asset.groups())
+            match = DESIGN.fullmatch(path)
+            if match:
+                return self.design(*match.groups())
+            return handler(self)
+        except storage.Error as error:
+            return self.send_error(error.status, str(error))
+        except (ValueError, RecursionError):
+            return self.send_error(400, 'invalid storage data')
+        except (sqlite3.Error, OSError) as error:
+            print('Storage error:', error, file=sys.stderr)
+            return self.send_error(507 if getattr(error, 'errno', None) == errno.ENOSPC or
+                                   'disk is full' in str(error) else 500, 'storage unavailable')
+    return dispatch
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -395,7 +445,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if size is None:
             return None
         try:
-            return json.loads(self.rfile.read(size).decode('utf-8'))
+            value = json.loads(self.rfile.read(size).decode('utf-8'))
+            if value is None:
+                raise ValueError()
+            return value
         except ValueError:
             self.send_error(400, 'bad json')
             return None
@@ -404,6 +457,80 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         runners, c = JOBS.runners()
         return {'runners': runners, 'config': ai_config.public(c)}
 
+    def asset(self, pid, key):
+        kind = 'photos' if pid else 'models'
+        storage.require(self.command == 'GET' or key and self.command in ('PUT', 'DELETE'), 'bad method', 405)
+        if self.command == 'PUT':
+            size = self.body_size((30 if not pid else 15) * 1024 * 1024)
+            if size is None:
+                return
+            body = self.rfile.read(size)
+            storage.require(len(body) == size)
+        with STORE.transaction(self.command != 'GET') as db:
+            storage.require(not pid or has_plan(pid), 'no such project', 404)
+            if self.command == 'PUT':
+                try:
+                    meta = None if pid else json.loads(urllib.parse.unquote(self.headers.get('X-Model-Meta', '')))
+                    digest = storage.stage(STORE, kind, body)
+                    storage.attach(STORE, db, pid, kind, key, digest, meta, replace=True)
+                except (ValueError, TypeError):
+                    raise storage.Error(400, 'invalid asset')
+            elif self.command == 'DELETE':
+                if pid:
+                    db.execute('DELETE FROM photos WHERE project=? AND key=?', (pid, key))
+                else:
+                    storage.delete_model(STORE, db, key)
+            elif not key:
+                rows = ([r[0] for r in db.execute('SELECT key FROM photos WHERE project=?', (pid,))] if pid else
+                        [json.loads(r[0]) for r in db.execute('SELECT meta FROM user_models ORDER BY id')])
+                return self.send_json(200, rows)
+            else:
+                row = (db.execute('SELECT * FROM photos WHERE project=? AND key=?', (pid, key)) if pid else
+                       db.execute('SELECT * FROM user_models WHERE id=?', (key,))).fetchone()
+                storage.require(row, 'no such asset', 404)
+                body = (STORE.folder / row['path']).read_bytes()
+                storage.require(hashlib.sha256(body).hexdigest() == row['digest'], 'damaged asset', 500)
+                mime = row['mime'] if pid else 'model/gltf-binary'
+        if self.command == 'GET':
+            return self.send_body(200, body, mime)
+        return self.send_json(200, {'ok': True})
+
+    def stage_asset(self, kind):
+        size = self.body_size((30 if kind == 'models' else 15) * 1024 * 1024)
+        if size is None:
+            return
+        body = self.rfile.read(size)
+        storage.require(len(body) == size)
+        return self.send_json(200, {'digest': storage.stage(STORE, kind, body)})
+
+    def design(self, pid, action):
+        write = self.command != 'GET'
+        storage.require((action, self.command) in (('design', 'GET'), ('design', 'PUT'), ('migrate', 'POST')),
+                        'bad method', 405)
+        if write:
+            data = self.read_json(32 * 1024 * 1024)
+            if data is None:
+                return
+        with STORE.transaction(write) as db:
+            storage.require(has_plan(pid), 'no such project', 404)
+            current, rev = storage.read(db, pid)
+            if write:
+                storage.require(self.headers.get('If-Match') == f'"{rev}"', 'design changed', 412)
+                try:
+                    if action == 'migrate':
+                        storage.require(isinstance(data, dict))
+                        rev, counts = storage.migrate(STORE, db, pid, data)
+                        result = {'counts': counts}
+                    else:
+                        rev = storage.save(db, pid, data)
+                        result = {'saved': True}
+                except (TypeError, ValueError, RecursionError):
+                    raise storage.Error(400, 'invalid design')
+            else:
+                result = dict(current, scope=STORE.scope)
+        return self.send_body(200, storage.encode(result).encode(), 'application/json', f'"{rev}"')
+
+    @storage_routes
     def do_GET(self):
         path, _, query = self.path.partition('?')
         if re.search(r'(^|&)t=', query):
@@ -584,6 +711,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_response(204)
         self.end_headers()
 
+    @storage_routes
     def do_POST(self):
         path = self.path.split('?')[0]
         if path == '/api/jobs':
@@ -627,6 +755,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_response(204)
         self.end_headers()
 
+    @storage_routes
     def do_DELETE(self):
         m = RENDER_FILE.match(self.path.split('?')[0])
         if m:
@@ -649,13 +778,24 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         with project_lock(m[1]):  # the lock every plan/render writer takes: no write lands half-way
             if not os.path.isfile(os.path.join(folder, 'plan.json')):
                 return self.send_error(404, 'no such project')
-            shutil.rmtree(folder)
+            trash = os.path.join(PROJECTS, '.deleted-' + secrets.token_hex(12))
+            with STORE.lock:
+                try:
+                    with STORE.transaction(True) as db:
+                        db.execute('DELETE FROM projects WHERE id=?', (m[1],))
+                        os.rename(folder, trash)
+                except Exception:
+                    if os.path.isdir(trash):
+                        os.rename(trash, folder)
+                    raise
+                shutil.rmtree(trash)
             notes = os.path.join(NOTES, m[1])  # its notes mirror (never ev's: ev uses notlar/ itself)
             if os.path.isdir(notes) and not os.path.islink(notes):
                 shutil.rmtree(notes)
         self.send_response(204)
         self.end_headers()
 
+    @storage_routes
     def do_PUT(self):
         if self.path.split('?')[0] == '/api/ai/config':
             body = self.read_json(CONFIG_MAX)
@@ -726,7 +866,7 @@ def is_homeplot(port):
 
 
 def main(argv):
-    global JOBS, TOKEN
+    global JOBS, TOKEN, STORE, BACKUPS
     args = [a for a in argv if not a.startswith('--')]
     port = int(args[0]) if args else 8780
     TOKEN = load_token()
@@ -744,6 +884,9 @@ def main(argv):
                 webbrowser.open(link)
             return 0
         raise
+    STORE = storage.Storage(ai_config.home(), ROOT)
+    BACKUPS = Backups(STORE)
+    project_files.configure_storage(STORE.lock, BACKUPS.daily)
     JOBS = ai_jobs.Manager(ROOT, valid_plan, dump_plan)  # after the bind: a second start must not touch the first one's jobs
     print(f'Homeplot: {url}  (Ctrl+C to stop)')
     print(f'Open this link once in each browser to connect it (it holds your access token, keep it private):\n  {link}')

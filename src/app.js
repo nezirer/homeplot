@@ -1,6 +1,6 @@
 import { roomArea, roomHoles } from './rooms-geo.js';
 import { normalize, matchesSearch } from './catalog-filter.js';
-import { photoTx as projectPhotos } from './photos-db.js';
+import { getPhoto, putPhoto } from './photos-db.js';
 import { downloadBlob, exportPresentation, exportProject } from './project-backup.js';
 import { planSheet } from './plan-sheet.js';
 import { listRows } from './shoplist.js';
@@ -21,7 +21,8 @@ import { parseRequest } from './reqparse.js';
 import { createMirror, pickNotes } from './notes-mirror.js';
 import { WALL_H, WALLS, OPENINGS, ROOMS, DEFAULT_ITEMS, PLAN, PLAN_ETAG, PROJECT, applyPlan } from './plan.js';
 import { keys as projectKeys, HOME } from './projects.js';
-import { readDesigns, mayWriteBackup, applyBackup, fetchBackup, putBackup, holdKey } from './design-backup.js';
+import { openDesign } from './design-storage.js';
+
 import { CATALOG, DETAIL, mat, loadModels, loadGlb, parseGlb, registerUserModel, unregisterUserModel } from './catalog.js';
 import { validateMeta, checkSize, makeId, storeModel, deleteModel, allModels, readPack, PACK } from './usermodels.js';
 import { CATS } from './catalog-filter.js';
@@ -38,8 +39,8 @@ import * as structure from './structure.js';
 import { initStructTab } from './struct-tab.js';
 import { footprint, labelPoint, freeSpot, passageZones, pointInPoly } from './measure-geo.js';
 import { initRender } from './render.js';
-import { isActive, STATES } from './ai-ui-logic.js';
-import { initAI, aiInfo, reqButton, drawRequest, modelRequestJobs, requestRunner, drawingOptions } from './ai-ui.js';
+import { isActive, requestStatus, runnerStatus, RUNNERS } from './ai-ui-logic.js';
+import { initAI, onInfo, openSettings, cancel as cancelJob, drawRequest, modelRequestJobs, requestRunner, drawingOptions } from './ai-ui.js';
 import { modals, MOD, ask, overlayOpen } from './dialogs.js';
 
 const $ = (s) => document.querySelector(s);
@@ -50,9 +51,11 @@ const wallBox = () => (WALLS.length ? WALLS.reduce((b, [x1, y1, x2, y2]) => [Mat
 const BOX = wallBox();
 const [CX, CZ] = PLAN.center ? [PLAN.center[0], -PLAN.center[1]] : [(BOX[0] + BOX[1]) / 2, (BOX[2] + BOX[3]) / 2];
 const VIEW = Math.min(18, Math.max(6, BOX[1] - BOX[0] + 2, BOX[3] - BOX[2] + 2)); // plan view height (m): whole plan, 18 at most
-const HAD_DESIGN = (() => { try { return localStorage.getItem(projectKeys(PROJECT).store) != null; } catch { return true; } })(); // before the first load/save
 const KEYS = projectKeys(PROJECT), STORE = KEYS.store; // project 'ev': the original keys (ev-tasarim-v1, ev-variants)
-const variants = variantStore(() => localStorage, STORE, KEYS.index); // active design variant's key; just STORE without variants
+const designStorage = await openDesign(PROJECT, ask,
+  (data) => downloadBlob(PROJECT + '-kurtarma.json', new Blob([JSON.stringify(data)], { type: 'application/json' })),
+  () => { syncNotesFile(); syncReqFile(); });
+const variants = variantStore(() => designStorage, STORE, KEYS.index); // active design variant's key; just STORE without variants
 
 // ---------- state ----------
 const FLOORS = {
@@ -105,13 +108,8 @@ function load(id) { // id: a design variant (default: the active one)
     return migrate(s, stateDeps);
   } catch (err) { // keep the unreadable save: the next save() would overwrite STORE
     console.error('load failed', err);
-    const k = variants.key(id), raw = localStorage.getItem(k), copy = k + '-unreadable-' + Date.now();
-    try { localStorage.setItem(copy, raw); } catch {}
-    if (localStorage.getItem(copy) === raw) loadError = 'Kayıt okunamadı, yedeklendi; başlangıç planı açıldı.';
-    else { // no room for the copy: the unreadable save is the only one, so this tab never writes over it
-      keepKeys.add(k);
-      loadError = 'Kayıt okunamadı ve depolama dolu olduğu için yedeklenemedi. Eski kayıt korunuyor; bu sekmedeki değişiklikler kaydedilmeyecek.';
-    }
+    keepKeys.add(variants.key(id));
+    loadError = 'Kayıt okunamadı. Eski kayıt korunuyor.';
     return null;
   }
 }
@@ -1732,7 +1730,7 @@ function buildUI() {
     button.disabled = true;
     try {
       lastSaved = JSON.stringify(state); persist(); // a failed write is shown; the backup takes this tab's design from memory
-      if (await exportProject(PROJECT, PLAN, CATALOG, { variant: variants.active(), state }, ask)) flash('Proje yedeği hazır.');
+      if (await exportProject(PROJECT, PLAN, CATALOG, { variant: variants.active(), state, storage: designStorage }, ask)) flash('Proje yedeği hazır.');
     } catch (err) { flash('Proje yedeği alınamadı: ' + err.message); }
     finally { button.disabled = false; }
   };
@@ -1974,21 +1972,22 @@ async function saveUserModel() {
   const r = validateMeta({ name: $('#umName').value, cat: $('#umCat').value, w: $('#umW').value, d: $('#umD').value, h: $('#umH').value }, cats);
   if (r.error) { $('#umMsg').textContent = r.error; return; }
   const meta = { id: makeId(Object.keys(CATALOG)), ...r.meta };
-  try { await storeModel(meta.id, meta, umPending.buf); } catch (err) { console.error(err); $('#umMsg').textContent = 'Tarayıcı kaydetmedi (depolama dolu ya da kapalı).'; return; }
+  try { await storeModel(meta.id, meta, umPending.buf); } catch (err) { console.error(err); $('#umMsg').textContent = 'Sunucu modeli kaydedemedi.'; return; }
   registerUserModel(meta, umPending.scene); umPending = null;
   $('#umModal').hidden = true; renderCatalog(); flash(`"${meta.name}" kataloğa eklendi.`);
 }
 async function delUserModel(id) {
   const n = state.items.filter((i) => i.type === id).length;
-  if (!await ask(`"${CATALOG[id].name}" modeli bu tarayıcıdan silinsin mi?${n ? ` Bu tasarıma yerleştirilmiş ${n} kopyası da kalkar.` : ''} Model dosyası geri alınamaz: Geri al eşyaları geri getirir ama model yeniden eklenmeden görünmezler.`)) return;
-  await deleteModel(id).catch(() => {});
+  if (n) return flash('Önce bu modelin yerleştirilmiş kopyalarını kaldır.');
+  if (!await ask(`"${CATALOG[id].name}" modeli sunucudan silinsin mi?`)) return;
+  try { await deleteModel(id); } catch (err) { flash(err.message); return; }
   unregisterUserModel(id);
-  state.items = state.items.filter((i) => i.type !== id); applyAll(); save(); renderCatalog();
+  renderCatalog();
 }
 const toB64 = (buf) => new Promise((ok, fail) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => fail(r.error); r.readAsDataURL(new Blob([buf])); });
 async function exportUserModels() {
   const rows = await allModels();
-  if (!rows.length) return flash('Bu tarayıcıda eklenmiş model yok.');
+  if (!rows.length) return flash('Sunucuda eklenmiş model yok.');
   const models = await Promise.all(rows.map(async ({ meta, buf }) => ({ meta, glb: await toB64(buf) })));
   downloadBlob('ev-modeller.json', new Blob([JSON.stringify({ format: PACK, models })], { type: 'application/json' }));
 }
@@ -2139,44 +2138,6 @@ async function copyNotes() {
 // Only the user's own tab (localhost) mirrors: a 127.0.0.1 test tab would overwrite notlar/ with its test notes.
 // Project 'ev' (the user's home) mirrors into notlar/ itself, any other project into notlar/<id>/ (same file names).
 const NOTES_DIR = PROJECT === HOME ? 'notlar/' : `notlar/${PROJECT}/`, MIRROR = location.hostname === 'localhost';
-// Design backup (design-backup.js): the user's own tab (MIRROR) copies all variants to projects/<id>/design-backup.json
-// after saves; an empty browser never overwrites a backup, it offers to restore it. shortcut: a close within 3 s of the
-// last edit skips the copy, and photos / user models are not in it; upgrade with a keepalive PUT like plan.json's.
-const backup = { serverHas: null, timer: 0 };
-const holdNow = () => { try { return localStorage.getItem(holdKey(PROJECT)) != null; } catch { return false; } };
-function backupSoon() {
-  if (!MIRROR || backup.serverHas == null) return;
-  clearTimeout(backup.timer);
-  backup.timer = setTimeout(async () => {
-    if (!mayWriteBackup({ mirror: MIRROR, serverHas: backup.serverHas, hadDesign: HAD_DESIGN, hold: holdNow() })) return;
-    const b = readDesigns(localStorage, PROJECT);
-    if (b && await putBackup(PROJECT, b)) backup.serverHas = true;
-  }, 3000);
-}
-function offerBackup(b) {
-  const bar = Object.assign(document.createElement('div'), { id: 'backupBar', role: 'alert' });
-  bar.style.cssText = 'position:fixed;left:50%;top:60px;transform:translateX(-50%);z-index:60;background:#fff8e1;color:#222;border:1px solid #c9a227;border-radius:8px;padding:10px 14px;box-shadow:0 4px 16px #0004;display:flex;gap:10px;align-items:center;flex-wrap:wrap;max-width:90vw';
-  const when = b.t ? new Date(b.t).toLocaleString('tr-TR') : '';
-  const btn = (text, fn) => Object.assign(document.createElement('button'), { textContent: text, onclick: fn });
-  const done = (msg) => { localStorage.removeItem(holdKey(PROJECT)); bar.remove(); if (msg) flash(msg); };
-  bar.append(Object.assign(document.createElement('span'), { textContent: `Bu tarayıcıda bu projenin tasarımı yok, ama sunucuda yedeği var (${when}).` }),
-    btn('Sunucudaki yedekten geri yükle', async () => {
-      if (HAD_DESIGN || localStorage.getItem(STORE) != null) {
-        if (!await ask('Bu tarayıcıdaki tasarım yedekle değiştirilsin mi? Mevcut tasarımın bir kopyası tarayıcıda saklanır.')) return;
-        try { localStorage.setItem(STORE + '-replaced-' + Date.now(), localStorage.getItem(STORE)); } catch { flash('Mevcut tasarımın kopyası alınamadı; geri yükleme iptal.'); return; }
-      }
-      try { applyBackup(localStorage, PROJECT, b); } catch (err) { flash('Geri yüklenemedi: ' + err.message); return; }
-      localStorage.removeItem(holdKey(PROJECT)); location.reload(); // load() runs migrate() on the restored saves
-    }),
-    btn('Yedeği yoksay', async () => { if (await ask('Sunucudaki yedek, bu tarayıcıdaki tasarımla değiştirilecek (bir önceki sürüm design-backup.json.prev olarak kalır). Devam?')) { backup.serverHas = true; done('Yedek yoksayıldı; değişiklikler yeniden yedeklenecek.'); backupSoon(); } }));
-  document.body.append(bar);
-}
-if (MIRROR) fetchBackup(PROJECT).then((b) => {
-  backup.serverHas = !!b;
-  if (!b) { backupSoon(); return; }
-  if (!HAD_DESIGN) try { localStorage.setItem(holdKey(PROJECT), '1'); } catch {} // empty browser: the backup stays untouched until a decision
-  if (holdNow()) offerBackup(b);
-});
 const putNoteFile = (name, body) => !MIRROR ? Promise.resolve(false) : fetch(NOTES_DIR + name, { method: 'PUT', body }).then((r) => r.ok, () => false);
 // Mirror writes are skipped when the text is unchanged. An empty list is written only once this tab knew a non-empty one
 // (the last note/request was removed, or an undo took it away): a browser without the house's notes must not wipe the file.
@@ -2196,14 +2157,14 @@ async function syncPhotosToFolder() { // one-off upload of photos added before t
   for (const id of [...notes(), ...reqs()].flatMap((n) => n.photos || [])) {
     if (!MIRROR) return; // a tab that does not mirror needs no HEAD requests either
     if ((await fetch(NOTES_DIR + id + '.jpg', { method: 'HEAD' }).catch(() => null))?.ok) continue;
-    const b = await photoTx((st) => st.get(id)).catch(() => null);
+    const b = await photo(id).catch(() => null);
     if (b && !(await putNoteFile(id + '.jpg', b))) return; // no PUT support here: stop trying
   }
 }
-const photoTx = (fn, rw) => projectPhotos(KEYS.photos, fn, rw);
+const photo = (key) => getPhoto(KEYS.photos, key);
 const photoURLs = new Map();
 async function photoURL(id) {
-  if (!photoURLs.has(id)) { const b = await photoTx((st) => st.get(id)).catch(() => null); photoURLs.set(id, b ? URL.createObjectURL(b) : `${NOTES_DIR}${id}.jpg`); } // other browser: fall back to the folder copy
+  if (!photoURLs.has(id)) { const b = await photo(id).catch(() => null); photoURLs.set(id, b ? URL.createObjectURL(b) : `${NOTES_DIR}${id}.jpg`); } // other browser: fall back to the folder copy
   return photoURLs.get(id);
 }
 // Downscales an image file to a <=1600 px JPEG, stores it in IndexedDB and mirrors it to notlar/; returns its id.
@@ -2214,7 +2175,7 @@ async function storePhoto(f, prefix) {
   const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85));
   if (!blob) throw new Error('görsel küçültülemedi');
   const id = `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
-  await photoTx((st) => st.put(blob, id), 'readwrite');
+  await putPhoto(KEYS.photos, id, blob);
   putNoteFile(id + '.jpg', blob);
   return id;
 }
@@ -2246,63 +2207,36 @@ async function renderNotePhotos() {
 // ---------- catalog requests: models the user wants drawn; mirrored to notlar/istekler.md for Claude ----------
 const reqs = () => (state.requests ||= []);
 const matchesRequest = (model, request) => !!request.requestKey && model.requestKey === request.requestKey;
-const drawn = (r) => Object.values(CATALOG).some((d) => matchesRequest(d, r));
+const drawnId = (r) => Object.keys(CATALOG).findLast((id) => matchesRequest(CATALOG[id], r)); // redrawn: the newest one
+const drawn = (r) => !!drawnId(r);
 const reqText = () => ['# Katalog istekleri', ...reqs().map((r) => `${r.id}. [${drawn(r) ? 'çizildi' : 'bekliyor'}] ${r.name} · ${r.cat}${r.category ? ' · Kategori: ' + r.category : ''} · ${[r.w, r.d, r.h].map((v) => v || '?').join(' × ')} cm (en × derinlik × yükseklik)` +
   `${r.text.trim() ? '\n   ' + r.text.trim().replace(/\n/g, '\n   ') : ''}${r.photos.length ? `\n   fotoğraf: ${r.photos.map((p) => `${NOTES_DIR}${p}.jpg`).join(', ')}` : ''}`)].join('\n');
 const syncReqFile = () => mirror('istekler.md', reqText(), reqs().length > 0);
-const selectedRequests = new Set();
-let submittingRequests = false;
-function syncRequestBatch() {
-  const jobs = modelRequestJobs();
-  const batch = $('#reqBatch');
-  for (const row of $('#reqList').children) {
-    const id = Number(row.dataset.request), job = jobs.get(row.dataset.requestKey), active = isActive(job);
-    const check = row.querySelector('input');
-    if (active) selectedRequests.delete(id);
-    check.checked = selectedRequests.has(id);
-    check.disabled = submittingRequests || active;
-    row.querySelector('select').disabled = submittingRequests || active;
-    check.parentElement.hidden = batch.hidden;
-    const action = row.querySelector('.ai');
-    action.disabled = submittingRequests || active;
-    row.querySelector('.req-state').textContent = job ? STATES[job.state] || '' : '';
-  }
-  const count = reqs().filter((r) => selectedRequests.has(r.id)).length;
-  $('#reqSelectAll').disabled = submittingRequests;
-  const go = $('#reqBatchGo');
-  go.disabled = submittingRequests || !count;
-  go.textContent = count ? `${count} isteği çiz` : 'Seçilenleri çiz';
+const openRequests = new Set(), sendingRequests = new Set(); // ids: rows showing their details / being sent to the server
+let submittingRequests = false, requestAI = null; // requestAI: the /api/ai answer, null = no AI here (rows then offer no drawing)
+const REQ_ICON = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg>';
+const REQ_ACTS = { draw: 'Çiz', cancel: 'İptal', retry: 'Tekrar', place: 'Yerleştir' };
+const node = (tag, className, textContent = '') => Object.assign(document.createElement(tag), { className, textContent });
+const requestJob = (r) => modelRequestJobs().get(r.requestKey);
+const requestOpen = (r) => !drawn(r) && !isActive(requestJob(r)) && requestJob(r)?.state !== 'cancelled'; // what "Hepsini çiz" sends
+async function sendRequest(r) {
+  sendingRequests.add(r.id); syncRequests();
+  try {
+    const runner = await requestRunner(r.aiRunner);
+    ensureRequestKey(r);
+    await drawRequest(r, () => Promise.all(r.photos.map(photoData)), runner, false); // the row itself shows the progress
+  } finally { sendingRequests.delete(r.id); syncRequests(); }
 }
 async function submitRequestBatch() {
-  if (submittingRequests) return;
-  const list = reqs().filter((r) => selectedRequests.has(r.id) && !isActive(modelRequestJobs().get(r.requestKey)));
-  if (!list.length) return;
-  const status = $('#reqBatchStatus');
+  const list = reqs().filter(requestOpen), status = $('#reqBatchStatus'), failed = [];
+  if (submittingRequests || !list.length) return;
   submittingRequests = window.evCatalogSubmitting = true;
-  syncRequestBatch();
   try {
-    let accepted = 0;
-    const failed = [];
-    for (const r of list) {
-      try {
-        const runner = await requestRunner(r.aiRunner);
-        ensureRequestKey(r);
-        $('#reqList').querySelector(`[data-request="${r.id}"]`)?.setAttribute('data-request-key', r.requestKey);
-        await drawRequest(r, () => Promise.all(r.photos.map(photoData)), runner, false);
-        selectedRequests.delete(r.id);
-        accepted++;
-      } catch (err) {
-        failed.push(`${r.name} — ${err.message}`);
-      }
-      status.textContent = `${accepted}/${list.length} istek sıraya alındı.`;
+    for (const [i, r] of list.entries()) {
+      try { await sendRequest(r); } catch (err) { failed.push(`${r.name}: ${err.message}`); }
+      status.textContent = `${i + 1 - failed.length}/${list.length} istek sıraya alındı.${failed.length ? ' ' + failed.join(' · ') : ''}`;
     }
-    if (failed.length) status.textContent += ' ' + failed.join(' · ');
-  } catch (err) {
-    status.textContent = err.message;
-  } finally {
-    submittingRequests = window.evCatalogSubmitting = false;
-    syncRequestBatch();
-  }
+  } finally { submittingRequests = window.evCatalogSubmitting = false; syncRequests(); }
 }
 function ensureRequestKey(r) {
   if (!r.requestKey) { r.requestKey = crypto.randomUUID(); save(false); }
@@ -2311,49 +2245,87 @@ function requestCategories(select, category = '') {
   select.append(new Option('Otomatik', ''), ...CATS.map((c) => new Option(c, c)));
   select.value = CATS.includes(category) ? category : '';
 }
+// The live part of the list: updated in place on every job poll, so focus and open rows stay.
+function syncRequests() {
+  const list = reqs(), open = list.filter(requestOpen).length, running = list.filter((r) => isActive(requestJob(r))).length;
+  const waiting = list.filter((r) => !drawn(r)).length - list.filter((r) => !drawn(r) && isActive(requestJob(r))).length;
+  $('#reqCount').textContent = [running && `${running} çiziliyor`, waiting && `${waiting} bekliyor`].filter(Boolean).join(' · ') || (list.length ? 'hepsi hazır' : '');
+  for (const row of $('#reqList').children) row.sync?.();
+  const all = $('#reqBatchGo');
+  all.hidden = !requestAI || open < 2; all.disabled = submittingRequests; all.textContent = `Bekleyen ${open} isteği çiz`;
+  const st = runnerStatus(requestAI, 'model-from-request');
+  $('#reqFoot').hidden = !requestAI || !list.length;
+  $('#reqSetup').hidden = !requestAI || st.usable; $('#reqSetup span').textContent = st.reason || '';
+}
+function requestRow(r) {
+  const row = node('li', 'req'), id = drawnId(r), d = CATALOG[id];
+  const main = node('button', 'req-main'), th = node('span', 'req-th'), tx = node('span', 'req-tx'), st = node('small', 'req-st');
+  const act = node('button', 'req-act'), bar = node('div', 'req-bar'), more = node('div', 'req-more');
+  main.type = act.type = 'button'; th.innerHTML = REQ_ICON; more.id = `reqMore${r.id}`;
+  main.setAttribute('aria-controls', more.id);
+  tx.append(node('b', '', r.name), st); main.append(th, tx); row.append(main, act, bar, more);
+  bar.append(node('i', ''), node('i', 'cur')); bar.setAttribute('aria-hidden', 'true');
+  const show = (src, cls) => { const img = new Image(); img.alt = ''; img.className = cls; img.onload = () => th.replaceChildren(img); img.src = src; };
+  if (d) (d.glb ? loadGlb(d.glb).then(() => thumb(id)) : thumb(id)).then((u) => show(u, 'model'), () => {});
+  else if (r.photos.length) photoURL(r.photos[0]).then((u) => show(u, 'photo'));
+
+  // details
+  if (r.text) more.append(node('p', '', r.text));
+  const facts = [d && `Model: ${[d.w, d.d, d.h].map((v) => Math.round(v * 100)).join(' × ')} cm`, r.cat !== 'Belirtilmedi' && r.cat, [r.w, r.d, r.h].some(Boolean) && `İstenen: ${[r.w, r.d, r.h].map((v) => v || '?').join(' × ')} cm`,
+    r.aiRunner && (r.aiModel || RUNNERS[r.aiRunner] || r.aiRunner)].filter(Boolean).join(' · ');
+  if (facts) more.append(node('small', '', facts));
+  const ph = node('div', 'req-ph');
+  r.photos.forEach((pid, i) => {
+    const b = node('button', ''), img = new Image(); b.type = 'button'; b.setAttribute('aria-label', `İstek fotoğrafı ${i + 1}: büyüt`); img.alt = '';
+    b.append(img); ph.append(b); photoURL(pid).then((u) => { img.src = u; b.onclick = () => showPhoto(u); });
+  });
+  const field = node('label', 'req-category', 'Kategori'), category = document.createElement('select');
+  requestCategories(category, r.category);
+  category.onchange = () => {
+    if (category.value) r.category = category.value; else delete r.category;
+    save(); syncReqFile();
+  };
+  field.append(category);
+  const acts = node('div', 'req-acts'), again = node('button', '', 'Yeniden çiz'), look = node('button', '', 'İncele'), del = node('button', 'del', 'Sil');
+  again.type = look.type = del.type = 'button';
+  again.title = 'Yeni bir model çizdir'; look.onclick = () => showModel(id);
+  del.onclick = () => {
+    openRequests.delete(r.id); state.requests = reqs().filter((q) => q !== r); save(); renderReqs(); syncReqFile();
+    $('#reqDetails summary').focus(); flash('İstek silindi · Geri al ile döner');
+  };
+  const send = () => sendRequest(r).catch((err) => flash(err.message));
+  again.onclick = send;
+  if (d) acts.append(look, again);
+  acts.append(del); more.append(ph, field, acts);
+
+  main.onclick = () => { if (!openRequests.delete(r.id)) openRequests.add(r.id); row.sync(); };
+  act.onclick = () => {
+    const job = requestJob(r), { act: what } = requestStatus(job, !!d);
+    if (what === 'cancel') cancelJob(job, act);
+    else if (what === 'place') addItem(id);
+    else send();
+  };
+  let shown = '';
+  row.sync = () => {
+    const job = requestJob(r), s = requestStatus(job, !!d), sending = sendingRequests.has(r.id), busy = sending || isActive(job), on = openRequests.has(r.id);
+    row.dataset.state = sending ? 'run' : s.state; row.classList.toggle('open', on);
+    main.setAttribute('aria-expanded', String(on)); more.hidden = !on;
+    st.textContent = sending ? 'Gönderiliyor…' : s.text;
+    bar.hidden = !s.bar; if (s.bar) [...bar.children].forEach((x, i) => { x.style.width = s.bar[i] + '%'; });
+    act.hidden = !requestAI && s.act !== 'place';
+    const key = s.act + (job?.id || ''); // a new job or action re-enables it; a pending "İptal" stays disabled until then
+    if (sending || key !== shown) act.disabled = sending;
+    shown = sending ? '' : key;
+    act.textContent = REQ_ACTS[s.act]; act.setAttribute('aria-label', `${REQ_ACTS[s.act]}: ${r.name}`);
+    category.disabled = busy; again.disabled = busy; again.hidden = !requestAI;
+  };
+  return row;
+}
 function renderReqs() {
-  const list = $('#reqList'); list.innerHTML = '';
-  $('#reqCount').textContent = reqs().length ? `${reqs().filter((r) => !drawn(r)).length} bekliyor` : '';
-  for (const r of reqs()) {
-    const row = document.createElement('div'); row.className = 'req' + (drawn(r) ? ' done' : '');
-    row.dataset.request = r.id;
-    row.dataset.requestKey = r.requestKey || '';
-    const t = document.createElement('div');
-    const b = document.createElement('b'); b.textContent = `${r.id}. ${r.name}`;
-    const size = [r.w, r.d, r.h].every(Boolean) ? ` · ${r.w} × ${r.d} × ${r.h} cm` : '';
-    const m = document.createElement('small'); m.textContent = `${r.cat}${size} · ${drawn(r) ? 'çizildi' : 'bekliyor'}${r.photos.length ? ` · ${r.photos.length} foto` : ''}`;
-    if (r.aiRunner) m.textContent += ' · ' + (r.aiModel || r.aiRunner);
-    const x = document.createElement('button'); x.textContent = '✕'; x.title = 'İsteği sil (Geri al ile döner)';
-    x.onclick = () => { selectedRequests.delete(r.id); state.requests = reqs().filter((q) => q !== r); save(); renderReqs(); syncReqFile(); };
-    const status = document.createElement('small'); status.className = 'req-state';
-    t.append(b, m, status); row.append(t, x);
-    const label = document.createElement('label'); label.className = 'req-select';
-    const check = document.createElement('input'); check.type = 'checkbox';
-    check.setAttribute('aria-label', `Toplu çizim için seç: ${r.name}`);
-    check.onchange = () => {
-      if (check.checked) selectedRequests.add(r.id); else selectedRequests.delete(r.id);
-      syncRequestBatch();
-    };
-    label.append(check, 'Toplu çizime seç');
-    const field = document.createElement('label'), category = document.createElement('select');
-    field.className = 'req-category';
-    requestCategories(category, r.category);
-    category.onchange = () => {
-      if (category.value) r.category = category.value; else delete r.category;
-      save(); syncReqFile();
-    };
-    field.append('Kategori', category);
-    row.append(field, label);
-    const ph = document.createElement('div'); ph.className = 'req-ph';
-    r.photos.forEach(async (id) => { const url = await photoURL(id), img = new Image(); img.src = url; img.alt = r.name; img.onclick = () => showPhoto(url); ph.append(img); });
-    row.append(ph);
-    row.append(reqButton(r, () => Promise.all(r.photos.map(photoData)), () => {
-      ensureRequestKey(r);
-      row.dataset.requestKey = r.requestKey;
-    }, drawn(r))); // AI job: model-from-request
-    list.append(row);
-  }
-  syncRequestBatch();
+  const list = [...reqs()].sort((a, b) => drawn(a) - drawn(b) || b.id - a.id); // open work first, then newest
+  $('#reqList').replaceChildren(...list.map(requestRow));
+  $('#reqEmpty').hidden = !!list.length;
+  syncRequests();
 }
 let reqPics = []; // files picked for the open request dialog
 function reqErr(msg) { const e = $('#reqErr'); e.textContent = msg || ''; e.hidden = !msg; }
@@ -2393,12 +2365,12 @@ async function addReq(drawNow = false) {
   try {
     try { for (const f of reqPics) r.photos.push(await storePhoto(f, 'k' + id)); }
     catch (err) { console.error(err); reqErr('Fotoğraf eklenemedi, istek kaydedilmedi: ' + (err.message || err)); return; }
-    reqs().push(r); save(); renderReqs(); syncReqFile();
+    reqs().push(r); save(); renderReqs(); syncReqFile(); $('#reqDetails').open = true;
     if (drawNow) {
       try {
         const selectedRunner = await runner;
         if (selectedRunner instanceof Error) throw selectedRunner;
-        await drawRequest(r, () => Promise.all(r.photos.map(photoData)), selectedRunner);
+        await drawRequest(r, () => Promise.all(r.photos.map(photoData)), selectedRunner, false);
       } catch (err) { flash(err.message || String(err)); }
     } else flash('İstek kaydedildi: ' + p.name);
     $('#reqText').value = ''; $('#reqCategory').value = ''; reqPics = []; renderReqPics();
@@ -2407,10 +2379,14 @@ async function addReq(drawNow = false) {
     busy(false);
   }
 }
-function showPhoto(url) { const lb = $('#lightbox'); lb.querySelector('img').src = url; lb.hidden = false; }
+function showPhoto(url) {
+  const lb = $('#lightbox');
+  lb.replaceChildren(Object.assign(new Image(), { alt: 'Not fotoğrafı', src: url }));
+  lb.hidden = false;
+}
 // For Claude-in-Chrome: ev.photo(id) -> data URL of a note photo.
 async function photoData(id) {
-  const b = await photoTx((st) => st.get(id));
+  const b = await photo(id);
   return b && new Promise((r, fail) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.onerror = fr.onabort = () => fail(fr.error); fr.readAsDataURL(b); });
 }
 function bindNoteBox() {
@@ -2436,13 +2412,10 @@ function bindNoteBox() {
   $('#notesBtn').onclick = () => { const on = $('#notesPanel').hidden; if (on && editNote) { save(); closeNote(); } setNotesPanel(on); };
   $('#notesClose').onclick = () => setNotesPanel(false);
   $('#reqBatchGo').onclick = submitRequestBatch;
-  $('#reqSelectAll').onclick = () => {
-    const jobs = modelRequestJobs();
-    for (const r of reqs()) if (!drawn(r) && !isActive(jobs.get(r.requestKey))) selectedRequests.add(r.id);
-    syncRequestBatch();
-  };
-  addEventListener('ai-jobs', syncRequestBatch);
-  aiInfo().then(syncRequestBatch);
+  addEventListener('ai-jobs', syncRequests);
+  onInfo((i) => { requestAI = i; syncRequests(); });
+  $('#reqSetup button').onclick = () => openSettings();
+  $('#reqDetails').open = reqs().some((r) => !drawn(r));
   $('#reqAdd').onclick = () => addReq(false);
   $('#reqDraw').onclick = () => addReq(true);
   requestCategories($('#reqCategory'));
@@ -2531,7 +2504,7 @@ initAI({ page: 'app', project: PROJECT, flash, notesInput: async () => { // the 
   if (PROJECT !== HOME) b.append(Object.assign(document.createElement('small'), { className: 'pid', textContent: PROJECT, title: 'Proje kimliği: bu bir kopya ya da ayrı bir proje' }));
 }
 initVariants({ store: variants, save: () => save(false), design: () => JSON.stringify(state), fresh: () => JSON.stringify(freshState()), switchTo: switchVariant, capture: captureVariants, mode: () => mode, flash });
-onSaved = () => { R.lamps(); syncUndo(); syncNotesFile(); syncReqFile(); backupSoon(); };
+onSaved = () => { R.lamps(); syncUndo(); };
 // ev's istekler.md is taken as current at start (only changes are written); a copied project gets its istekler.md at once
 if (PROJECT === HOME && reqs().length) mirrorQ.seed('istekler.md', reqText());
 syncPhotosToFolder(); syncNotesFile(); syncReqFile();

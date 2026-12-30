@@ -11,8 +11,18 @@ except OSError:
     _UMASK = 0o022
 
 
+_storage_lock = _before_plan = None
+
+
+def configure_storage(lock, before_plan):
+    global _storage_lock, _before_plan
+    _storage_lock, _before_plan = lock, before_plan
+
+
 def lock_for(key):
     """The one lock for `key`, e.g. ('project', '<id>') for projects/<id>/ (plan.json, renders)."""
+    if _storage_lock and key[0] == 'project':
+        return _storage_lock  # snapshots and restores span every project
     with _locks_lock:
         return _locks.setdefault(key, threading.Lock())
 
@@ -24,6 +34,8 @@ def project_lock(pid):
 def write_atomic(final, data):
     """Writes data (bytes, or str as UTF-8) to final via a unique temp file in the same folder, so parallel writers
     never share a temp file and a reader never sees half a file."""
+    if _before_plan and os.path.basename(final) == 'plan.json':
+        _before_plan()
     if isinstance(data, str):
         data = data.encode('utf-8')
     folder, name = os.path.split(final)
