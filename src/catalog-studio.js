@@ -3,7 +3,7 @@ import { thumb } from './catalog-thumbs.js';
 import { loadCatalogProducts, saveCatalogProduct } from './catalog-products.js';
 import { isHttpUrl } from './shoplist.js';
 import { aiInfo, startJob, shrinkFile } from './ai-ui.js';
-import { requestInput, RUNNERS, runnerStatus, MAX_IMAGES } from './ai-ui-logic.js';
+import { requestInput, RUNNERS, runnerStatus, MAX_IMAGES, MODEL_SIDE } from './ai-ui-logic.js';
 import { parseRequest } from './reqparse.js';
 import { CATS, matchRange, groupModels, batchRequest } from './catalog-filter.js';
 
@@ -310,7 +310,7 @@ function initBatch() {
       const take = fileList.slice(0, Math.max(0, room));
       it.busy += take.length; drawPics(); sync();
       for (const file of take) {
-        try { it.photos.push(await shrinkFile(file)); } catch { msg.textContent = `${file.name} okunamadı.`; }
+        try { it.photos.push(await shrinkFile(file, MODEL_SIDE)); } catch { msg.textContent = `${file.name} okunamadı.`; }
         it.busy--; drawPics();
       }
       sync();

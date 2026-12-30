@@ -1,6 +1,6 @@
 <!doctype html>
 <!-- Model render for the AI model jobs (ai/render.py): a file:// page, the GLB inlined as base64 into the atob()
-     call. Draws four views into one 1600 × 1200 canvas; headless Chrome takes the screenshot. -->
+     call. Draws four views into one 1200 × 900 canvas; headless Chrome takes the screenshot. -->
 <html><head><meta charset="utf-8">
 <!-- the GLB is the output of untrusted code: the page may load three.js and nothing else (no fetch, no outside image) -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net; connect-src data: blob:; img-src data: blob:; style-src 'unsafe-inline'"><style>html, body { margin: 0; background: #fff; overflow: hidden; } canvas { display: block; }</style></head>
@@ -15,7 +15,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 const bin = Uint8Array.from(atob('__GLB__'), (c) => c.charCodeAt(0));
 const scene = (await new GLTFLoader().parseAsync(bin.buffer, '')).scene;
 const box = new THREE.Box3().setFromObject(scene), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
-const W = 800, H = 600, r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+const W = 600, H = 450, r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 r.setPixelRatio(1); r.setSize(W * 2, H * 2); r.setScissorTest(true);
 r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.95;
 document.body.append(r.domElement);

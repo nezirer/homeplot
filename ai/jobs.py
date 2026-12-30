@@ -662,9 +662,10 @@ class Manager:
             clean['request'] = req
         if block is not None:
             clean.update(request=req, requestText=block)
-            for i, p in enumerate(re.findall(r'(notlar/[A-Za-z0-9_/-]+\.jpg)', block)[:4]):
+            mirror = [] if files else re.findall(r'(notlar/[A-Za-z0-9_/-]+\.jpg)', block)  # the browser's photos are the same ones
+            for i, p in enumerate(mirror[:4]):
                 full = os.path.join(self.root, *p.split('/'))
-                if os.path.isfile(full) and len(files) < 8:
+                if os.path.isfile(full):
                     with open(full, 'rb') as f:
                         files.append((f'request-{i + 1}.jpg', f.read()))
             if not size:  # "<w> × <d> × <h> cm" on the request's first line
@@ -962,7 +963,7 @@ class Manager:
             plan = self.ask_api(j, priv, prompt, images, fake_name(inp.get('hint'), 'plan-from-image'), check)
         else:
             prompt += (f'\n\nYou are in an empty work folder. Use the supplied floor plan images: {values["IMAGES"]}. '
-                       'Write the complete plan JSON to plan.json in this folder and nothing else. The '
+                       'Open them all in one step. Write the complete plan JSON to plan.json in this folder and nothing else. The '
                        'server checks the file with tools/check-plan.mjs after you finish.')
             with open(os.path.join(d, 'prompt.txt'), 'w', encoding='utf-8') as f:
                 f.write(prompt)
@@ -1145,7 +1146,8 @@ class Manager:
         values = {'REQUEST': req, 'REQUEST_ID': inp.get('request') if inp.get('request') is not None else 'none', 'SIZE': size,
                   'MODEL_ID': mid, 'OUTPUT_PATH': f'{mid}.mjs' if cli else '', 'IMAGES': ', '.join(photos) or '(none)'}
         prompt = self.prompt('model-from-request', values)
-        kit = '## File contract' + prompt.split('## File contract', 1)[-1]  # the review rounds get the same rules and kit
+        # the review rounds get the same rules and kit; the model's own source replaces the examples
+        kit = '## File contract' + prompt.split('## File contract', 1)[-1].split('## Examples from', 1)[0]
         self.log(jid, f'model id {mid}')
         if not shutil.which('node'):
             raise RuntimeError('Node.js (`node`) is needed to export a model; install it from nodejs.org')
@@ -1203,7 +1205,8 @@ class Manager:
         else:
             prompt += (f'\n\nYou are in a work folder with photos ({values["IMAGES"]}). Write the '
                        f'model source to {mid}.mjs in this folder and change no other file. The server '
-                       'builds the GLB and checks the size after you finish.')
+                       'builds the GLB and checks the size after you finish. Open all photos in one step, write the file in one '
+                       'go and do not read it back.')
             self.ask_cli(j, priv, prompt, photos, f'{mid}.mjs', 'model.mjs', 1024 * 1024, 'model', draft)
         self.review_model(j, priv, values, kit, photos, built, build, fake_name(inp.get('text'), 'model-from-request'))
         self.check_cancel(priv)
@@ -1240,12 +1243,14 @@ class Manager:
                 return
             self.log(jid, f'review {rnd}/{rounds}: comparing the render with the photos')
             self.progress(jid, 'review', 2 + 2 * rnd, steps, round=rnd, rounds=rounds)
-            rv = {**values, 'ROUND': rnd, 'ROUNDS': rounds, 'RENDER': png, 'SOURCE': built['src']}
+            rv = {**values, 'ROUND': rnd, 'ROUNDS': rounds, 'RENDER': png,
+                  'SOURCE': f'`{mid}.mjs` in the work folder.' if cli else '```js\n' + built['src'] + '\n```'}
             try:
                 if cli:
                     rv['OUTPUT'] = (f'The work folder holds the photos, {png} and the current source as {mid}.mjs. If the '
                                     f'model needs fixing, edit {mid}.mjs (change no other file); if it already matches, leave '
-                                    'it untouched. Answer with one line: what you changed, or "no change". The '
+                                    'it untouched. Open the photos, the render and the source in one step, make your edits in as few '
+                                    'steps as you can and do not read the file back. Answer with one line: what you changed, or "no change". The '
                                     'server builds and renders it again.')
                     prompt = self.prompt('model-review', rv) + '\n\n# Reference: the source rules and the primitive kit\n\n' + kit
                     work = self.work_dir()

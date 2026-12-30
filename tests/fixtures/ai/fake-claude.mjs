@@ -38,7 +38,7 @@ const done = (ok, result) => {
     process.exit(ok ? 0 : 1);
   }
   console.log(JSON.stringify(codex ? { type: 'item.completed', item: { type: 'agent_message', text: result } }
-    : { type: 'result', is_error: !ok, result, num_turns: 1, total_cost_usd: 0 }));
+    : { type: 'result', is_error: !ok, result, num_turns: 1, total_cost_usd: 0, usage: { input_tokens: 5, cache_creation_input_tokens: 1000, cache_read_input_tokens: 2000, output_tokens: 300 } }));
   process.exit(codex && !ok ? 1 : 0);
 };
 const arg = (k) => (argv.includes(k) ? argv[argv.indexOf(k) + 1] : undefined);
@@ -115,6 +115,7 @@ const reviewOut = prompt.match(/edit (\S+\.mjs) \(change no other file\)/)?.[1];
 if (reviewOut) {
   if (prompt.includes('fake:reviewslow')) await new Promise((r) => setTimeout(r, 30000));
   const src = fs.readFileSync(path.join(cwd, reviewOut), 'utf8');
+  if (prompt.includes(src.trim()) || prompt.includes('## Examples from')) done(false, 'review prompt repeats the source or the examples');
   const shot = fs.readdirSync(cwd).some((n) => /^render-\d\.png$/.test(n));
   if (prompt.includes('fake:review') && shot && !src.includes('// reviewed')) write(reviewOut, src + '// reviewed\n');
   done(true, shot ? 'reviewed' : 'no render in the work folder');

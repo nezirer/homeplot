@@ -494,7 +494,7 @@ test('fix-notes (claude-code): edits a copy, the server validates and applies it
       for (const k of Object.keys(SECRETS)) assert.ok(!rep.env.includes(k), `${k} passed to claude`);
       assert.ok(!rep.env.some((k) => /HOMEPLOT/.test(k)), rep.env.join(' '));
       for (const f of ['--restricted', '--strict-mcp-config', '--safe-mode']) assert.ok(rep.args.includes(f), f);
-      assert.equal(rep.args[rep.args.indexOf('--tools') + 1], 'Read,Write,Edit,Glob,Grep');
+      assert.equal(rep.args[rep.args.indexOf('--tools') + 1], 'Read,Write,Edit');
       assert.equal(rep.args[rep.args.indexOf('--permission-mode') + 1], 'dontAsk');
       assert.ok(!rep.args.includes('--add-dir'));
       // the user's tab saves a Yapı edit while the job runs: the job's plan is not applied over it
@@ -650,6 +650,7 @@ test('model-from-request (claude-code): render + review rounds, then installed u
       assert.match(mid, /^sandik(-\d+)?$/); // from meta.name 'Sandık', not the request's first line
       const log = j.log.map((l) => l.text ?? l).join('\n');
       assert.match(log, /review 1: model updated/);
+      assert.match(log, /tokens: 3,005 in \(2,000 from cache\), 300 out/);
       assert.doesNotMatch(log, /review 2/);
       assert.match(fs.readFileSync(path.join(ROOT, 'models', 'src', mid + '.mjs'), 'utf8'), /\/\/ reviewed/);
       const entry = JSON.parse(fs.readFileSync(manifest, 'utf8'))[mid];

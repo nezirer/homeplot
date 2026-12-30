@@ -6,6 +6,7 @@ export const RUNNERS = { 'claude-code': 'Claude Code (abonelik)', codex: 'Codex 
 // Address placeholders per provider (empty field = the provider's default address on the server).
 export const BASE_HINT = { anthropic: 'https://api.anthropic.com', openai: 'https://api.openai.com/v1' };
 export const MAX_IMAGES = 4, MAX_SIDE = 2400;
+export const MODEL_SIDE = 1200; // furniture photos: about 1400 image tokens each instead of up to 4800 (plans keep MAX_SIDE for their small print)
 
 export const isActive = (job) => job?.state === 'queued' || job?.state === 'running';
 

@@ -90,6 +90,8 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   `HOMEPLOT_MODEL_DEADLINE`): reviews start only with a quarter of it left and a timeout there keeps the last good build.
   Two drawings run at once, plan and note jobs do not wait for them, CLI runners read no kit source, and a rejected
   plan or model is corrected once before the job fails.
+- **AI token use** — Furniture photos are sent at 1200 px, review renders are 1200 × 900, review prompts leave out the
+  source and examples the model already has, and the job log shows the tokens of each Claude Code / Codex run.
 
 - **Failed model jobs** — A failed or cancelled model job card shows the request text and reference photos
   (`GET /api/jobs/<id>/input`).

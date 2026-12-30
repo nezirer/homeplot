@@ -112,7 +112,7 @@ Design: `ARCHITECTURE.md` → AI runners. Code: `ai/` (`config.py` keys and sett
   images as base64 blocks; `openai`: `POST <base>/chat/completions`, `Authorization: Bearer`, images as `image_url` data
   URLs), `max_tokens` 16000, timeout 300 s (env `HOMEPLOT_AI_TIMEOUT`). The answer's first ```` ```json ```` (plan) or
   ```` ```js ```` (model) block is validated; on errors the model gets them back once, then the job fails.
-- **claude-code runner:** `claude -p --output-format json --restricted --tools Read,Write,Edit,Glob,Grep --allowedTools
+- **claude-code runner:** `claude -p --output-format json --restricted --tools Read,Write,Edit --allowedTools
   <same> --disallowedTools Bash,WebFetch,WebSearch --permission-mode dontAsk --strict-mcp-config --mcp-config
   '{"mcpServers":{}}'` (+ `--safe-mode`, `--permission-prompts none`, `--no-session-persistence` when `claude --help`
   lists them; a `claude` without the others fails the job: "update it"), prompt on stdin, cwd = a fresh temp folder

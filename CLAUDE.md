@@ -298,7 +298,7 @@ Design: `ARCHITECTURE.md` → AI runners; HTTP: `docs/API.md` → AI jobs.
   overwritten. `ai/providers.py`: Anthropic and OpenAI-compatible over urllib, redirects refused (the key never follows one)
   (env `HOMEPLOT_AI_FAKE` = fixtures dir for tests). `ai/claude_code.py`: `claude -p`
   headless in a throwaway work folder outside the repo (system temp, removed after the job) holding only copies of the
-  job's inputs; `--restricted`, `--tools Read,Write,Edit,Glob,Grep` (no Bash, no web), `--permission-mode dontAsk`,
+  job's inputs; `--restricted`, `--tools Read,Write,Edit` (no Bash, no web), `--permission-mode dontAsk`,
   `--strict-mcp-config` with no servers, `--safe-mode` when the CLI has it; a `claude` without these flags is refused.
   `ai/cli.py`: shared by the Codex and Gemini runners (find, cached probe, run in its own process group, kill on cancel, time limit or
   server exit; the job error ends with the CLI's own reason). `ai/codex_cli.py`: signed-in `codex exec` with a dedicated sandbox profile for the job folder and tool network

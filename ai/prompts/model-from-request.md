@@ -1,6 +1,6 @@
 <!--
 Placeholders: {{REQUEST}} {{SIZE}} {{OUTPUT_PATH}} (the installed id comes from meta.name afterwards)
-The review rounds (model-review.md) append this prompt's text from "## File contract" on.
+The review rounds (model-review.md) append this prompt's text from "## File contract" up to "## Examples from".
 Job kind: model-from-request. May come with reference photos. The server builds the answer in Node's permission sandbox
 (models/export.mjs --sandbox: no processes, no file access but three.js and catalog.js), checks `meta` against the
 whitelist in models/meta.mjs and fits the model to its catalog dimensions.
