@@ -139,6 +139,7 @@ def copy_project(db, src, dst):
         save(db, dst, data)
     else:
         db.execute('INSERT INTO projects(id,revision) VALUES(?,?)', (dst, revision()))
+    db.execute('UPDATE projects SET migrated=1 WHERE id=?', (dst,))
     db.execute('INSERT INTO photos SELECT ?,key,path,size,digest,mime FROM photos WHERE project=?', (dst, src))
 
 
@@ -166,7 +167,8 @@ def attach(store, db, pid, kind, key, digest, meta=None, replace=False):
     if kind == 'models':
         require(re.fullmatch('u-[a-z0-9]{6}', key) and isinstance(meta, dict) and meta.get('id') == key
                 and all(isinstance(meta.get(k), str) and 0 < len(meta[k]) <= 256 for k in ('name', 'cat'))
-                and all(isinstance(meta.get(k), (float, int)) and .01 <= meta[k] <= 10 for k in ('w', 'd', 'h')))
+                and all(isinstance(meta.get(k), (float, int)) and not isinstance(meta.get(k), bool)
+                        and .01 <= meta[k] <= 10 for k in ('w', 'd', 'h')))
         old = db.execute('SELECT digest,meta FROM user_models WHERE id=?', (key,)).fetchone()
         require(not old or (old[0] == digest and json.loads(old[1]) == meta), 'model id in use', 409)
         db.execute('INSERT OR IGNORE INTO user_models VALUES(?,?,?,?,?)', (key, rel, size, digest, encode(meta)))

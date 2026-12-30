@@ -50,24 +50,34 @@ export async function offerMigration(id, ask, force = false) {
   if (r.status === 401 && !force) return;
   if (!r.ok) throw new Error('Sunucudaki tasarım okunamadı.');
   const server = await r.json(), key = 'ev-migrated:' + server.scope + ':' + id;
-  try { if (!force && server.migrated && localStorage.getItem(key)) return; } catch {}
+  const modelsKey = 'ev-migrated-models:' + server.scope;
   try {
-    return await scanLegacy(id, server, key, r.headers.get('etag'), ask, force);
+    const mark = localStorage.getItem(key);
+    if (!force && (mark === 'none' || (server.migrated && mark))) return;
+  } catch {}
+  try {
+    return await scanLegacy(id, server, key, modelsKey, r.headers.get('etag'), ask, force);
   } catch (error) {
     if (force || !await ask(error.message + ' Eski kayıtlar korundu. Aktarmadan devam edilsin mi?', { confirmLabel: 'Devam et' })) throw error;
     return false;
   }
 }
 
-async function scanLegacy(id, server, key, etag, ask, force) {
+async function scanLegacy(id, server, key, modelsKey, etag, ask, force) {
   let browser;
   try { browser = snapshot(localStorage, id); }
   catch {
     if (!await ask('Tarayıcı kaydı okunamadı. Diğer kaynaklar kontrol edilsin mi?')) return false;
     browser = { designs: {} };
   }
+  let skipModels = false;
+  try { skipModels = !force && !!localStorage.getItem(modelsKey); } catch {}
+  const safe = (p) => p.catch((err) => { if (force) throw err; console.warn(err); return []; });
+  const checkBackup = force || !server.migrated;
   const [photos, models, response] = await Promise.all([
-    legacyPhotos(keys(id).photos), legacyModels(), fetch('projects/' + id + '/design-backup.json'),
+    safe(legacyPhotos(keys(id).photos)),
+    skipModels ? Promise.resolve([]) : safe(legacyModels()),
+    checkBackup ? fetch('projects/' + id + '/design-backup.json') : Promise.resolve({ ok: false, status: 404 }),
   ]);
   if (!response.ok && response.status !== 404) throw new Error('Eski yedek okunamadı.');
   let backup;
@@ -84,12 +94,19 @@ async function scanLegacy(id, server, key, etag, ask, force) {
   if (backup?.designs?.main && (force || !server.migrated)) sources.backup = ['Dosya yedeği', backup];
   if (!sources.browser && !sources.backup && !models.length && !photos.length) {
     if (force) throw new Error('Aktarılacak eski kayıt bulunamadı.');
+    try {
+      localStorage.setItem(key, 'none');
+      if (!skipModels) localStorage.setItem(modelsKey, '1');
+    } catch {}
     return;
   }
   const source = await choose(sources, photos.length, models.length);
   if (!source) return false;
   if (source !== 'server' && server.index && !await ask('Sunucudaki tüm tasarımlar seçtiğin kayıtla değiştirilsin mi?', { confirmLabel: 'Değiştir' })) return false;
   await transfer(id, etag, source, sources[source][1], photos, models);
-  try { localStorage.setItem(key, '1'); } catch {}
+  try {
+    localStorage.setItem(key, '1');
+    if (models.length || !skipModels) localStorage.setItem(modelsKey, '1');
+  } catch {}
   return true;
 }

@@ -21,7 +21,7 @@ import { parseRequest } from './reqparse.js';
 import { createMirror, pickNotes } from './notes-mirror.js';
 import { WALL_H, WALLS, OPENINGS, ROOMS, DEFAULT_ITEMS, PLAN, PLAN_ETAG, PROJECT, applyPlan } from './plan.js';
 import { keys as projectKeys, HOME } from './projects.js';
-import { openDesign } from './design-storage.js';
+import { openDesign, unpackDesignImport } from './design-storage.js';
 
 import { CATALOG, DETAIL, mat, loadModels, loadGlb, parseGlb, registerUserModel, unregisterUserModel } from './catalog.js';
 import { validateMeta, checkSize, makeId, storeModel, deleteModel, allModels, readPack, PACK } from './usermodels.js';
@@ -1738,11 +1738,13 @@ function buildUI() {
   $('#import').onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
     try {
-      const s = JSON.parse(await f.text());
-      if (!s || !Array.isArray(s.items)) throw new Error('items listesi yok');
+      const unpacked = unpackDesignImport(JSON.parse(await f.text()));
+      if (!unpacked) throw new Error('items listesi yok');
+      const { state: s, variantName } = unpacked;
       const keep = !Array.isArray(s.notes) && !Array.isArray(s.requests) ? 'Notlar ve katalog istekleri korunur.'
         : `Dosyadaki ${[Array.isArray(s.notes) && 'notlar', Array.isArray(s.requests) && 'katalog istekleri'].filter(Boolean).join(' ve ')} evdekilerin yerine geçer.`;
-      if (await ask(`Tasarım "${f.name}" dosyasıyla değiştirilsin mi? ${keep} (Geri al ile dönebilirsin)`)) loadState(s);
+      const who = variantName ? ` ("${variantName}" varyantı)` : '';
+      if (await ask(`Tasarım "${f.name}"${who} dosyasıyla değiştirilsin mi? ${keep} (Geri al ile dönebilirsin)`)) loadState(s);
     } catch (err) { flash('Dosya okunamadı: ' + err.message); }
     e.target.value = '';
   };
@@ -1951,7 +1953,7 @@ function renderCatalog() {
     cat.appendChild(wrap);
   }
 }
-// ---------- user-added GLB models (usermodels.js; stored in this browser only) ----------
+// ---------- user-added GLB models (usermodels.js; stored on the local server) ----------
 let umPending = null; // { buf, scene }
 async function pickUserModel(f) {
   if (!f) return;
@@ -1980,6 +1982,7 @@ async function delUserModel(id) {
   const n = state.items.filter((i) => i.type === id).length;
   if (n) return flash('Önce bu modelin yerleştirilmiş kopyalarını kaldır.');
   if (!await ask(`"${CATALOG[id].name}" modeli sunucudan silinsin mi?`)) return;
+  await designStorage.flush?.();
   try { await deleteModel(id); } catch (err) { flash(err.message); return; }
   unregisterUserModel(id);
   renderCatalog();

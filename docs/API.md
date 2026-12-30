@@ -56,11 +56,11 @@ Missing or stale preconditions on design writes and migrations return 412. Re-re
 | GET | `/api/projects/<id>/photos` | Array of photo keys, including `sky-photo` if present. |
 | GET / PUT / DELETE | `/api/projects/<id>/photos/<key>` | JPEG, PNG or WebP bytes up to 15 MiB. Keys match `[a-zA-Z0-9_-]{1,128}`. |
 | GET | `/api/models` | Array of user model metadata shared by all projects. |
-| GET / PUT / DELETE | `/api/models/<id>` | GLB bytes up to 30 MiB. PUT requires `X-Model-Meta` with URL-encoded JSON containing `id,name,cat,w,d,h` in metres. IDs match `u-[a-z0-9]{6}`. Conflicting IDs or deletion of a model used in a design or plan return 409. |
+| GET / PUT / DELETE | `/api/models/<id>` | GLB bytes up to 30 MiB. GET also returns URL-encoded JSON metadata in `X-Model-Meta`. PUT requires `X-Model-Meta` with URL-encoded JSON containing `id,name,cat,w,d,h` in metres. IDs match `u-[a-z0-9]{6}`. Conflicting IDs or deletion of a model used in a design or plan return 409. |
 | PUT | `/api/storage/photos`, `/api/storage/models` | Stage binary content for import. Returns `{digest}`. |
 | POST | `/api/projects/<id>/migrate` | Conditional import up to 32 MiB. Returns verified `{counts}` and new `ETag`. |
 | GET / POST | `/api/storage/backup` | GET lists local snapshot names, newest first. POST creates a complete manual snapshot and returns `{name}`. |
-| POST | `/api/storage/restore` | Send `{name}` from the list. Validates the snapshot, saves current data, replaces all managed projects and returns `{safety}` with the safety copy's name. |
+| POST | `/api/storage/restore` | Send `{name}` from the list. Validates the snapshot, attempts a safety snapshot of current data, replaces all managed projects and returns `{safety}` with the safety copy's name (or `null` if current data was too damaged to snapshot). |
 
 `index` contains `active`, optional `prev` and an ordered `list` of `{id,name}`. The keys of `designs` match the
 list and include `main`. The main save carries the project's notes and requests. A single main save can omit the index.

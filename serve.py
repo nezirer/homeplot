@@ -383,12 +383,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if self.command != 'HEAD':
             self.wfile.write(body)
 
-    def send_body(self, code, body, ctype='text/plain', etag=None):
+    def send_body(self, code, body, ctype='text/plain', etag=None, headers=None):
         self.send_response(code)
         self.send_header('Content-Type', ctype)
         self.send_header('Content-Length', str(len(body)))
         if etag is not None:
             self.send_header('ETag', etag)
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
 
@@ -492,8 +494,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 body = (STORE.folder / row['path']).read_bytes()
                 storage.require(hashlib.sha256(body).hexdigest() == row['digest'], 'damaged asset', 500)
                 mime = row['mime'] if pid else 'model/gltf-binary'
+                extra = None if pid else {'X-Model-Meta': urllib.parse.quote(row['meta'])}
         if self.command == 'GET':
-            return self.send_body(200, body, mime)
+            return self.send_body(200, body, mime, headers=extra)
         return self.send_json(200, {'ok': True})
 
     def stage_asset(self, kind):

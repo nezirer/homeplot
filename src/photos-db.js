@@ -17,6 +17,11 @@ async function legacyTx(name, fn, rw = 'readonly') {
   } finally { db.close(); }
 }
 export async function legacyPhotos(name) { // [[id, blob]…]
+  if (typeof indexedDB === 'undefined') return [];
+  if (typeof indexedDB.databases === 'function') {
+    const dbs = await indexedDB.databases().catch(() => null);
+    if (dbs && !dbs.some((d) => d.name === name)) return [];
+  }
   let ids;
   const blobs = await legacyTx(name, (s) => { ids = s.getAllKeys(); return s.getAll(); });
   return blobs.map((b, i) => [ids.result[i], b]);
@@ -32,7 +37,6 @@ async function request(name, key, options) {
 export async function getPhoto(name, key) { return (await request(name, key))?.blob(); }
 export const putPhoto = (name, key, body) => request(name, key, { method: 'PUT', body });
 export async function allPhotos(name) {
-  const photos = [];
-  for (const key of await (await request(name)).json()) photos.push([key, await getPhoto(name, key)]);
-  return photos;
+  const keys = await (await request(name)).json();
+  return Promise.all(keys.map(async (key) => [key, await getPhoto(name, key)]));
 }

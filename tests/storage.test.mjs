@@ -8,7 +8,8 @@ import { once } from 'node:events';
 import { restoreProject } from '../src/project-backup.js';
 import { startServer, ROOT, PYTHON, authed } from './server.mjs';
 import { blankPlan } from '../src/projects.js';
-import { memoryStore, saveQueue } from '../src/design-storage.js';
+import { memoryStore, saveQueue, sameSnapshot, unpackDesignImport } from '../src/design-storage.js';
+import { modelMetadata, readModel } from '../src/usermodels.js';
 import { variantStore } from '../src/variants.js';
 
 const design = {
@@ -39,7 +40,7 @@ async function isolated(t) {
   });
   assert.equal((await request('/projects/zz-a/plan.json', 'PUT', plan)).status, 204);
   const stores = path.join(home, 'stores'), folder = path.join(stores, fs.readdirSync(stores)[0]);
-  return { request, folder, restart, base: server.base };
+  return { request, folder, root, restart, base: server.base };
 }
 
 test('authenticated, durable design writes serialize competing tabs and keep the shared fields', async (t) => {
@@ -186,4 +187,77 @@ with tempfile.TemporaryDirectory() as root:
     with s.transaction() as db:
         assert not storage.read(db,'zz')[0]['designs']
 `], { cwd: ROOT });
+});
+
+test('orphan disk deletion or damaged live assets never brick writes or backup restore', async (t) => {
+  const { request, folder, root, restart } = await isolated(t);
+  assert.equal((await request('/projects/zz-b/plan.json', 'PUT', plan)).status, 204);
+  assert.equal((await request(url, 'PUT', design, etag(await request(url)))).status, 200);
+  assert.equal((await request(url.replace('zz-a', 'zz-b'), 'PUT', design, etag(await request(url.replace('zz-a', 'zz-b'))))).status, 200);
+  assert.equal((await request(photo, 'PUT', jpeg)).status, 200);
+  const { name } = await (await request('/api/storage/backup', 'POST')).json();
+
+  // Deleting a project folder manually out-of-band must not block daily backups or saves after restart.
+  fs.rmSync(path.join(root, 'projects', 'zz-b'), { recursive: true, force: true });
+  await restart();
+  const rev = etag(await request(url));
+  assert.equal((await request(url, 'PUT', design, rev)).status, 200);
+
+  // Even if live assets are missing while still referenced in SQLite, restoring a verified backup must succeed.
+  fs.rmSync(path.join(folder, 'assets'), { recursive: true, force: true });
+  const restored = await request('/api/storage/restore', 'POST', { name });
+  assert.equal(restored.status, 200);
+  assert.equal((await restored.json()).safety, null);
+  assert.deepEqual(Buffer.from(await (await request(photo)).arrayBuffer()), jpeg);
+  assert.equal(fs.existsSync(path.join(root, 'projects', 'zz-b', 'plan.json')), true);
+});
+
+test('lazy user-model loading reads metadata and X-Model-Meta; boolean dimensions are rejected', async (t) => {
+  const { base, request } = await isolated(t);
+  const nativeFetch = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', (p, opts) => nativeFetch(new URL(p, base), authed(opts)));
+  assert.equal((await request(model, 'PUT', glb, null, {
+    'X-Model-Meta': encodeURIComponent(json({ ...meta, w: true })),
+  })).status, 400);
+  assert.equal((await request(model, 'PUT', glb, null, { 'X-Model-Meta': encodeURIComponent(json(meta)) })).status, 200);
+  const list = await modelMetadata();
+  assert.deepEqual(list, [meta]);
+  const loaded = await readModel(meta.id);
+  assert.deepEqual(loaded.meta, meta);
+  assert.deepEqual(Buffer.from(loaded.buf), glb);
+});
+
+test('sameSnapshot matches implicit single-main index and unpackDesignImport handles recovery downloads', () => {
+  const implicit = { index: null, designs: { main: { items: [{ type: 'a', x: 1 }], notes: [] } } };
+  const server = {
+    index: { active: 'main', list: [{ id: 'main', name: 'Tasarım 1' }] },
+    designs: { main: { notes: [], items: [{ x: 1, type: 'a' }] } },
+  };
+  assert.equal(sameSnapshot(implicit, server), true);
+  assert.equal(sameSnapshot(implicit, { ...server, designs: { main: { items: [] } } }), false);
+
+  const single = unpackDesignImport({ items: [{ type: 'chair' }] });
+  assert.deepEqual(single, { state: { items: [{ type: 'chair' }] }, variantName: null });
+
+  const recovered = unpackDesignImport(design);
+  assert.equal(recovered.variantName, 'İkinci');
+  assert.deepEqual(recovered.state.items, design.designs.v2.items);
+  assert.deepEqual(recovered.state.notes, design.designs.main.notes);
+  assert.deepEqual(recovered.state.requests, design.designs.main.requests);
+  assert.equal(unpackDesignImport({ foo: 'bar' }), null);
+});
+
+test('portable project import succeeds even when stale browser localStorage holds old keys for that id', async (t) => {
+  const { base, request } = await isolated(t);
+  const nativeFetch = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', (p, opts) => nativeFetch(new URL(p, base), authed(opts)));
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => '{"items":[]}' } });
+  t.after(() => { if (old) Object.defineProperty(globalThis, 'localStorage', old); else delete globalThis.localStorage; });
+  const pack = { format: 'homeplot-project-1', ...structuredClone(design), plan, renders: [], photos: [], models: [] };
+  Object.assign(pack.designs.v2.items[0], { x: 1, z: 2 });
+  await restoreProject(pack, 'zz-stale', 'Stale', async (id, data) => {
+    assert.equal((await request('/projects/' + id + '/plan.json', 'PUT', data)).status, 204);
+  });
+  assert.deepEqual((await (await request(url.replace('zz-a', 'zz-stale'))).json()).designs, pack.designs);
 });

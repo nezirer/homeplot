@@ -4,8 +4,8 @@ export function initStorageSettings(id, ask) {
   const $ = (selector) => document.querySelector(selector);
   const list = $('#backupList'), message = $('#backupMessage'), restore = $('#restoreBackup');
   const buttons = [...document.querySelectorAll('#setp-storage button')];
-  async function run(action) {
-    if (window.evSaving || window.evUnsaved || window.evHold || window.evPlanConflict) {
+  async function run(action, { allowDirty = false } = {}) {
+    if (!allowDirty && (window.evSaving || window.evUnsaved || window.evHold || window.evPlanConflict)) {
       message.textContent = 'Önce bekleyen değişiklikleri kaydet.'; return;
     }
     buttons.forEach((button) => { button.disabled = true; });
@@ -43,13 +43,13 @@ export function initStorageSettings(id, ask) {
     await request('restore', { method: 'POST', body: JSON.stringify({ name }) });
     location.assign('?projeler');
     return 'Geri yüklendi.';
-  });
+  }, { allowDirty: true });
   $('#retryMigration').hidden = !id;
   $('#retryMigration').onclick = () => run(async () => {
     if (await offerMigration(id, ask, true)) location.reload();
     return '';
   });
-  const update = () => { if (!$('#setModal').hidden && !$('#setp-storage').hidden) run(refresh); };
+  const update = () => { if (!$('#setModal').hidden && !$('#setp-storage').hidden) run(refresh, { allowDirty: true }); };
   const observer = new MutationObserver(update);
   for (const node of [$('#setModal'), $('#setp-storage')]) observer.observe(node, { attributes: true, attributeFilter: ['hidden'] });
 }

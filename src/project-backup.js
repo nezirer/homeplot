@@ -180,8 +180,6 @@ export async function restoreProject(pack, id, name, putPlan) {
     if (typeof key !== 'string' || key.length > 128) throw invalid();
     return [key, decode(data)];
   });
-  const k = keys(id);
-  if (localStorage.getItem(k.store) != null || localStorage.getItem(k.index) != null) throw new Error('Bu adın tarayıcıda tasarımı var. Yedek için farklı bir ad kullan.');
   const found = [], seen = new Set();
   for (const { type, meta, data } of pack.models) {
     if (typeof type !== 'string' || seen.has(type) || typeof meta?.name !== 'string' || typeof meta.cat !== 'string' ||
