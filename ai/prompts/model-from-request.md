@@ -11,8 +11,7 @@ The primitive kit is described inline below (no {{KIT}} needed); keep it in sync
 Write the three.js source of one catalog model. It is exported to a GLB and placed in a 3D model of a home, so it
 must look like the real product at architectural-model detail: right silhouette, proportions, part layout
 (doors, drawers, legs, cushions, handles), colours, patterns and finish. Materials and vertex colours only (stripes and
-other patterns through `PUFF`'s `stripes` / `pattern`), no textures. After you finish, the server renders your model and
-shows it to you next to the photos for up to two correction rounds: get it as close as you can now.
+other patterns through `PUFF`'s `stripes` / `pattern`), no textures. Aim for a close match on the first build.
 
 ## The request
 

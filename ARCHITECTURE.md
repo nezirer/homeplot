@@ -97,7 +97,7 @@ written. A job can run on one of four **runners**:
 | Kind | Input | Output (validated) | Runners |
 |---|---|---|---|
 | `plan-from-image` | floor-plan image(s), project name, optional known measure (e.g. "entrance door 90 cm") | new `projects/<id>/plan.json` (`valid_plan` + geometry check `tools/check-plan.mjs`) | API, Claude Code, Codex, Gemini |
-| `model-from-request` | catalog request id (`notlar/istekler.md`) or text + photos, w × d × h | one source file → built in the node permission sandbox → meta whitelist, scaled to its catalog size → up to 2 review rounds (headless Chrome render beside the photos, corrected source rebuilt the same way) → the server installs `models/src/<id>.mjs`, `models/<id>.glb`, the `models.json` entry | API, Claude Code, Codex, Gemini (all need Node 22+) |
+| `model-from-request` | catalog request id (`notlar/istekler.md`) or text + photos, w × d × h | one source file → built in the node permission sandbox → meta whitelist, scaled to its catalog size → photo review when references exist (0–2 rounds, default 1, headless Chrome render beside the photos, corrected source rebuilt the same way) → the server installs `models/src/<id>.mjs`, `models/<id>.glb`, the `models.json` entry | API, Claude Code, Codex, Gemini (all need Node 22+) |
 | `fix-notes` | the project's open notes (+ photos) | an edited copy of the project's `plan.json` (no code changes: those need an interactive `claude`) | Claude Code, Codex, Gemini |
 
 ### Keys and safety

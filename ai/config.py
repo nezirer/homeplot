@@ -117,10 +117,15 @@ def api_configured(c):
     return bool(api_key(c)) or is_local(c)
 
 
+def review_rounds(c):
+    value = c.get('reviewRounds')
+    return value if type(value) is int and 0 <= value <= 2 else 1
+
+
 def public(c):
     r = c.get('runner')
     return {'runner': r if r in RUNNERS else None, 'provider': provider(c), 'baseUrl': c.get('baseUrl') or '',
-            'model': model(c), 'keySet': bool(api_key(c))}
+            'model': model(c), 'reviewRounds': review_rounds(c), 'keySet': bool(api_key(c))}
 
 
 def update(body):
@@ -128,9 +133,12 @@ def update(body):
     Raises ConfigError when the existing file cannot be parsed (it is left as it is)."""
     if not isinstance(body, dict):
         return None, 'body must be an object', False
-    extra = set(body) - {'runner', 'provider', 'baseUrl', 'model', 'apiKey'}
+    extra = set(body) - {'runner', 'provider', 'baseUrl', 'model', 'reviewRounds', 'apiKey'}
     if extra:
         return None, 'unknown field: ' + ', '.join(sorted(extra)), False
+    rounds = body.get('reviewRounds')
+    if rounds not in (None, '') and (type(rounds) is not int or not 0 <= rounds <= 2):
+        return None, 'reviewRounds must be 0, 1 or 2', False
     if 'runner' in body and body['runner'] is not None and body['runner'] not in RUNNERS:
         return None, 'runner must be "api", "claude-code", "codex", "gemini" or null', False
     if body.get('provider') is not None and body['provider'] not in PROVIDERS:
@@ -152,7 +160,7 @@ def update(body):
     with _lock:
         c = load(strict=True)
         before = (provider(c), base_url(c))
-        for k in ('runner', 'provider', 'baseUrl', 'model', 'apiKey'):
+        for k in ('runner', 'provider', 'baseUrl', 'model', 'reviewRounds', 'apiKey'):
             if k in body:
                 if body[k] in (None, ''):
                     c.pop(k, None)  # "" / null = back to the default (apiKey "" removes the key)

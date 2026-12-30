@@ -118,7 +118,7 @@ async function projectRenders(card, project) {
   const base = `projects/${encodeURIComponent(project.id)}/renders/`;
   let list;
   try {
-    const response = await fetch(base);
+    const response = await fetch(base + '?cards');
     if (!response.ok) throw new Error(response.status);
     list = await response.json();
     if (!Array.isArray(list)) throw new Error('Invalid render list');
@@ -165,7 +165,11 @@ async function projectRenders(card, project) {
     const b = document.createElement('button'), img = document.createElement('img');
     b.type = 'button'; b.setAttribute('aria-haspopup', 'dialog');
     b.setAttribute('aria-label', `${project.name} · render ${i + 1} / ${list.length} görüntüle`);
-    img.alt = ''; img.loading = 'lazy'; img.onerror = () => b.remove(); img.src = url(r);
+    img.alt = ''; img.loading = 'lazy'; img.onerror = () => {
+      if (img.src.startsWith('data:')) img.src = url(r);
+      else b.remove();
+    };
+    img.src = r.preview || url(r);
     b.append(img); b.onclick = () => open(i); strip.append(b);
   });
   const all = Object.assign(document.createElement('button'), { type: 'button', textContent: `${list.length} render ›` });

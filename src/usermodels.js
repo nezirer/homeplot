@@ -64,19 +64,52 @@ async function tx(fn, rw = 'readonly') {
     });
   } finally { d.close(); }
 }
-export const legacyModels = () => tx((s) => s.getAll());
+export async function legacyModels() {
+  if (typeof indexedDB === 'undefined') return [];
+  if (typeof indexedDB.databases === 'function') {
+    const dbs = await indexedDB.databases().catch(() => null);
+    if (dbs && !dbs.some((d) => d.name === 'ev-models')) return [];
+  }
+  return (await tx((s) => s.getAll())) ?? [];
+}
+const metaById = new Map();
 async function request(id, options) {
   const r = await fetch('/api/models' + (id ? '/' + id : ''), options);
   if (!r.ok) throw new Error(r.status === 409 ? 'Bu model kullanımda.' : 'Model işlemi başarısız (HTTP ' + r.status + ').');
   return r;
 }
-export const storeModel = (id, meta, buf) => request(id, {
-  method: 'PUT', headers: { 'X-Model-Meta': encodeURIComponent(JSON.stringify(meta)) }, body: buf,
-});
-export const deleteModel = (id) => request(id, { method: 'DELETE' });
+export async function storeModel(id, meta, buf) {
+  await request(id, {
+    method: 'PUT', headers: { 'X-Model-Meta': encodeURIComponent(JSON.stringify(meta)) }, body: buf,
+  });
+  metaById.set(id, meta);
+}
+export async function deleteModel(id) {
+  await request(id, { method: 'DELETE' });
+  metaById.delete(id);
+}
+export async function modelMetadata() {
+  const list = await (await request()).json();
+  metaById.clear();
+  for (const meta of list) metaById.set(meta.id, meta);
+  return list;
+}
+export async function readModel(id) {
+  const r = await fetch('/api/models/' + id);
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error('Model işlemi başarısız (HTTP ' + r.status + ').');
+  const rawMeta = r.headers.get('X-Model-Meta');
+  let meta = rawMeta ? JSON.parse(decodeURIComponent(rawMeta)) : metaById.get(id);
+  if (!meta) {
+    await modelMetadata();
+    meta = metaById.get(id);
+  }
+  if (!meta) return null;
+  metaById.set(id, meta);
+  return { meta, buf: await r.arrayBuffer() };
+}
 export async function readModels() {
-  const models = [];
-  for (const meta of await (await request()).json()) models.push({ meta, buf: await (await request(meta.id)).arrayBuffer() });
-  return models;
+  const list = await modelMetadata();
+  return Promise.all(list.map(async (meta) => ({ meta, buf: await (await request(meta.id)).arrayBuffer() })));
 }
 export const allModels = () => readModels().catch((error) => { console.warn(error); return []; });

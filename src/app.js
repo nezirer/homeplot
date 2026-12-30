@@ -187,6 +187,12 @@ const sun = new THREE.DirectionalLight('#fff8ee', 1.8);
 sun.position.set(CX + 6, 14, CZ + 5);
 sun.target.position.set(CX, 0, CZ);
 sun.castShadow = true;
+sun.shadow.autoUpdate = false;
+function invalidateShadow() {
+  sun.shadow.needsUpdate = true;
+  invalidate();
+}
+renderer.domElement.addEventListener('webglcontextrestored', invalidateShadow);
 sun.shadow.mapSize.set(4096, 4096);
 sun.shadow.normalBias = 0.02;
 Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, far: 40 });
@@ -456,8 +462,14 @@ function freeGroup(g) {
     for (const m of [].concat(o.material || [])) if (m.userData.own) { m.map?.dispose(); m.dispose(); }
   });
 }
-function buildWalls() {
-  freeGroup(wallGroup); wallGroup.clear(); invalidate();
+// Only an opening drag guarantees unchanged rooms, wall finishes and wall layout.
+let wallParts = [];
+function buildWalls(openingOnly = false) {
+  const previous = openingOnly && builtLow === isLow() ? wallParts : [];
+  const discarded = new Set(wallGroup.children);
+  wallParts = [];
+  wallGroup.clear();
+  invalidateShadow();
   builtLow = isLow();
   const cut = builtLow ? LOW_H : Infinity;
   colliders = []; doorSwings.length = 0;
@@ -473,6 +485,18 @@ function buildWalls() {
       cuts.push({ kind, s: Math.max(0, along - ow / 2), e: Math.min(len, along + ow / 2), z0: sill, z1: Math.min(wallH, sill + oh), style: style || {} });
     }
     cuts.sort((a, b) => a.s - b.s);
+    const signature = JSON.stringify(cuts), cached = previous[wi];
+    if (cached && cached.signature === signature) {
+      for (const mesh of cached.meshes) {
+        discarded.delete(mesh);
+        wallGroup.add(mesh);
+      }
+      colliders.push(...cached.colliders);
+      doorSwings.push(...cached.swings);
+      wallParts[wi] = cached;
+      return;
+    }
+    const start = wallGroup.children.length, rectStart = colliders.length, swingStart = doorSwings.length;
     const mats = [base, base, TOP_MAT, base, wallMat(state.paint[`${wi}:4`] || state.wallColor), wallMat(state.paint[`${wi}:5`] || state.wallColor)];
     const pockets = pocketLayout(cuts, len, t);
     cuts.forEach((c, i) => { c.pocket = pockets[i]; });
@@ -549,7 +573,12 @@ function buildWalls() {
       wallGroup.add(m);
       if (y0 < 0.5) colliders.push(rectOf(m));
     }
+    wallParts[wi] = {
+      signature, meshes: wallGroup.children.slice(start),
+      colliders: colliders.slice(rectStart), swings: doorSwings.slice(swingStart)
+    };
   });
+  for (const mesh of discarded) freeGroup(mesh);
   buildTrim();
   applyWallHeight();
   paintMarks(); // undo, variant switch, Tümüne
@@ -914,6 +943,7 @@ const props = (it) => {
 function dropItemObj(uid) {
   const o = itemObjs.get(uid);
   if (!o) return;
+  invalidateShadow();
   o.removeFromParent(); itemObjs.delete(uid);
   o.traverse((x) => x.element?.remove()); // CSS2D labels (lock pin): three only fires 'removed' on the group, not on its children
   if (o.userData.ownGeo) o.traverse((x) => x.geometry?.dispose());
@@ -941,10 +971,17 @@ function mergeItemMeshes(g) {
 function buildItem(it) {
   const def = CATALOG[it.type];
   if (!def) return;
-  dropItemObj(it.uid); invalidate();
+  dropItemObj(it.uid); invalidateShadow();
   const g = new THREE.Group(), p = props(it);
-  if (DETAIL.hq) { def.build(g, p); if (!def.glb) mergeItemMeshes(g); }
-  else { // simple detail: one box per item, see-through for tall fixtures you look past (shower, curtain)
+  if (DETAIL.hq) {
+    const pending = def.build(g, p);
+    if (!def.glb) mergeItemMeshes(g);
+    else pending?.then(() => {
+      if (itemObjs.get(it.uid) !== g) return;
+      invalidateShadow();
+      if (mode === 3) buildItemColliders();
+    }, () => {}); // glbBuild reports load failures
+  } else { // simple detail: one box per item, see-through for tall fixtures you look past (shower, curtain)
     const m = new THREE.Mesh(new THREE.BoxGeometry(p.w, Math.max(p.h, 0.01), p.d), mat(p.color, def.noCollide && p.h > 1 ? { op: 0.35 } : {}));
     m.position.y = Math.max(p.h, 0.01) / 2; g.add(m);
   }
@@ -1032,6 +1069,7 @@ function setMode(m) {
   if (m !== 1 && tool === 'struct') $('#tools [data-tool=move]').click();
   if (m !== 3 && plc.isLocked) plc.unlock();
   planCtl.enabled = m === 1; orbit.enabled = m === 2;
+  invalidateShadow();
   ceilGroup.visible = m === 3;
   for (const o of wallGroup.children) if (o.userData.plan) o.visible = (o.userData.plan === 'only') === (m === 1);
   renderer.toneMappingExposure = m === 3 ? 1.05 : 0.9; // env map adds light; 1.45 washed out
@@ -1317,7 +1355,7 @@ function hover(e) { // grab cursor over furniture (pointer over locked built-ins
     renderer.domElement.style.cursor = uid == null ? '' : isLocked(findItem(uid)) ? 'pointer' : 'grab';
   });
 }
-function placeObj(it) { const o = itemObjs.get(it.uid); o.position.x = it.x; o.position.z = it.z; o.rotation.y = (it.rot || 0) * DEG; }
+function placeObj(it) { invalidateShadow(); const o = itemObjs.get(it.uid); o.position.x = it.x; o.position.z = it.z; o.rotation.y = (it.rot || 0) * DEG; }
 const isLocked = (it) => !!it && (it.lock ?? !!it.fitted);
 
 // Wall-type items (sofa, wardrobe, bed, mirror…) glide onto the nearest wall face, back to the wall, facing the room.
@@ -1437,12 +1475,18 @@ function remapPaint(fn, only, field = 'paint') {
   save(false);
   return old;
 }
-function rebuildStructure() { // WALLS / OPENINGS / ROOMS were edited in place (Yapı): redo everything built from them
-  for (const g of [wallGroup, roomGroup, ceilGroup]) freeGroup(g);
-  roomGroup.clear(); ceilGroup.clear(); roomMeshes.length = 0;
-  buildWalls(); buildRooms();
-  BOX.splice(0, 4, ...wallBox()); // Görünümü sıfırla fits the edited walls
-  fitSunShadow();
+function rebuildStructure(openingOnly = false) {
+  buildWalls(openingOnly);
+  if (!openingOnly) {
+    for (const group of [roomGroup, ceilGroup]) {
+      freeGroup(group);
+      group.clear();
+    }
+    roomMeshes.length = 0;
+    buildRooms();
+    BOX.splice(0, 4, ...wallBox());
+    fitSunShadow();
+  }
   measure.refresh();
   R.sync(); invalidate();
 }
@@ -1601,7 +1645,7 @@ function buildUI() {
     el.onchange = () => { apply(); setPref(k, el.checked ? '1' : '0'); };
   });
   $('#setShadows').checked = OPT.shadows = pref('ev-shadows', '1') === '1';
-  $('#setShadows').onchange = (e) => { OPT.shadows = e.target.checked; setPref('ev-shadows', e.target.checked ? '1' : '0'); sun.castShadow = OPT.shadows && DETAIL.hq && mode !== 1; };
+  $('#setShadows').onchange = (e) => { invalidateShadow(); OPT.shadows = e.target.checked; setPref('ev-shadows', e.target.checked ? '1' : '0'); sun.castShadow = OPT.shadows && DETAIL.hq && mode !== 1; };
   sun.castShadow = OPT.shadows && DETAIL.hq && mode !== 1;
   $('#setCollide').checked = OPT.collide = pref('ev-collide', '1') === '1';
   $('#setCollide').onchange = (e) => { OPT.collide = e.target.checked; setPref('ev-collide', e.target.checked ? '1' : '0'); };
@@ -1817,7 +1861,7 @@ function showModel(id) { // double-clicked catalog card: the model from every si
   const grid = box.querySelector('.mv'); grid.innerHTML = '';
   for (const [n, v] of Object.entries(VIEWS)) {
     const f = document.createElement('figure'), img = new Image(), c = document.createElement('figcaption');
-    thumb(id, v).then((u) => { img.src = u; }, () => {}); img.alt = `${d.name} ${n}`; img.onclick = () => openViewer(id, v); c.textContent = n;
+    (d.glb ? loadGlb(d.glb).then(() => thumb(id, v)) : thumb(id, v)).then((u) => { img.src = u; }, () => {}); img.alt = `${d.name} ${n}`; img.onclick = () => openViewer(id, v); c.textContent = n;
     f.append(img, c); grid.append(f);
   }
   const r = reqs().find((q) => matchesRequest(d, q));
@@ -1980,6 +2024,7 @@ function onDrop(e) {
   e.preventDefault(); view.classList.remove('dropping');
   if (!ghost) return;
   if (CATALOG[ghost.type]?.electrical && !wallSnap(ghost)) { dropGhost(); dragType = null; return flash('Bu yükseklikte uygun duvar yok'); }
+  invalidateShadow();
   itemObjs.get(ghost.uid).visible = true;
   const it = ghost; ghost = null; dragType = null;
   if (tool !== 'move') $('#tools [data-tool=move]').click();
@@ -2504,10 +2549,12 @@ structure.init({ scene, renderer, PLAN, PLAN_ETAG, PROJECT, WALLS, OPENINGS, WAL
   designAdd: (field, gone) => remapPaint((m, id) => ({ ...m, ...gone[id] }), gone, field),
   // a split room's new part takes the original's floor choice in every variant (an undo of the split cuts it again)
   designCopy: (field, pairs) => remapPaint((m) => copyIndexed(m, pairs), null, field),
-  shiftItems: (list) => { // [[uid, dx, dz]] from a moved wall (three coords); saved without a design-undo step
+  saveShift: () => save(false),
+  shiftItems: (list, preview = false) => { // [[uid, dx, dz]] from a moved wall (three coords); saved without a design-undo step
     for (const [uid, dx, dz] of list) { const it = findItem(uid); if (it) { it.x = mm(it.x + dx); it.z = mm(it.z + dz); placeObj(it); } }
     addShift(shiftPend, list, state.items); clearTimeout(shiftTimer); shiftTimer = setTimeout(flushShift, 600); // history follows (A4)
-    syncSel(); save(false);
+    syncSel();
+    if (!preview) save(false);
   } });
 resize();
 fitPlan(); fit3D();

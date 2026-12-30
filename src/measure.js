@@ -4,7 +4,7 @@ import { overlayOpen } from './dialogs.js';
 import { passageRoute } from './passage-route.js';
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { footprint, itemAxes, swingPoly, wallRects, edgesOf, rayHit, snapPoint, passageZones, conflicts, overlapDepth, roomAt } from './measure-geo.js';
+import { bounds, intersects, footprint, itemAxes, swingPoly, wallRects, edgesOf, rayHit, snapPoint, passageZones, conflicts, overlapDepth, roomAt } from './measure-geo.js';
 
 let A; // deps from app.js
 const root = new THREE.Group(), measG = new THREE.Group(), selG = new THREE.Group(), clrG = new THREE.Group(), routeG = new THREE.Group();
@@ -171,7 +171,10 @@ export function update() {
       });
       const items = spaceItems();
       found = conflicts(items.filter((o) => !o.it.fitted && o.lo <= 1), [...swings, ...zones]);
-      for (const [i, item] of items.entries()) for (const other of items.slice(i + 1)) {
+      const boxes = items.map((item) => bounds(item.poly));
+      for (const [i, item] of items.entries()) for (let j = i + 1; j < items.length; j++) {
+        if (!intersects(boxes[i], boxes[j])) continue;
+        const other = items[j];
         if (Math.min(item.hi, other.hi) - Math.max(item.lo, other.lo) > 0.015 && overlapDepth(item.poly, other.poly) > 0.015) {
           found.push({ item, zone: other, overlap: true });
         }

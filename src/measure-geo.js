@@ -13,6 +13,19 @@ export function footprint({ x, z, w, d, rot }) {
   return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [x + a * w / 2 * ex[0] + b * d / 2 * ez[0], -z + a * w / 2 * ex[1] + b * d / 2 * ez[1]]);
 }
 
+export function bounds(poly) {
+  let left = Infinity, right = -Infinity, bottom = Infinity, top = -Infinity;
+  for (const [x, y] of poly) {
+    left = Math.min(left, x); right = Math.max(right, x);
+    bottom = Math.min(bottom, y); top = Math.max(top, y);
+  }
+  return { left, right, bottom, top };
+}
+
+export function intersects(a, b) {
+  return a.left < b.right && a.right > b.left && a.bottom < b.top && a.top > b.bottom;
+}
+
 // Separating-axis test for convex polygons: penetration depth (0 = apart or only touching).
 export function overlapDepth(a, b) {
   let depth = Infinity;
@@ -161,17 +174,35 @@ export function freeSpot({ x, z, w, d, rot = 0 }, { rooms, walls = [], items = [
     return best;
   };
   const pts = rooms.map(([, , p]) => p).reduce((a, b) => (dist(b) < dist(a) ? b : a));
-  const wr = wallRects(walls), xs = pts.filter((_, i) => i % 2 === 0), ys = pts.filter((_, i) => i % 2);
+  const obstacles = [...wallRects(walls), ...items].map((poly) => ({ poly, box: bounds(poly) }));
   const fits = (cx, cy) => {
-    const f = footprint({ x: cx, z: -cy, w, d, rot });
-    return f.every(([a, b]) => pointInPoly(a, b, pts)) && !wr.some((r) => overlapDepth(f, r) > eps) && !items.some((o) => overlapDepth(f, o) > eps);
+    if (!pointInPoly(cx, cy, pts)) return false;
+    const f = footprint({ x: cx, z: -cy, w, d, rot }), box = bounds(f);
+    return f.every(([a, b]) => pointInPoly(a, b, pts)) &&
+      !obstacles.some((o) => intersects(box, o.box) && overlapDepth(f, o.poly) > eps);
   };
-  const cand = [];
-  const x0 = Math.min(...xs), y0 = Math.min(...ys);
-  for (let cx = x0 + step / 2; cx <= Math.max(...xs); cx += step) for (let cy = y0 + step / 2; cy <= Math.max(...ys); cy += step)
-    if (pointInPoly(cx, cy, pts)) cand.push([cx, cy, Math.hypot(cx - px, cy - py)]);
-  if (pointInPoly(px, py, pts)) cand.push([px, py, 0]);
-  cand.sort((a, b) => a[2] - b[2]);
-  const hit = cand.find(([cx, cy]) => fits(cx, cy));
-  return hit ? { x: hit[0], z: -hit[1] } : null;
+  if (fits(px, py)) return { x, z };
+  // Search the closest columns and rows first. A better hit bounds both remaining axes.
+  function axis(offset, target) {
+    const coords = pts.filter((_, i) => i % 2 === offset), grid = [];
+    const end = Math.max(...coords);
+    for (let c = Math.min(...coords) + step / 2; c <= end; c += step) grid.push(c);
+    return grid.sort((a, b) => Math.abs(a - target) - Math.abs(b - target));
+  }
+  const rows = axis(1, py);
+  let best = Infinity, hit = null;
+  for (const cx of axis(0, px)) {
+    if (Math.abs(cx - px) > best) break;
+    for (const cy of rows) {
+      const distance = Math.hypot(cx - px, cy - py);
+      if (distance > best) break;
+      // Preserve the old grid traversal order when distances round to a tie.
+      if (distance === best && (cx > hit.x || (cx === hit.x && cy >= -hit.z))) continue;
+      if (fits(cx, cy)) {
+        hit = { x: cx, z: -cy };
+        best = distance;
+      }
+    }
+  }
+  return hit;
 }
