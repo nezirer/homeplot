@@ -6,13 +6,13 @@
 # HOMEPLOT_CLAUDE overrides the executable (tests: a path that does not exist = runner unavailable).
 import atexit, json, os, queue, shutil, subprocess, tempfile, threading, time
 
-from . import config, sandbox
+from . import config, sandbox, usage
 from .files import write_atomic
 
 _cache = {'t': 0, 'v': None}
 _lock = threading.Lock()
 _live = set()  # running claude processes: killed when the server exits
-TOOLS = ('Read', 'Write', 'Edit', 'Glob', 'Grep')  # no Bash, no web, no MCP: file tools in the work folder only
+TOOLS = ('Read', 'Write', 'Edit')  # no Bash, web or MCP; no search tools: the prompt names every file, and each tool costs tokens
 # --restricted: no command/code tools, user/project/local settings ignored (a planted .claude/ in the folder does
 # nothing), file tools confined to the working directory, bypassPermissions refused.
 REQUIRED = ('--restricted', '--tools', '--allowedTools', '--disallowedTools', '--permission-mode', '--strict-mcp-config', '--mcp-config')
@@ -159,6 +159,10 @@ def run(prompt, cwd, cancelled, log, limit=1800, started=None, activity=None, mo
         raise RuntimeError(f'Claude Code exited with code {p.returncode}: {t}')
     if r.get('total_cost_usd') is not None:
         log(f'Claude Code finished: {r.get("num_turns", "?")} turns, ${r["total_cost_usd"]:.2f} equivalent')
+    u = r.get('usage')
+    if isinstance(u, dict):
+        cached = u.get('cache_read_input_tokens') or 0
+        log(usage.tokens((u.get('input_tokens') or 0) + (u.get('cache_creation_input_tokens') or 0) + cached, cached, u.get('output_tokens') or 0))
     if r.get('is_error') or p.returncode:
         raise RuntimeError('Claude Code failed: ' + str(r.get('result') or r.get('subtype') or p.returncode)[:500])
     return str(r.get('result') or '')

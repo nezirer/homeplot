@@ -1,7 +1,7 @@
 <!--
 Placeholders: {{REQUEST}} {{SIZE}} {{ROUND}} {{ROUNDS}} {{IMAGES}} {{RENDER}} {{SOURCE}} {{OUTPUT}}
 Job kind: model-from-request, review round. The server built the model, rendered it (ai/render.py: 3/4 left, 3/4 right,
-front, side) and asks for a corrected source. Same rules as model-from-request.md (that prompt's kit section is
+front, side) and asks for a corrected source. Same rules as model-from-request.md (that prompt's rules and kit, without its examples, are
 appended below this one by the server).
 -->
 # Task: compare a catalog model with its reference photos and fix it (round {{ROUND}} of {{ROUNDS}})
@@ -32,9 +32,7 @@ Otherwise fix the most visible differences first, with real numbers, keeping `me
 
 ## Current source
 
-```js
 {{SOURCE}}
-```
 
 ## Output
 

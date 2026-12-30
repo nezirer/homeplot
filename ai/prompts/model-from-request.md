@@ -1,6 +1,6 @@
 <!--
 Placeholders: {{REQUEST}} {{SIZE}} {{OUTPUT_PATH}} (the installed id comes from meta.name afterwards)
-The review rounds (model-review.md) append this prompt's text from "## File contract" on.
+The review rounds (model-review.md) append this prompt's text from "## File contract" up to "## Examples from".
 Job kind: model-from-request. May come with reference photos. The server builds the answer in Node's permission sandbox
 (models/export.mjs --sandbox: no processes, no file access but three.js and catalog.js), checks `meta` against the
 whitelist in models/meta.mjs and fits the model to its catalog dimensions.
@@ -67,6 +67,8 @@ Rules:
 - Keep it light: up to a few hundred meshes.
 
 ## The primitive kit (exports of catalog.js)
+
+This list is complete. `catalog.js` itself is not available to read; the server adds it when it builds the file.
 
 All functions add a mesh to the group `g` and return it (a `THREE.Mesh`, so you can set `.rotation`). Positions are the
 CENTRE of the shape. Colours are hex strings like `'#8a6545'`.

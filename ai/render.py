@@ -55,7 +55,7 @@ def render(glb, out, timeout=90, cancelled=lambda: False):
         # swiftshader: WebGL without a GPU; the virtual time budget waits for the CDN modules and the draw
         args = [exe, '--headless=new', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--hide-scrollbars',
                 '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--mute-audio',
-                '--window-size=1600,1200', '--virtual-time-budget=30000', '--user-data-dir=' + os.path.join(tmp, 'profile'),
+                '--window-size=1200,900', '--virtual-time-budget=30000', '--user-data-dir=' + os.path.join(tmp, 'profile'),
                 '--screenshot=' + png, pathlib.Path(html).as_uri()]
         try:
             # its own session: Chrome's renderer and GPU children go down with it on a cancel or a timeout

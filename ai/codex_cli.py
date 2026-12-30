@@ -51,6 +51,9 @@ def run(prompt, cwd, cancelled, log, images=(), limit=1800, model=None):
         item = event.get('item') or {}
         if event.get('type') == 'item.completed' and item.get('type') == 'agent_message':
             summary = item.get('text', '')
+        elif event.get('type') == 'turn.completed' and isinstance(event.get('usage'), dict):
+            u = event['usage']
+            log(usage.tokens(u.get('input_tokens') or 0, u.get('cached_input_tokens') or 0, u.get('output_tokens') or 0))
         elif event.get('type') == 'error':
             reason = event.get('message')
         elif event.get('type') == 'turn.failed':
