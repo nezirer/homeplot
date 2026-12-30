@@ -1,7 +1,7 @@
 // Product links on items (selection panel) and the shopping list modal (📋 Liste). Logic lives in shoplist.js.
 import { PLAN } from './plan.js';
 import { downloadBlob } from './project-backup.js';
-import { isHttpUrl, productInfo, listRows, totals, toCsv, groupByRoom, usedColumns, linkLabel, parsePrice } from './shoplist.js';
+import { isHttpUrl, productInfo, listRows, totals, toCsv, groupByRoom, usedColumns, linkLabel, parsePrice, rowKey } from './shoplist.js';
 
 let D = null; // deps from app.js: { items(), selected(), catalog, rooms, save, $, variantName() }
 const num = (n) => new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 2 }).format(n);
@@ -113,7 +113,8 @@ function renderList() {
   sum.append(el('td', rows.length ? `Toplam (${n} ürün)` : 'Henüz yerleştirilmiş ürün yok.', { colSpan: 6 }), el('td', cols.price ? money(t.sum) : '', { className: 'num c-price' }),
     el('td', t.unpriced && cols.price ? `${t.unpriced} ürünün fiyatı yok` : '', { className: 'c-link unp' }));
   if (keep) {
-    const f = [...table.querySelectorAll('input')].find((i) => i.dataset.k === keep.k && rows.find((r) => r.uids.includes(keep.uid))?.uids[0] === i.dataset.uid);
+    const uid = rowKey(rows, keep.uid);
+    const f = [...table.querySelectorAll('input')].find((i) => i.dataset.k === keep.k && i.dataset.uid === uid);
     f?.focus();
   }
 }

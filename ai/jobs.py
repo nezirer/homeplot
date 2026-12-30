@@ -6,7 +6,7 @@
 import base64, binascii, hashlib, json, math, os, queue, re, secrets, shutil, string, struct, subprocess, tempfile, threading, time
 
 from . import claude_code, codex_cli, config, gemini_cli, providers, render, sandbox, usage
-from .files import project_lock, write_atomic  # the same per-project lock serve.py takes for a plan PUT
+from .files import project_lock, stored_ids, write_atomic  # the same per-project lock serve.py takes for a plan PUT
 
 KEEP = 50
 JOB_ID = re.compile(r'^[a-z0-9-]{6,40}$')
@@ -994,6 +994,7 @@ class Manager:
         os.makedirs(base, exist_ok=True)
         while True:
             have = {n.lower() for n in os.listdir(base)}  # case-insensitive file system (macOS APFS default): Ev = ev
+            have.update(stored_ids())
             pid = slug(name, lambda i: i == 'ev' or i in have or os.path.lexists(os.path.join(base, i)), 'plan')
             try:
                 os.mkdir(os.path.join(base, pid))  # claims the id atomically: never an existing project

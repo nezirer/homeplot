@@ -36,7 +36,7 @@ https://cdn.jsdelivr.net` + the sha256 of each inline `<script>` of the page, co
 |---|---|---|
 | GET | `/__projects` | `[{ id, name }]`, every `projects/<id>/plan.json` |
 | GET | `/projects/<id>/plan.json` | the plan with a strong `ETag` for its current contents |
-| PUT | `/projects/<id>/plan.json` | create or replace a plan. Body = plan JSON (≤ 2 MB) with `name`, `wallH` (1-10), `faceWalls`, `openings`, `rooms`, `defaultItems`; the plan name and every room name (`rooms[i][0]`) 1-80 characters without `<`, `>` or control characters; written atomically (unique temp file, one writer per project), one row per line. Header `If-None-Match: *` = create only: 412 when the plan exists. Header `If-Match: <ETag>` = update only if the plan still matches that revision, otherwise 412. A successful write returns the saved revision in `ETag`. Unconditional writes remain available for existing API clients. 400 bad JSON/plan or Content-Length, 413 size |
+| PUT | `/projects/<id>/plan.json` | create or replace a plan. Body = plan JSON (≤ 2 MB) with `name`, `wallH` (1-10), `faceWalls`, `openings`, `rooms`, `defaultItems`; the plan name and every room name (`rooms[i][0]`) 1-80 characters without `<`, `>` or control characters; written atomically (unique temp file, one writer per project), one row per line. Header `If-None-Match: *` = create only: 412 when the plan exists or the id still has stored data. Header `If-Match: <ETag>` = update only if the plan still matches that revision, otherwise 412. A successful write returns the saved revision in `ETag`. Unconditional writes remain available for existing API clients. 400 bad JSON/plan or Content-Length, 413 size |
 | GET | `/projects/<id>/design-backup.json` | legacy design copy written by older versions (token needed; gitignored; 404 = none). The app only reads it for the import into server storage |
 | DELETE | `/projects/<id>` | removes SQLite project data, photo links, the project folder and its `notlar/<id>/` (403 for `ev`, 404 unknown) |
 | POST | `/projects/<new>/copy-from/<src>` | copies design variants, shared data, photo links and renders into new (both plans must exist; 403 target `ev`, 409 target has data or renders, 507 disk) |
@@ -59,7 +59,9 @@ Missing or stale preconditions on design writes and migrations return 412. Re-re
 | GET / PUT / DELETE | `/api/models/<id>` | GLB bytes up to 30 MiB. GET also returns URL-encoded JSON metadata in `X-Model-Meta`. PUT requires `X-Model-Meta` with URL-encoded JSON containing `id,name,cat,w,d,h` in metres. IDs match `u-[a-z0-9]{6}`. Conflicting IDs or deletion of a model used in a design or plan return 409. |
 | PUT | `/api/storage/photos`, `/api/storage/models` | Stage binary content for import. Returns `{digest}`. |
 | POST | `/api/projects/<id>/migrate` | Conditional import up to 32 MiB. Returns verified `{counts}` and new `ETag`. |
-| GET / POST | `/api/storage/backup` | GET lists local snapshot names, newest first. POST creates a complete manual snapshot and returns `{name}`. |
+| GET | `/api/storage/projects` | Ids of all projects with stored data, also those whose folder was deleted by hand. A new project must not use them. |
+| GET / POST | `/api/storage/backup` | GET returns `{names, problem, missing}`: local snapshots, newest first; why today's automatic snapshot failed (or `null`); how many photos and models have lost their file. POST creates a complete manual snapshot and returns `{name}`. |
+| DELETE | `/api/storage/backup/<name>` | Deletes one local snapshot. 204, or 404 for an unknown name. |
 | POST | `/api/storage/restore` | Send `{name}` from the list. Validates the snapshot, attempts a safety snapshot of current data, replaces all managed projects and returns `{safety}` with the safety copy's name (or `null` if current data was too damaged to snapshot). |
 
 `index` contains `active`, optional `prev` and an ordered `list` of `{id,name}`. The keys of `designs` match the

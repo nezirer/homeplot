@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ROOMS } from '../src/plan.js';
-import { isHttpUrl, roomAt, productInfo, listRows, totals, toCsv, groupByRoom, usedColumns, linkLabel, parsePrice } from '../src/shoplist.js';
+import { isHttpUrl, roomAt, productInfo, listRows, totals, toCsv, groupByRoom, usedColumns, linkLabel, parsePrice, rowKey } from '../src/shoplist.js';
 
 const CAT = {
   sofa: { name: 'Kanepe', w: 2.6, d: 1, h: 0.72, link: 'https://ornek.com/kanepe', price: 20000 },
@@ -11,6 +11,13 @@ const CAT = {
 test('only http/https links are accepted', () => {
   for (const ok of ['https://a.com/x?y=1', 'http://a.com']) assert.ok(isHttpUrl(ok), ok);
   for (const bad of ['', 'a.com', 'javascript:alert(1)', 'ftp://a.com', 'data:text/html,x']) assert.ok(!isHttpUrl(bad), bad);
+});
+
+test('the edited row is found again after a re-render, also when it joined another row', () => {
+  const rows = [{ uids: [3, 12] }, { uids: [7] }];
+  assert.equal(rowKey(rows, '12'), '3'); // dataset values are strings, item uids are numbers
+  assert.equal(rowKey(rows, '7'), '7');
+  assert.equal(rowKey(rows, '99'), undefined);
 });
 
 test('room lookup uses plan y = -z', () => {
