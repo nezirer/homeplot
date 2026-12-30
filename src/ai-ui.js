@@ -27,7 +27,7 @@ const markSeen = (ids) => {
 const seenBefore = Object.entries(readSeen()).filter(([, t]) => Date.now() - t > 30e3).map(([id]) => id);
 const retries = new Map(); // job id -> the plan-from-image inputs (images, hint, scale) this page sent, for "Yeniden dene"
 let retryHook = null; // start.js: (inputs) => reopens the new-project dialog with them
-const DEFAULTS = { runner: null, model: null }; // "Varsayılanlara dön" (null = server default); provider and address stay: changing them drops the stored key
+const DEFAULTS = { runner: null, model: null, reviewRounds: null }; // "Varsayılanlara dön" (null = server default); provider and address stay: changing them drops the stored key
 
 let info = null, infoP = null, page = 'app', project = null, flash = () => {};
 let runnerChange = null;
@@ -44,7 +44,7 @@ export function aiInfo(fresh = false) {
   });
   return infoP;
 }
-const onInfo = (f) => { subs.add(f); if (infoP) f(info); };
+export const onInfo = (f) => { subs.add(f); if (infoP) f(info); };
 
 let notesInput = null; // app.js: () => Promise<{ notes, photos, open }> (the open notes as this browser has them)
 export function initAI(opts = {}) {
@@ -87,6 +87,7 @@ function initSettings() {
       n.focus(); n.click();
     };
   });
+  $('#aiReviewRounds').onchange = (e) => put({ reviewRounds: Number(e.target.value) });
   $('#aiProvider').onchange = (e) => put({ provider: e.target.value });
   $('#aiBase').onchange = (e) => put({ baseUrl: e.target.value.trim() });
   $('#aiModel').onchange = (e) => put({ model: e.target.value.trim() });
@@ -159,6 +160,7 @@ function renderSettings(i) {
   gmi.className = gemini?.available ? 'ok' : i ? 'bad' : '';
   $('#aiApiInfo').textContent = !i ? 'Claude Code, Codex, Gemini veya bir sağlayıcının API anahtarıyla çalışır.'
     : api?.configured ? `API hazır${c.model ? ': ' + c.model : ''}.` : 'API için anahtar gerekli (aşağıda).';
+  $('#aiReviewRounds').value = c.reviewRounds ?? 1;
   const prov = $('#aiProvider'); prov.value = c.provider || 'anthropic';
   const base = $('#aiBase'), model = $('#aiModel');
   base.placeholder = BASE_HINT[prov.value] || '';
@@ -233,7 +235,7 @@ function finished(j) {
   dispatchEvent(new CustomEvent('ai-job', { detail: j }));
   if (j.runner === 'claude-code') aiInfo(true); // the run updated the usage limit
 }
-async function cancel(j, btn) {
+export async function cancel(j, btn) {
   btn.disabled = true;
   const r = await fetch(`/api/jobs/${encodeURIComponent(j.id)}/cancel`, { method: 'POST' }).catch(() => null);
   if (!r?.ok) { btn.disabled = false; flash('İptal edilemedi' + (r ? ` (HTTP ${r.status}).` : '.')); return; }
@@ -580,8 +582,13 @@ function initAppHooks() {
   const syncPicks = (i) => {
     const run = runnerStatus(i, 'model-from-request').runner;
     const bar = $('#reqBarRunner'), row = $('#reqRunRow'), draw = $('#reqDraw');
-    if (bar) bar.hidden = !i;
-    if ($('#reqBatch')) $('#reqBatch').hidden = !i;
+    if (bar) {
+      bar.replaceChildren(...[['claude-code', 'Claude'], ['codex', 'Codex'], ['gemini', 'Gemini'], ['api', 'API']].map(([id, name]) => {
+        const ok = id === 'api' ? !!i?.runners?.api?.configured : !!i?.runners?.[id]?.available;
+        return Object.assign(new Option(ok ? name : name + ' (kurulu değil)', id), { disabled: !ok });
+      }));
+      bar.value = run || ''; bar.disabled = !!runnerChange;
+    }
     if (row) row.hidden = !i;
     if (draw) draw.hidden = !i;
     const picked = drawingRunner || run;
@@ -614,6 +621,13 @@ function initAppHooks() {
       syncPicks(info);
     }
   });
+  const changeRunner = async (id) => {
+    runnerChange = saveRunner(id);
+    syncPicks(info);
+    try { await runnerChange; }
+    finally { runnerChange = null; syncPicks(info); }
+  };
+  if ($('#reqBarRunner')) $('#reqBarRunner').onchange = (e) => changeRunner(e.target.value);
   document.querySelectorAll('.ai-pick').forEach((g) => {
     const btns = [...g.querySelectorAll('[data-runner]')];
     btns.forEach((b) => {
@@ -624,10 +638,7 @@ function initAppHooks() {
           syncPicks(info);
           return;
         }
-        runnerChange = saveRunner(b.dataset.runner);
-        syncPicks(info);
-        try { await runnerChange; }
-        finally { runnerChange = null; syncPicks(info); }
+        await changeRunner(b.dataset.runner);
       };
       b.onkeydown = (e) => {
         const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return;
@@ -641,7 +652,6 @@ function initAppHooks() {
   onInfo((i) => {
     syncPicks(i);
     if (fix) fix.hidden = !runnerStatus(i, 'fix-notes').usable;
-    document.querySelectorAll('.req .ai').forEach((b) => { b.hidden = !i; });
   });
 }
 export async function requestRunner(preferred) {
@@ -654,23 +664,6 @@ export async function drawRequest(r, photos, runner, showJobs = true) {
   const sent = (await photos().catch(() => [])).filter(Boolean);
   await startJob('model-from-request', requestInput(r, await Promise.all(sent.slice(0, MAX_IMAGES).map(shrinkData))), { runner, model: r.aiRunner === runner ? r.aiModel : undefined, showJobs });
   if (showJobs) flash(`Model çizimi başladı (${RUNNERS[runner] || runner}): ${r.name}${sent.length > MAX_IMAGES ? ` · ilk ${MAX_IMAGES} fotoğraf gönderildi` : ''}`);
-}
-// "Yapay zekâ ile çiz" / "Yeniden çiz" for one catalog request row; photos() resolves to the request's photos as data URLs.
-export function reqButton(r, photos, ensureKey, isDrawn = false) {
-  const b = document.createElement('button');
-  b.type = 'button'; b.className = 'ai'; b.textContent = isDrawn ? 'Yeniden çiz' : 'Yapay zekâ ile çiz'; b.hidden = !info;
-  b.title = isDrawn ? 'Bu isteği seçili yapay zekâyla yeniden çiz: yeni model kataloğa eklenir' : 'Bu isteği yapay zekâya çizdir: model kataloğa eklenir';
-  b.onclick = async () => {
-    b.disabled = true;
-    try {
-      const runner = await requestRunner(r.aiRunner);
-      ensureKey();
-      await drawRequest(r, photos, runner);
-    }
-    catch (e) { flash(e.message); }
-    b.disabled = isActive(modelRequestJobs().get(r.requestKey));
-  };
-  return b;
 }
 
 // ---------- images ----------

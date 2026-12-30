@@ -18,7 +18,6 @@ function el(tag, text, attrs = {}) {
   if (text != null) e.textContent = text;
   return e;
 }
-const goLink = (href) => el('a', 'Ürüne git ↗', { href, target: '_blank', rel: 'noopener noreferrer', className: 'go' });
 
 // Fill the product fields for the selected item; placeholders show the catalog defaults it falls back to.
 export function renderProductFields(it) {

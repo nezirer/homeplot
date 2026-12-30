@@ -27,15 +27,14 @@ export const ROOMS = PLAN.rooms;
 
 export const WALLS = trimOrphanEnds(toCentreLines(PLAN.faceWalls), ROOMS);
 
-// Swap the live plan for an edited one. WALLS/OPENINGS/ROOMS are shared by reference (app, measure), so they are
-// updated in place.
+// Keep the exported arrays alive for callers holding references to them.
 export function applyPlan(plan) {
   roundPlan(plan);
-  Object.assign(PLAN, { faceWalls: plan.faceWalls, rooms: plan.rooms, openings: OPENINGS });
+  PLAN.faceWalls = plan.faceWalls;
   OPENINGS.splice(0, OPENINGS.length, ...plan.openings);
   ROOMS.splice(0, ROOMS.length, ...plan.rooms);
-  PLAN.rooms = ROOMS;
   WALLS.splice(0, WALLS.length, ...buildWalls(PLAN));
+  if (plan.defaultItems) DEFAULT_ITEMS.splice(0, DEFAULT_ITEMS.length, ...plan.defaultItems);
 }
 
 // defaultItems: starting furniture. three.js coords (x, z = -planY), rot in degrees, front of each item faces +z
