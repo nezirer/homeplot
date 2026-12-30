@@ -1,3 +1,4 @@
+import { snapshot } from './design-storage.js';
 // Portable project data. Restore always creates a new project.
 import { cleanName, keys, removeData } from './projects.js';
 import { readModels, storeModel, deleteModel, makeId, checkSize, extraMeta, ID_RE } from './usermodels.js';
@@ -25,15 +26,6 @@ async function response(url, options) {
   const r = await fetch(url, options);
   if (!r.ok) throw new Error(`Proje dosyası işlenemedi (HTTP ${r.status}).`);
   return r;
-}
-function designData(id) {
-  const k = keys(id), index = JSON.parse(localStorage.getItem(k.index) || 'null');
-  const designs = {};
-  for (const key of ['main', ...(index?.list || []).map(({ id }) => id).filter((id) => id !== 'main')]) {
-    const data = localStorage.getItem(key === 'main' ? k.store : k.store + ':' + key);
-    if (data) designs[key] = JSON.parse(data);
-  }
-  return { index, designs };
 }
 export function downloadBlob(name, blob) {
   const a = document.createElement('a'), url = URL.createObjectURL(blob);
@@ -74,7 +66,7 @@ export async function exportPresentation(id, name, sheet, rows) {
 // downloaded and exportProject returns false.
 export async function exportProject(id, plan, catalog, live, ask) {
   plan = JSON.parse(JSON.stringify(plan));
-  const { index, designs } = designData(id);
+  const { index, designs } = snapshot(live?.storage || localStorage, id);
   if (live) {
     const s = JSON.parse(JSON.stringify(live.state));
     if (live.variant !== 'main' && designs.main) {
