@@ -76,10 +76,16 @@ test('renders: put, list (newest first), static get, delete, bad names and trave
   // camera sidecar from X-Cam: listed as cam, removed with the render, bad JSON refused
   const camOf = async () => (await (await fetch(base + `/projects/${TID}/renders/`)).json()).find((r) => r.file === b.split('/').pop()).cam;
   const cam = { mode: 2, pos: [1, 2, 3], target: [0, 1, 0], fov: 50, zoom: 1 };
-  assert.equal((await fetch(base + b, { method: 'PUT', body: Buffer.from([0x89, 0x50, 0x4e, 0x47, 1]), headers: { 'X-Cam': JSON.stringify(cam) } })).status, 204);
+  const preview = 'data:image/jpeg;base64,/9j/AA==';
+  const cards = async () => (await fetch(base + `/projects/${TID}/renders/?cards`)).json();
+  assert.equal((await fetch(base + b, { method: 'PUT', body: Buffer.from([0x89, 0x50, 0x4e, 0x47, 1]), headers: { 'X-Cam': JSON.stringify(cam), 'X-Preview': preview } })).status, 204);
+  const [card] = await cards();
+  assert.equal(card.preview, preview);
+  assert.equal(card.cam, undefined);
   assert.deepEqual(await camOf(), cam);
   assert.equal((await fetch(base + b, { method: 'PUT', body: Buffer.from([0x89, 0x50, 0x4e, 0x47, 1]), headers: { 'X-Cam': '[1' } })).status, 400);
   assert.equal(await put(b, Buffer.from([0x89, 0x50, 0x4e, 0x47, 2])), 204); // replaced without a pose: the old pose goes
+  assert.equal((await cards())[0].preview, undefined);
   assert.equal(await camOf(), undefined);
   assert.equal(await del(b), 204);
   assert.equal(fs.readdirSync(new URL(`projects/${TID}/renders`, ROOT)).length, 0);

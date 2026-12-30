@@ -238,20 +238,29 @@ def cam_path(pid, name):
     return os.path.join(PROJECTS, pid, 'renders', name.rsplit('.', 1)[0] + '.json')
 
 
-def render_list(pid):
+def render_list(pid, cards=False):
     """Renders of one project, newest first. Metadata lives in the file name."""
     out = []
     for e in os.scandir(os.path.join(PROJECTS, pid, 'renders')) if os.path.isdir(os.path.join(PROJECTS, pid, 'renders')) else []:
         m = RENDER_FILE.match(f'/projects/{pid}/renders/{e.name}')
         if m:
             r = {'file': e.name, 'ts': int(m[3]), 'variant': m[4], 'w': int(m[5]), 'h': int(m[6])}
-            try:  # camera sidecar <name>.json, written from the X-Cam header
-                with open(cam_path(pid, e.name), encoding='utf-8-sig') as f:
-                    r['cam'] = json.load(f)
-            except (OSError, ValueError):
-                pass
             out.append(r)
-    return sorted(out, key=lambda r: -r['ts'])
+    out.sort(key=lambda r: -r['ts'])
+    for r in out[:4] if cards else out:
+        try:
+            with open(cam_path(pid, r['file']), encoding='utf-8-sig') as f:
+                cam = json.load(f)
+            if isinstance(cam, dict):
+                preview = cam.pop('_preview', None)
+                if cards:
+                    if isinstance(preview, str) and preview.startswith('data:image/jpeg;base64,'):
+                        r['preview'] = preview
+                else:
+                    r['cam'] = cam
+        except (OSError, ValueError):
+            pass
+    return out
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -446,13 +455,16 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if m:  # live reload: newest mtime of the app's code files (root + src/), models/ and the plan.json of ?p=<id> (no ?p: every project's)
             dirs = [ROOT, os.path.join(ROOT, 'src'), os.path.join(ROOT, 'models')]
             files = [e for d in dirs if os.path.isdir(d) for e in os.scandir(d)]
-            ids = [m[1]] if m[1] else [x['id'] for x in project_list()]
+            ids = [m[1]] if m[1] else []
+            if not m[1] and os.path.isdir(PROJECTS):
+                ids = [e.name for e in os.scandir(PROJECTS) if PID.match(e.name) and e.is_dir()]
             files += [p for p in (os.path.join(PROJECTS, i, 'plan.json') for i in ids) if os.path.isfile(p)]
             v = max((os.stat(e).st_mtime_ns for e in files if os.fspath(e).endswith(('.js', '.html', '.css', '.json', '.glb'))), default=0)
             return self.send_body(200, str(v).encode())
         m = RENDER_DIR.match(self.path.split('?')[0])
         if m:
-            return self.send_body(200, json.dumps(render_list(m[1])).encode(), 'application/json')
+            rows = render_list(m[1], cards=self.path.endswith('?cards'))
+            return self.send_body(200, json.dumps(rows).encode(), 'application/json')
         m = DESIGN_BK.match(path)
         if m:  # the browser design backup (token-only, see parse_request); never a static file
             try:
@@ -542,6 +554,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 cam = None
             if not isinstance(cam, dict):
                 return self.send_error(400, 'bad X-Cam')
+            preview = self.headers.get('X-Preview', '')
+            if len(preview) <= 12000 and re.fullmatch(r'data:image/jpeg;base64,[A-Za-z0-9+/]+=*', preview):
+                cam['_preview'] = preview
         folder = os.path.join(PROJECTS, m[1], 'renders')
         with lock_for(('project', m[1])):
             if not has_plan(m[1]):  # deleted while the body was read: never bring its folder back

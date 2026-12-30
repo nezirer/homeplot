@@ -1312,13 +1312,19 @@
   // the Yapı tool writes plan.json itself: hold reloads while it saves, then adopt the new version
   // gen: a poll answer that was asked for before the last sync is stale (it can still show the plan before the save)
   let gen = 0;
-  window.evSyncVersion = async () => { gen++; try { v = await (await fetch(url)).text(); } catch {} gen++; };
+  const disabled = () => localStorage.getItem('ev-livereload') === '0';
+  window.evSyncVersion = async () => {
+    gen++;
+    try { v = disabled() ? null : await (await fetch(url)).text(); } catch {}
+    gen++;
+  };
   setInterval(async () => {
     try {
+      if (disabled()) { v = null; return; }
       const g = gen, n = await (await fetch(url)).text();
       if (g !== gen) return;
+      if (disabled()) { v = null; return; }
       if (v === null) v = n;
-      else if (localStorage.getItem('ev-livereload') === '0') v = n; // turned off in ⚙ Ayarlar
       else if (n !== v && !window.evHold && !window.evUnsaved && !window.evPlanConflict && !window.evCatalogSubmitting && !document.querySelector('.catalog-dialog[open]') && !document.activeElement?.matches('input, textarea, select, [contenteditable]')) location.reload();
     } catch {}
   }, 1000);

@@ -46,5 +46,5 @@ within +-0.3 MB noise. The studio check only toggled the studio; a full path-tra
 - Walls: 422 meshes for 54 walls (about 8 per wall, 64 materials). Merging per material would save about 350 calls but touches
   picking, Duvar boya faces and colliders, so it was left.
 - Items: ~1000 triangles each is high for the upholstery (`PUFF`); a lower segment count or LOD would be the next lever.
-- Shadow pass redraws all casters every frame; a static shadow (update only on change) would halve 3D calls.
+- Re-measure camera motion with the cached sun shadow. The counts above predate shadow caching.
 - GLB-heavy projects were not measured: `models/` has no GLBs in this checkout.
