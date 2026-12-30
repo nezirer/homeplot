@@ -95,7 +95,7 @@ export async function exportProject(id, plan, catalog, live, ask) {
   const pictureData = [];
   const stored = new Map(await allPhotos(keys(id).photos)), localPhotos = new Map();
   const shared = designs.main;
-  // only photos the project still uses: removed notes' pictures stay in this browser (undo) but never leave it
+  // only photos the project still uses: removed notes' pictures stay on the server (undo) but never leave it
   const referenced = new Set([...(shared?.notes || []), ...(shared?.requests || [])].flatMap((n) => n.photos || []));
   if (Object.values(designs).some((d) => d?.sky?.bg === 'photo')) referenced.add(PHOTO_KEY);
   let gone = 0;
@@ -107,7 +107,7 @@ export async function exportProject(id, plan, catalog, live, ask) {
     if (r?.ok) localPhotos.set(key, await r.blob()); else gone++;
   }
   const lacks = [lost.length && `${lost.length} model (${lost.slice(0, 3).join(', ')}${lost.length > 3 ? '…' : ''})`, gone && `${gone} fotoğraf`].filter(Boolean);
-  if (lacks.length && ask && !await ask(`Yedekte eksik kalacak: ${lacks.join(' ve ')} bu tarayıcıda bulunamadı. Yine de indirilsin mi?`)) return false;
+  if (lacks.length && ask && !await ask(`Yedekte eksik kalacak: ${lacks.join(' ve ')} bulunamadı. Yine de indirilsin mi?`)) return false;
   for (const [key, blob] of localPhotos) pictureData.push([key, await encode(blob)]);
   const products = Object.fromEntries([...used].map((type) => [type, readCatalogProduct(type)]).filter(([, p]) => p)); // prices and links set in the catalog
   const pack = { format: FORMAT, plan, designs, index, photos: pictureData, renders, models, products };
@@ -180,8 +180,6 @@ export async function restoreProject(pack, id, name, putPlan) {
     if (typeof key !== 'string' || key.length > 128) throw invalid();
     return [key, decode(data)];
   });
-  const k = keys(id);
-  if (localStorage.getItem(k.store) != null || localStorage.getItem(k.index) != null) throw new Error('Bu adın tarayıcıda tasarımı var. Yedek için farklı bir ad kullan.');
   const found = [], seen = new Set();
   for (const { type, meta, data } of pack.models) {
     if (typeof type !== 'string' || seen.has(type) || typeof meta?.name !== 'string' || typeof meta.cat !== 'string' ||
@@ -207,7 +205,9 @@ export async function restoreProject(pack, id, name, putPlan) {
     }
     await transfer(id, '"0"', 'import', pack, images, models);
   } catch (err) {
-    await response(`projects/${id}`, { method: 'DELETE' });
+    await response(`projects/${id}`, { method: 'DELETE' }).catch(() => {
+      throw new Error(`Geri yükleme yarıda kaldı (${err.message}). "${name}" projesini projeler ekranında kontrol et.`);
+    });
     throw err;
   }
 }

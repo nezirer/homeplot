@@ -8,12 +8,14 @@ from pathlib import Path
 import re
 import shutil
 import sqlite3
+import sys
 import tempfile
 
-from storage import encode, require, revision
+from storage import Error, encode, require, revision
 
 NAME = re.compile(r'(daily|manual|safety)-[0-9]{8}-[0-9]{12}-[a-f0-9]{16}')
 PROJECT_FILE = re.compile(r'projects/[a-z0-9-]{2,40}/(plan\.json|renders/[0-9]{10,14}-[a-z0-9]{1,24}-[0-9]{2,5}x[0-9]{2,5}\.(jpg|png|json))')
+MIN_FREE_BYTES = 512 * 1024 * 1024
 
 
 def digest(path):
@@ -77,21 +79,45 @@ class Backups:
         if self.day == today:
             return
         with self.store.lock:
-            if not any(n.startswith('daily-' + today) for n in self.names()):
-                self.create('daily')
-            self.day = today
-            for old in [n for n in self.names() if n.startswith('daily-')][7:]:
-                shutil.rmtree(self.folder / old)
+            if self.day == today:
+                return
+            try:
+                if not any(n.startswith('daily-' + today) for n in self.names()):
+                    self.create('daily')
+                self.day = today
+                for old in [n for n in self.names() if n.startswith('daily-')][7:]:
+                    shutil.rmtree(self.folder / old)
+            except (Error, OSError, sqlite3.Error) as error:
+                # Automatic daily snapshots must never block user edits or deletes.
+                print('Daily backup skipped:', error, file=sys.stderr)
 
     def create(self, kind):
         with self.store.lock, tempfile.TemporaryDirectory(dir=self.folder) as tmp:
             folder = Path(tmp)
+            proj = list(project_files(self.store))
+            plan_ids = {rel.split('/')[1] for rel, _ in proj if rel.endswith('/plan.json')}
             with closing(self.store.connect()) as src, closing(sqlite3.connect(folder / 'homeplot.db')) as dst:
                 src.backup(dst)
+                dst.execute('PRAGMA foreign_keys=ON')
+                orphans = [pid for pid, in dst.execute('SELECT id FROM projects') if pid not in plan_ids]
+                linked = []
+                with dst:
+                    dst.executemany('DELETE FROM projects WHERE id=?', [(pid,) for pid in orphans])
+                    for rel, checksum in list(assets(dst)):
+                        path = self.store.folder / rel
+                        if path.is_file() and digest(path) == checksum:
+                            linked.append(rel)
+                            continue
+                        # One lost file must not stop every later backup: leave out only its row.
+                        print('Backup without damaged asset:', rel, file=sys.stderr)
+                        for table in ('photos', 'user_models'):
+                            dst.execute(f'DELETE FROM {table} WHERE path=?', (rel,))
                 dst.execute('PRAGMA journal_mode=DELETE')
-                linked = dict(assets(dst))
+            to_copy = proj + [(r, self.store.folder / r) for r in linked]
+            needed = sum(path.stat().st_size for _, path in to_copy)
+            require(needed <= shutil.disk_usage(self.folder).free - MIN_FREE_BYTES, 'disk full', 507)
             files = {'homeplot.db': digest(folder / 'homeplot.db')}
-            for rel, path in list(project_files(self.store)) + [(r, self.store.folder / r) for r in linked]:
+            for rel, path in to_copy:
                 target = folder / rel
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(path, target)
@@ -109,7 +135,7 @@ class Backups:
             require(isinstance(name, str) and name in self.names(), 'unknown backup')
             folder = self.folder / name
             files = verify(folder, name.split('-')[-1])
-            safety = self.create('safety')
+            safety = self.create('safety')  # no safety copy, no restore: projects newer than the backup are removed below
             # Stage on the destination volumes. Roll back file swaps if SQLite cannot commit.
             with tempfile.TemporaryDirectory(dir=self.store.projects.parent) as temp, \
                     tempfile.TemporaryDirectory(dir=self.store.folder) as local:
@@ -136,7 +162,8 @@ class Backups:
                 with closing(sqlite3.connect(source)) as src, closing(self.store.connect()) as dst:
                     # An old tab must never regain its former If-Match after restore.
                     with src:
-                        src.execute('UPDATE projects SET revision=?', (revision(),))
+                        for pid, in list(src.execute('SELECT id FROM projects')):
+                            src.execute('UPDATE projects SET revision=? WHERE id=?', (revision(), pid))
                     removed, added = [], []
                     try:
                         for rel, path in current.items():
@@ -155,4 +182,14 @@ class Backups:
                         for old, path in removed:
                             old.rename(path)
                         raise
+                for rel, path in current.items():
+                    if rel in targets:
+                        continue
+                    parent = path.parent
+                    while parent != self.store.projects and parent != self.store.projects.parent:
+                        try:
+                            parent.rmdir()
+                        except OSError:
+                            break
+                        parent = parent.parent
             return safety

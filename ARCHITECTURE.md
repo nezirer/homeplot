@@ -10,6 +10,7 @@ except the AI provider the user picks.
         ▼                                                        │
  serve.py  (Python standard library)  ◀──── jobs ────────────────┘
    static files, live reload, project/plan/render/notes API, AI jobs
+   storage.py (SQLite and assets) · storage_backup.py (local snapshots)
         │
         ▼
  disk: projects/<id>/plan.json · projects/<id>/renders/ · notlar/ (notes, requests, photos) · models/ (GLB catalog)
@@ -17,8 +18,8 @@ except the AI provider the user picks.
 
 ## Principles
 
-- **Local-first.** The server binds `127.0.0.1`. The design lives in the browser (localStorage / IndexedDB); the plan,
-  renders, notes mirror and models live on disk. No account, no Homeplot server.
+- **Local-first.** The server binds `127.0.0.1`. Connected browsers share designs and assets through the local server.
+  Browser preferences and unsent recovery copies stay on the device.
 - **Files are the contract.** An AI never talks to the page. It reads and writes the same files the app does
   (`plan.json`, `notlar/*.md`, `models/src/<id>.mjs` → `models/<id>.glb`), and the page reloads itself (`/__version`).
   So any agent (Claude Code, Codex, a script) can work on a Homeplot folder, and every AI output is checked by the same
@@ -38,10 +39,39 @@ except the AI provider the user picks.
 | What | Where | Format |
 |---|---|---|
 | A home (walls, openings, rooms, starting items) | `projects/<id>/plan.json` | see `CLAUDE.md` → Projects |
-| The design (items, paint, floors, notes, variants) | browser localStorage, per project | `state.js` `VERSION` + `migrate()` |
+| The design (items, paint, floors, notes, variants) | SQLite per project and variant | `state.js` `VERSION` + `migrate()` |
 | Notes and catalog requests (readable copies) | `notlar/[<id>/]notlar.md`, `istekler.md` + photos | written by the app |
 | Renders | `projects/<id>/renders/` | JPEG/PNG + camera `.json` |
 | Catalog models | `models/models.json`, `models/<id>.glb`, sources `models/src/<id>.mjs` | `models/README.md` |
+
+## Local storage and recovery
+
+The application uses Python's `sqlite3`. The data directory is
+`<home>/stores/<sha256 of the resolved checkout path>/`. Home defaults to `~/.homeplot` and follows
+`HOMEPLOT_HOME` or the directory of `HOMEPLOT_CONFIG`. Moving a checkout selects a different store.
+Use the portable project export before moving. The store and backups are outside the static HTTP API.
+
+- `homeplot.db` uses WAL, foreign keys, a five-second busy timeout and schema version 1 in `PRAGMA user_version`.
+  Each storage request opens a connection. A write transaction checks the project revision and replaces all variants,
+  their order, the active and previous selection, and shared notes and requests together.
+- `projects`, `variants` and `shared_data` reconstruct the existing save shape. `photos` and `user_models` link to
+  SHA-256 filenames in `assets/photos/` and `assets/models/`. Projects share immutable content. Deletion removes
+  links. Unreferenced blobs, including unfinished uploads, can remain on disk and are excluded from snapshots.
+- `src/design-storage.js` provides synchronous memory storage for `variantStore`. A tab journals unsent changes
+  under `ev-recovery:<scope>:<project>:<uuid>` and queues a conditional PUT after 400 ms. Only the latest acknowledged
+  snapshot clears its journal. Stale revisions offer download and reload. Recovery with a matching revision needs
+  confirmation. A blocked or full local store limits close-time recovery.
+- `src/storage-migration.js` offers the old browser saves, IndexedDB assets and `design-backup.json` on first use.
+  The user selects the source. Staged files become visible when the transaction verifies counts and records
+  the import in `migrations`. The original sources remain available. Retry from the project's storage settings.
+- `backups/` holds daily, manual and pre-restore snapshots. The first managed change of the day triggers a
+  SQLite backup and copies referenced assets, plans and render files including camera metadata. Seven daily
+  snapshots are kept. A missing or damaged asset is left out with a log line. Manual and safety snapshots have no automatic expiry. Snapshots exclude browser preferences,
+  unsent changes, legacy data, AI configuration, the built-in catalog and the readable notes mirror.
+- Project writes, AI plan changes and backups share a process lock. Restore verifies the manifest, file digests,
+  database integrity and references before making a safety snapshot, and stops if that snapshot fails. It stages files on the destination volumes,
+  rolls back file swaps on errors and restores SQLite with fresh design revisions. Close other tabs before restoring.
+  A power loss during filesystem swaps can require the safety snapshot. Avoid external edits during backup or restore.
 
 ## AI runners
 

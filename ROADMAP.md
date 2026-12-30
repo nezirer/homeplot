@@ -103,7 +103,8 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   (response rate-limit headers) and Gemini (says it reports nothing) next to Claude. Nothing is probed for them.
 - **Ready-made catalog research** — Sources and licences compared in `docs/catalog-sources.md`: CC0 (Poly Haven, Kenney,
   Quaternius) gives about 500-900 models, about 2,000 needs CC-BY (Poly Pizza); ABO is NC, 3D-FRONT/ShapeNet are research-only.
-- **Design backup on the server**: a `localhost` tab copies all variants to `projects/<id>/design-backup.json` (3 s after a save, one `.prev` kept); an empty browser never overwrites it and offers "Sunucudaki yedekten geri yükle" (explicit click).
+- **SQLite storage and recovery**. Connected browsers share designs, variants, photos and user models.
+  Includes confirmed legacy import, conditional saves, local recovery and validated daily, manual and safety backups.
 
 - **Settings** — Every option in Ayarlar has a one-line explanation linked with `aria-describedby`. Gez gained walking
   speed and eye height.
@@ -160,7 +161,6 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - [ ] **3D performance** — Check GPU frame time on a real GPU (headless swiftshader only gives draw-call, triangle and memory
   counts; see `docs/performance.md`), then decide on merging static wall meshes per material and on the heavy upholstery models.
 - [ ] **AI plan generation** — Compare generated plans with their source images to catch visually incorrect layouts that pass structural validation.
-- [ ] **Data durability (rest)** — The server backup of the design (done, see Done) does not cover note photos, the sky photo (IndexedDB) or user-added GLB models, and a backup is only written from a `localhost` tab; cover them under the server-side storage work below.
 - [ ] **DXF compatibility** — Import real exports from AutoCAD, LibreCAD, QCAD, FreeCAD, ArchiCAD/Revit and SketchUp
   and check them against `docs/DXF-COMPAT.md` (its cases are hand-written fixtures, not real exports).
 - [ ] **Distribution** — Revalidate Windows and Linux startup and packaging on `platform/windows-linux` before advertising support.
@@ -175,7 +175,6 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   photos and notes of that spot, filter by room / kind (own photo, inspiration, product). Builds on note pins and
   catalog requests, which already carry photos and a place; needs a pin kind, a source field and a gallery view.
 - Texture library: own floor/wall textures (name, real size, maps) and textures from photos.
-- Server-side storage (SQLite) for designs, photos and user models: one design across browsers, real backups.
 - Lamps as GLB models, a per-item light switch, window views in the normal 3D view.
 - Live side-by-side variant compare.
 - Windows and Linux builds: the branch `platform/windows-linux` (the state before the macOS MVP: `Homeplot.bat`,

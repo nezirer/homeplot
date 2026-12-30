@@ -13,7 +13,7 @@ export const SKIES = [
 // Preview card image of an entry: assets/polyhaven/<hdr name>-thumb.jpg, made by `node tools/hdri-thumbs.mjs`.
 export const skyThumb = (s) => s.file.replace(/\.hdr$/, '-thumb.jpg');
 export const DEFAULT_SKY = 'sky';
-export const PHOTO = 'photo'; // the user's own picture: IndexedDB (project photos DB, key PHOTO_KEY)
+export const PHOTO = 'photo'; // the user's own picture: project photo store, key PHOTO_KEY
 export const PHOTO_KEY = 'sky-photo';
 export const EVENING = ['auto', 'on', 'off'];
 

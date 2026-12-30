@@ -25,23 +25,14 @@ const own = (ls, id) => {
 // a new project must not take such an id, or it would open with the old design.
 export const localIds = (ls) => [...new Set(Array.from({ length: ls?.length ?? 0 }, (_, i) => /^ev-p:([a-z0-9-]+):/.exec(ls.key(i))?.[1]).filter(Boolean))];
 
-// Copies a project's design (all variants, notes, requests) to another project. Rolls back on a full storage.
-export function copyData(ls, from, to) {
-  const f = keys(from), t = keys(to), done = [];
-  try {
-    for (const n of own(ls, from)) {
-      const m = n === f.index ? t.index : t.store + n.slice(f.store.length);
-      ls.setItem(m, ls.getItem(n)); done.push(m);
-    }
-  } catch (e) { done.forEach((m) => ls.removeItem(m)); throw e; }
-}
-
-// Removes a project's browser design data (never for HOME: the user's own save).
+// Removes what this browser still holds of a deleted project: the save from before server storage, unsent recovery
+// copies and import marks (never for HOME: the user's own save).
 export function removeData(ls, id) {
   if (id === HOME) return false;
   own(ls, id).forEach((n) => ls.removeItem(n));
   ls.removeItem(pendingKey(id));
-  ls.removeItem('ev-backup-hold:' + id); // design-backup.js holdKey
+  ls.removeItem('ev-backup-hold:' + id); // written by older versions
+  for (const n of Array.from({ length: ls.length }, (_, i) => ls.key(i))) if (/^ev-(recovery|migrated):/.test(n) && n.split(':')[2] === id) ls.removeItem(n);
   const x = readList(ls);
   delete x.opened[id]; if (x.last === id) delete x.last;
   ls.setItem(LIST, JSON.stringify(x));
@@ -102,7 +93,7 @@ export const drawPlan = (name) => ({ name, wallH: 2.8, faceWalls: [], openings: 
 // A plan edit not yet confirmed by the server when the tab goes away is kept in localStorage (keepalive fetches cannot
 // carry bodies over 64 KB). Store = { tabs: { <tab id>: rec }, rejected: [rec] }, rec = { base, hash, t, plan } with
 // plan = the JSON text to PUT, hash = planHash(plan), base = hash of the plan the server held when that tab last knew it.
-// Not under the project prefix, so copyData does not copy it (each copy has its own server plan).
+// Not under the project prefix, so it is not part of the design keys.
 export const pendingKey = (id) => 'ev-plan-pending:' + id;
 
 // 53-bit string hash (cyrb53) as hex: compares plan texts without storing them twice.

@@ -37,7 +37,6 @@ PROJECTS = os.path.join(ROOT, 'projects')
 PID = re.compile(r'^[a-z0-9-]{2,40}$')
 PLAN_PUT = re.compile(r'^/projects/([a-z0-9-]{2,40})/plan\.json$')
 DESIGN_BK = re.compile(r'^/projects/([a-z0-9-]{2,40})/design-backup\.json$')
-DESIGN_BK_MAX = 8 * 1024 * 1024
 PLAN_DEL = re.compile(r'^/projects/([a-z0-9-]{2,40})$')
 PLAN_MAX = 2 * 1024 * 1024
 PLAN_KEYS = {'name': str, 'wallH': (int, float), 'faceWalls': list, 'openings': list, 'rooms': list, 'defaultItems': list}
@@ -356,7 +355,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return None
         fs = self.translate_path(self.path)
         real, root = os.path.realpath(fs), os.path.realpath(ROOT)
-        if real != root and not real.startswith(root + os.sep):
+        private = os.path.realpath(STORE.folder)
+        if real == private or real.startswith(private + os.sep) or (real != root and not real.startswith(root + os.sep)):
             self.send_error(404, 'File not found')  # a symlink out of the folder
             return None
         page = os.path.join(fs, 'index.html') if os.path.isdir(fs) else fs
@@ -382,12 +382,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if self.command != 'HEAD':
             self.wfile.write(body)
 
-    def send_body(self, code, body, ctype='text/plain', etag=None):
+    def send_body(self, code, body, ctype='text/plain', etag=None, headers=None):
         self.send_response(code)
         self.send_header('Content-Type', ctype)
         self.send_header('Content-Length', str(len(body)))
         if etag is not None:
             self.send_header('ETag', etag)
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
 
@@ -472,7 +474,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 try:
                     meta = None if pid else json.loads(urllib.parse.unquote(self.headers.get('X-Model-Meta', '')))
                     digest = storage.stage(STORE, kind, body)
-                    storage.attach(STORE, db, pid, kind, key, digest, meta, replace=True)
+                    storage.attach(STORE, db, pid, kind, key, digest, meta)
                 except (ValueError, TypeError):
                     raise storage.Error(400, 'invalid asset')
             elif self.command == 'DELETE':
@@ -491,8 +493,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 body = (STORE.folder / row['path']).read_bytes()
                 storage.require(hashlib.sha256(body).hexdigest() == row['digest'], 'damaged asset', 500)
                 mime = row['mime'] if pid else 'model/gltf-binary'
+                extra = None if pid else {'X-Model-Meta': urllib.parse.quote(row['meta'])}
         if self.command == 'GET':
-            return self.send_body(200, body, mime)
+            return self.send_body(200, body, mime, headers=extra)
         return self.send_json(200, {'ok': True})
 
     def stage_asset(self, kind):
@@ -640,28 +643,6 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             write_atomic(path, body)
         self.send_response(204)
         self.send_header('ETag', plan_etag(body))
-        self.end_headers()
-
-    def put_design_backup(self, pid):
-        size = self.body_size(DESIGN_BK_MAX)
-        if size is None:
-            return
-        body = self.rfile.read(size)
-        try:
-            data = json.loads(body.decode('utf-8'))
-        except ValueError:
-            return self.send_error(400, 'bad json')
-        if not (isinstance(data, dict) and data.get('format') == 'homeplot-design-backup-1'
-                and isinstance(data.get('designs'), dict) and data['designs']):
-            return self.send_error(400, 'bad design backup')
-        path = os.path.join(PROJECTS, pid, 'design-backup.json')
-        with project_lock(pid):
-            if not has_plan(pid):
-                return self.send_error(404, 'no such project')
-            if os.path.isfile(path):  # keep one generation: a bad write from a confused tab is never the only copy
-                os.replace(path, path + '.prev')
-            write_atomic(path, body)
-        self.send_response(204)
         self.end_headers()
 
     def put_render(self, m):
@@ -814,9 +795,6 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         m = PLAN_PUT.match(self.path.split('?')[0])
         if m:
             return self.put_plan(m[1])
-        m = DESIGN_BK.match(self.path.split('?')[0])
-        if m:
-            return self.put_design_backup(m[1])
         path = self.path.split('?')[0]
         m = NOTE_SUB.match(path)  # notlar/<id>/<file>: the mirror of a project other than ev
         if m:

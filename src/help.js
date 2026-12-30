@@ -7,7 +7,7 @@ const IMG = (file, w, h, alt) => ['assets/help/' + file + '.webp', w, h, alt];
 const SECTIONS = [
   ['İlk projen', [
     'Projeler ekranında Yeni proje’yi seç. Tek odayla başlamak için Boş dikdörtgen’i aç ve iç ölçüleri santimetre olarak gir. Kat planın varsa fotoğrafını ya da DXF dosyasını kullanabilirsin.',
-    'Plan bu bilgisayarda, eşya düzeni bu tarayıcıda saklanır. Kopya almak için ⋯ menüsünden Proje yedeğini indir’i seç. Yedeği Projeler ekranında Yedekten aç ile geri yükle.',
+    'Plan ve tasarım bu bilgisayarda saklanır. Tüm projeleri Ayarlar → Veri ve Yedekleme bölümünden yedekleyebilirsin. Kopya almak için ⋯ menüsünden Proje yedeğini indir’i seç. Yedeği Projeler ekranında Yedekten aç ile geri yükle.',
   ], IMG('ilk-proje', 640, 350, 'Projeler ekranı: proje kartı, Yeni proje düğmesi ve katalog')],
   ['Plan, 3D Dekor ve Gez', [
     '1 ile Plan’a, 2 ile 3D Dekor’a geç. Tekerlekle yakınlaş, sağ tuşla sürükleyerek kaydır. 3D’de boş alanda sürükleyip evi döndür. H ile duvarları alçalt ve odaların içine bak.',

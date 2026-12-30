@@ -37,11 +37,38 @@ https://cdn.jsdelivr.net` + the sha256 of each inline `<script>` of the page, co
 | GET | `/__projects` | `[{ id, name }]`, every `projects/<id>/plan.json` |
 | GET | `/projects/<id>/plan.json` | the plan with a strong `ETag` for its current contents |
 | PUT | `/projects/<id>/plan.json` | create or replace a plan. Body = plan JSON (≤ 2 MB) with `name`, `wallH` (1-10), `faceWalls`, `openings`, `rooms`, `defaultItems`; the plan name and every room name (`rooms[i][0]`) 1-80 characters without `<`, `>` or control characters; written atomically (unique temp file, one writer per project), one row per line. Header `If-None-Match: *` = create only: 412 when the plan exists. Header `If-Match: <ETag>` = update only if the plan still matches that revision, otherwise 412. A successful write returns the saved revision in `ETag`. Unconditional writes remain available for existing API clients. 400 bad JSON/plan or Content-Length, 413 size |
-| GET / PUT | `/projects/<id>/design-backup.json` | the browser design copied to the server (token needed for GET too; gitignored). PUT body = `{ format: 'homeplot-design-backup-1', t, index, designs: { main\|<variant>: save } }` (≤ 8 MB, `designs` not empty); plan must exist (404), atomic, under the project lock; the file it replaces stays as `design-backup.json.prev` (one generation, not served). GET 404 = no backup. Only the user's own `localhost` tab writes it (app rule, not a server check) |
-| DELETE | `/projects/<id>` | removes the project folder and its `notlar/<id>/` (403 for `ev`, 404 unknown) |
-| POST | `/projects/<new>/copy-from/<src>` | copies src's renders into new (both plans must exist; 403 target `ev`, 409 target has renders, 507 disk) |
+| GET | `/projects/<id>/design-backup.json` | legacy design copy written by older versions (token needed; gitignored; 404 = none). The app only reads it for the import into server storage |
+| DELETE | `/projects/<id>` | removes SQLite project data, photo links, the project folder and its `notlar/<id>/` (403 for `ev`, 404 unknown) |
+| POST | `/projects/<new>/copy-from/<src>` | copies design variants, shared data, photo links and renders into new (both plans must exist; 403 target `ev`, 409 target has data or renders, 507 disk) |
 
 Plan format: see `CLAUDE.md` → Projects. Coordinates in metres, +y up on the plan.
+
+## Design and asset storage
+
+All routes below require the access token. A project must have a plan. The design revision is independent of the
+plan revision. Keep the quoted `ETag` from GET or the last successful write and send it unchanged as `If-Match`.
+Missing or stale preconditions on design writes and migrations return 412. Re-read before resolving a conflict.
+
+| Method | Path | Contract |
+|---|---|---|
+| GET | `/api/projects/<id>/design` | `{index, designs, migrated, scope}` and `ETag`. A fresh project has a null index and empty designs. |
+| PUT | `/api/projects/<id>/design` | Complete `{index, designs}` up to 32 MiB. Returns `{saved:true}` and new `ETag`. |
+| GET | `/api/projects/<id>/photos` | Array of photo keys, including `sky-photo` if present. |
+| GET / PUT / DELETE | `/api/projects/<id>/photos/<key>` | JPEG, PNG or WebP bytes up to 15 MiB. Keys match `[a-zA-Z0-9_-]{1,128}`. |
+| GET | `/api/models` | Array of user model metadata shared by all projects. |
+| GET / PUT / DELETE | `/api/models/<id>` | GLB bytes up to 30 MiB. GET also returns URL-encoded JSON metadata in `X-Model-Meta`. PUT requires `X-Model-Meta` with URL-encoded JSON containing `id,name,cat,w,d,h` in metres. IDs match `u-[a-z0-9]{6}`. Conflicting IDs or deletion of a model used in a design or plan return 409. |
+| PUT | `/api/storage/photos`, `/api/storage/models` | Stage binary content for import. Returns `{digest}`. |
+| POST | `/api/projects/<id>/migrate` | Conditional import up to 32 MiB. Returns verified `{counts}` and new `ETag`. |
+| GET / POST | `/api/storage/backup` | GET lists local snapshot names, newest first. POST creates a complete manual snapshot and returns `{name}`. |
+| POST | `/api/storage/restore` | Send `{name}` from the list. Validates the snapshot, attempts a safety snapshot of current data, replaces all managed projects and returns `{safety}` with the safety copy's name (or `null` if current data was too damaged to snapshot). |
+
+`index` contains `active`, optional `prev` and an ordered `list` of `{id,name}`. The keys of `designs` match the
+list and include `main`. The main save carries the project's notes and requests. A single main save can omit the index.
+
+A migration adds `source` (browser, backup, server or import), `photos` as an array of `{key,digest}`, `models`
+as an array of `{key,digest,meta}` and `counts` with integer fields `designs,variants,photos,models`. The server
+source preserves the current design. Asset conflicts abort the transaction. Reusing identical assets is safe.
+Storage failures return 500 or 507 for insufficient space.
 
 ## Renders
 

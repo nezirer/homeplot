@@ -28,7 +28,7 @@ export function initVariants(api) {
     ['Yeni varyant (boş başlangıç planı)', () => make(api.fresh)],
     ['Yeniden adlandır', async () => {
       const id = store.active(), name = (await ask('Varyantın yeni adı', { value: nameOf(id) }))?.trim();
-      if (name) { store.rename(id, name); sync(); }
+      if (name) { api.save(); store.rename(id, name); sync(); }
     }],
     ['Sil', async () => {
       const id = store.active(), name = nameOf(id);

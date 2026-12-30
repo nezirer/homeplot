@@ -115,7 +115,7 @@ def save(db, pid, data):
         state = state.copy()
         for key in ('notes', 'requests'):
             if key in state:
-                require(isinstance(state[key], list))
+                require(isinstance(state[key], list) and all(isinstance(n, dict) for n in state[key]))
                 values = state.pop(key)
                 if v['id'] == 'main':
                     shared[key] = values
@@ -133,12 +133,13 @@ def save(db, pid, data):
 def copy_project(db, src, dst):
     require(not db.execute('SELECT 1 FROM projects WHERE id=?', (dst,)).fetchone(), 'target has data', 409)
     data, rev = read(db, src)
-    if rev == '0':
+    if rev == '0' and not db.execute('SELECT 1 FROM photos WHERE project=?', (src,)).fetchone():
         return
     if data['designs']:
         save(db, dst, data)
     else:
         db.execute('INSERT INTO projects(id,revision) VALUES(?,?)', (dst, revision()))
+    db.execute('UPDATE projects SET migrated=1 WHERE id=?', (dst,))
     db.execute('INSERT INTO photos SELECT ?,key,path,size,digest,mime FROM photos WHERE project=?', (dst, src))
 
 
@@ -157,7 +158,7 @@ def stage(store, kind, body):
     return digest
 
 
-def attach(store, db, pid, kind, key, digest, meta=None, replace=False):
+def attach(store, db, pid, kind, key, digest, meta=None):
     require(isinstance(digest, str) and re.fullmatch('[0-9a-f]{64}', digest) and isinstance(key, str))
     rel = f'assets/{kind}/{digest}'
     path = store.folder / rel
@@ -166,14 +167,13 @@ def attach(store, db, pid, kind, key, digest, meta=None, replace=False):
     if kind == 'models':
         require(re.fullmatch('u-[a-z0-9]{6}', key) and isinstance(meta, dict) and meta.get('id') == key
                 and all(isinstance(meta.get(k), str) and 0 < len(meta[k]) <= 256 for k in ('name', 'cat'))
-                and all(isinstance(meta.get(k), (float, int)) and .01 <= meta[k] <= 10 for k in ('w', 'd', 'h')))
+                and all(isinstance(meta.get(k), (float, int)) and not isinstance(meta.get(k), bool)
+                        and .01 <= meta[k] <= 10 for k in ('w', 'd', 'h')))
         old = db.execute('SELECT digest,meta FROM user_models WHERE id=?', (key,)).fetchone()
         require(not old or (old[0] == digest and json.loads(old[1]) == meta), 'model id in use', 409)
         db.execute('INSERT OR IGNORE INTO user_models VALUES(?,?,?,?,?)', (key, rel, size, digest, encode(meta)))
     else:
         require(re.fullmatch('[a-zA-Z0-9_-]{1,128}', key))
-        old = db.execute('SELECT digest FROM photos WHERE project=? AND key=?', (pid, key)).fetchone()
-        require(replace or not old or old[0] == digest, 'photo key in use', 409)
         with path.open('rb') as f:
             mime = {b'\xff': 'image/jpeg', b'\x89': 'image/png', b'R': 'image/webp'}[f.read(1)]
         db.execute('INSERT OR IGNORE INTO projects(id,revision) VALUES(?,?)', (pid, '0'))
@@ -193,8 +193,12 @@ def migrate(store, db, pid, data):
         seen = set()
         for entry in entries:
             require(isinstance(entry, dict) and entry.get('key') not in seen)
-            attach(store, db, pid, kind, entry.get('key'), entry.get('digest'), entry.get('meta'))
-            seen.add(entry['key'])
+            key = entry.get('key')
+            # Keeping the server's design keeps its photos too (another browser may hold a different sky photo).
+            if not (source == 'server' and kind == 'photos' and isinstance(key, str) and db.execute(
+                    'SELECT 1 FROM photos WHERE project=? AND key=?', (pid, key)).fetchone()):
+                attach(store, db, pid, kind, key, entry.get('digest'), entry.get('meta'))
+            seen.add(key)
         counts[kind] = len(seen)
     result, _ = read(db, pid)
     counts.update(designs=len(result['designs']), variants=len((result['index'] or {}).get('list', [])))
