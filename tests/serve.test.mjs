@@ -8,7 +8,7 @@ import { startServer, authed, TOKEN } from './server.mjs';
 const ROOT = new URL('..', import.meta.url), TID = `zz-test-${process.pid}`, TID2 = `zz-copy-${process.pid}`;
 const fetch = (u, o) => globalThis.fetch(u, authed(o)); // every request here carries the access token
 let srv, base;
-before(async () => { srv = await startServer(); base = srv.base; });
+before(async () => { srv = await startServer({ env: { HOMEPLOT_DEV_LIVE: undefined } }); base = srv.base; });
 after(() => {
   srv?.stop();
   for (const d of [`projects/${TID}`, `projects/${TID2}`, `notlar/${TID}`, `notlar/${TID2}`]) fs.rmSync(new URL(d, ROOT), { recursive: true, force: true });
@@ -198,6 +198,21 @@ test('access token: API, writes and notlar/ need it; ?t= sets the cookie; static
   assert.equal((await bare('/__auth', { headers: { Cookie: c } })).status, 204);
   const wrong = await bare('/?t=nope-nope-nope-nope');
   assert.equal(wrong.status, 303); assert.equal(wrong.headers.get('set-cookie'), null); assert.equal(wrong.headers.get('location'), '/');
+});
+
+test('development picker permission is opt-in and scoped to the app page', async (t) => {
+  const dev = await startServer({ env: { HOMEPLOT_DEV_LIVE: '1' } });
+  t.after(dev.stop);
+  const policy = async (url) => (await fetch(url)).headers.get('content-security-policy');
+  const origin = ' http://localhost:8400';
+  const normal = await policy(base + '/');
+  assert.ok(!normal.includes(origin));
+  for (const path of ['/', '/index.html?p=ev']) {
+    const page = await policy(dev.base + path);
+    assert.deepEqual(page.split('; ').filter(d => d.includes(origin)).map(d => d.split(' ')[0]), ['script-src', 'connect-src']);
+    assert.equal(page.replaceAll(origin, ''), normal);
+  }
+  assert.ok(!(await policy(dev.base + '/src/app.js')).includes(origin));
 });
 
 test('security headers: CSP with the inline scripts\' hashes, no framing', async () => {

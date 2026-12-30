@@ -64,9 +64,9 @@ ROOT_EXT = ('.html', '.js', '.mjs', '.css', '.md', '.json', '.svg', '.png', '.ic
 OPEN_DIRS = ('assets', 'models', 'docs', 'src')
 PRIVATE = ('/api/', '/notlar/', '/jobs/')  # GET needs the token too
 # script-src: the app's modules, three.js etc. from jsDelivr, and each page's inline scripts by hash (see csp()).
-CSP = ("default-src 'self'; script-src 'self' https://cdn.jsdelivr.net{hashes}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+CSP = ("default-src 'self'; script-src 'self' https://cdn.jsdelivr.net{hashes}{live}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
        "font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; "
-       "connect-src 'self' data: blob: https://cdn.jsdelivr.net; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; "
+       "connect-src 'self' data: blob: https://cdn.jsdelivr.net{live}; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; "
        "form-action 'self'; frame-ancestors 'none'")
 INLINE_SCRIPT = re.compile(rb'<script\b(?![^>]*\bsrc\s*=)[^>]*>(.*?)</script>', re.S | re.I)
 _csp_cache = {}
@@ -75,18 +75,20 @@ _csp_cache = {}
 def csp(html_path=None):
     """The CSP header; for an HTML file with the sha256 of each inline <script> (importmap, live reload)."""
     if not html_path:
-        return CSP.format(hashes='')
+        return CSP.format(hashes='', live='')
     try:
         st = os.stat(html_path)
     except OSError:
-        return CSP.format(hashes='')
+        return CSP.format(hashes='', live='')
     hit = _csp_cache.get(html_path)
     if hit and hit[0] == st.st_mtime_ns:
         return hit[1]
     with open(html_path, 'rb') as f:
         src = f.read()
     hashes = ''.join(f" 'sha256-{base64.b64encode(hashlib.sha256(m).digest()).decode()}'" for m in INLINE_SCRIPT.findall(src))
-    v = CSP.format(hashes=hashes)
+    # Opt in only for a local development session with a trusted picker.
+    live = os.environ.get('HOMEPLOT_DEV_LIVE') == '1' and html_path == os.path.join(ROOT, 'index.html')
+    v = CSP.format(hashes=hashes, live=' http://localhost:8400' if live else '')
     _csp_cache[html_path] = (st.st_mtime_ns, v)
     return v
 
