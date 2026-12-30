@@ -252,6 +252,7 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
   a note "yapıldı", so check `git log` before treating a note as open.
 - Catalog requests ("Katalog istekleri"): `notlar/istekler.md` (+ `notlar/k<id>-*.jpg`): name (first line of the one-box dialog), room (selected item's room, else "Belirtilmedi"), en × derinlik ×
   yükseklik cm (parsed from the text by `reqparse.js`, else `?`), details, photos. A request shows "çizildi" when a catalog entry has the same request UUID (`requestKey`; a copied project keeps it, so its drawn requests stay drawn). A model with only a numbered `req` stays in the catalog without an inferred request match.
+  The list (`requestRow`, `syncRequests` in app.js; state → text and single action: `requestStatus` in ai-ui-logic.js): one action per row (Çiz / İptal / Tekrar / Yerleştir), details open on click, rows update in place on `ai-jobs`; "Çizen" changes the server's runner.
 
 ## DXF import (`dxf.js`, `dxf-plan.js`, `dxf-ui.js`)
 

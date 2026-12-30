@@ -92,15 +92,31 @@
   .card span { color: var(--mute); font-size: 12px; }
   .empty { color: var(--mute); padding: 6px 0; }
   /* catalog requests */
-  .req { display: grid; grid-template-columns: 1fr auto; gap: 4px 6px; padding: 7px 8px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 6px; }
-  .req b { display: block; font-weight: 500; font-size: 13px; }
-  .req small { color: var(--mute); font-size: 12px; }
-  .req.done b::after { content: " ✓"; color: #2f8a4a; }
-  .req > button { align-self: start; padding: 0 6px; font-size: 12px; }
-  .req-ph { grid-column: 1 / -1; display: flex; gap: 4px; flex-wrap: wrap; }
-  .req-ph:empty { display: none; }
-  .req-ph img { width: 44px; height: 44px; object-fit: cover; border-radius: 6px; cursor: zoom-in; }
-  #reqOpen, #umOpen { box-sizing: border-box; width: 100%; list-style: none; cursor: pointer; text-align: center; padding: 7px; border: 1px dashed var(--line); border-radius: 8px; color: var(--mute); }
+  #catalogRequests { position: relative; }
+  #reqOpen { position: absolute; top: -4px; right: 0; padding: 4px 10px; font-size: 12px; font-weight: 600; }
+  #reqDetails summary { padding-right: 104px; } #reqCount { white-space: nowrap; }
+  #reqEmpty, #reqSetup { margin: 10px 0 0; color: var(--mute); font-size: 12px; line-height: 1.5; } #reqEmpty[hidden], #reqSetup[hidden] { display: none; }
+  #reqSetup button { padding: 0; border: 0; background: none; color: var(--acc); text-decoration: underline; font-size: 12px; }
+  #reqList { list-style: none; margin: 10px 0 0; padding: 0; }
+  .req { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
+  .req-main { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 4px; margin-left: -4px; border: 0; background: none; text-align: left; } .req-main:hover { background: var(--soft); }
+  .req-main::after { content: ""; flex: none; width: 6px; height: 6px; margin: 0 4px 0 auto; border: solid var(--mute); border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); } .req.open .req-main::after { transform: translateY(1px) rotate(225deg); }
+  .req-th { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 8px; overflow: hidden; background: var(--soft); color: var(--mute); }
+  .req-th img { width: 100%; height: 100%; object-fit: cover; } .req-th img.model { object-fit: contain; }
+  .req-tx { min-width: 0; } .req-tx b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-weight: 500; line-height: 1.35; } .req.open .req-tx :is(b, .req-st) { -webkit-line-clamp: none; }
+  .req-st { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 2px; font-size: 12px; line-height: 1.35; color: var(--mute); font-variant-numeric: tabular-nums; }
+  .req[data-state=run] .req-st { color: var(--acc); } .req[data-state=bad] .req-st { color: #b3261e; } .req[data-state=done] .req-st { color: #2a6f3e; }
+  .req-act { padding: 5px 10px; font-size: 12px; font-weight: 600; white-space: nowrap; } .req-act[hidden], .req-bar[hidden], .req-more[hidden], #reqFoot[hidden], #reqBatchGo[hidden] { display: none; }
+  .req-bar { grid-column: 1 / -1; display: flex; height: 3px; margin-top: 6px; border-radius: 2px; overflow: hidden; background: var(--soft); } .req-bar i { background: var(--acc); transition: width .3s; }
+  .req-bar .cur { opacity: .45; animation: aipulse 1.2s ease-in-out infinite; } @media (prefers-reduced-motion: reduce) { .req-bar .cur { animation: none; } }
+  .req-more { grid-column: 1 / -1; display: grid; gap: 10px; padding: 8px 0 6px 58px; } .req-more p { margin: 0; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; } .req-more small { color: var(--mute); font-size: 12px; }
+  .req-ph { display: flex; gap: 6px; flex-wrap: wrap; } .req-ph:empty { display: none; }
+  .req-ph button { width: 56px; height: 56px; padding: 0; overflow: hidden; cursor: zoom-in; } .req-ph img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .req-acts { display: flex; gap: 6px; } .req-acts button { padding: 4px 9px; font-size: 12px; } .req-acts .del { margin-left: auto; border-color: transparent; background: none; color: #b3261e; } .req-acts .del:hover { border-color: currentColor; }
+  #reqFoot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12px; color: var(--mute); }
+  #reqFoot select { margin-left: 4px; padding: 4px 8px; font: inherit; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; background-color: var(--panel); } #reqBatchGo { padding: 5px 10px; font-size: 12px; font-weight: 600; }
+  #reqBatchStatus { display: block; margin-top: 6px; color: var(--mute); } #reqBatchStatus:empty { display: none; }
+  #umOpen { box-sizing: border-box; width: 100%; list-style: none; cursor: pointer; text-align: center; padding: 7px; border: 1px dashed var(--line); border-radius: 8px; color: var(--mute); }
   .reqf { display: grid; gap: 6px; margin-top: 8px; }
   .req-category { display: flex; align-items: center; justify-content: space-between; gap: 8px; grid-column: 1 / -1; font-size: 13px; color: var(--mute); }
   .req-category select { min-width: 0; font: inherit; color: var(--ink); padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background-color: var(--soft); }
@@ -315,13 +331,6 @@
   .catalog-preview { display: block; width: 100%; height: 160px; object-fit: contain; background: var(--soft); border-radius: 8px; }
   .catalog-references { display: flex; flex-wrap: wrap; gap: 6px; }
   .catalog-references img { display: block; width: 64px; height: 64px; object-fit: cover; border-radius: 6px; }
-  #reqBatch { margin: 8px 0; }
-  #reqBatch button { padding: 4px 8px; }
-  #reqBatchStatus, .req .req-select { grid-column: 1 / -1; color: var(--mute); }
-  .req .req-select[hidden] { display: none; }
-  .req-state { display: block; }
-  .req-state:empty { display: none; }
-  .req .req-select { display: flex; gap: 6px; align-items: center; }
   @media (max-width: 640px) { .sc-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 130px), 1fr)); } .cat-chips { flex-wrap: nowrap; overflow-x: auto; } .cat-chips button { flex: none; } }
   .proj { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
   .proj svg { width: 100%; aspect-ratio: 4 / 3; background: var(--soft); border-radius: 8px; cursor: pointer; }
@@ -706,7 +715,6 @@
   .job .prog small { color: var(--mute); overflow-wrap: anywhere; }
   @media (prefers-reduced-motion: reduce) { .job .pbar i.cur { animation: none; } }
   .card { position: relative; } .card .aib { position: absolute; top: 10px; left: 10px; padding: 1px 6px; border-radius: 6px; font: 600 11px/1.5 system-ui, sans-serif; color: #fff; background: #6d4bd8; letter-spacing: .3px; }
-  .req .ai { grid-column: 1 / -1; justify-self: start; padding: 2px 8px; font-size: 12px; }
   #newBox .set[hidden] { display: none; }
   #photoFields { padding: 4px 0 6px; } #photoFields[hidden], #rectFields[hidden], #drawFields[hidden], #newStep1[hidden], #newStep2[hidden], #newBack[hidden] { display: none; }
   .drop { display: block; margin: 8px 0 6px; padding: 14px 10px; text-align: center; border: 1px dashed #c9c5bd; border-radius: 10px; cursor: pointer; background: var(--soft); }
@@ -768,7 +776,6 @@
   #authBanner button { flex: none; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; padding: 2px 6px; }
   #catalogRequests { margin-bottom: 12px; }
   #catalogRequests summary { cursor: pointer; color: var(--mute); }
-  #catalogRequests #reqOpen { margin-top: 8px; }
   #clearDetails { position: absolute; z-index: 4; top: 54px; left: 12px; margin: 0; padding: 10px 12px 10px 31px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; max-width: 280px; max-height: 36%; overflow: auto; }
   #measureRoute[aria-pressed="true"] { background: var(--ink); color: #fff; }
   @media (min-width: 761px) {
@@ -980,15 +987,16 @@
       <div id="structCards"></div>
     </div>
     <div id="tabCat">
-    <details id="catalogRequests">
-      <summary><b>Katalog istekleri</b> <small id="reqCount"></small></summary>
-      <div class="pill ai-pick" id="reqBarRunner" role="radiogroup" aria-label="Yapay zekâ çalıştırıcısı" hidden><button type="button" role="radio" aria-checked="false" data-runner="claude-code">Claude</button><button type="button" role="radio" aria-checked="false" data-runner="codex">Codex</button><button type="button" role="radio" aria-checked="false" data-runner="gemini">Gemini</button><button type="button" role="radio" aria-checked="false" data-runner="api">API</button></div>
-      <div id="reqBatch" hidden>
-        <div class="row"><button id="reqSelectAll" type="button">Bekleyenleri seç</button><button id="reqBatchGo" type="button" class="on" disabled>Seçilenleri çiz</button></div>
+    <section id="catalogRequests">
+      <button id="reqOpen" type="button">+ Yeni istek</button>
+      <details id="reqDetails">
+        <summary><b>Katalog istekleri</b> <small id="reqCount"></small></summary>
+        <p id="reqEmpty">Aradığın eşya katalogda yok mu? Yaz ya da fotoğrafını ekle, yapay zekâ kataloğuna çizsin.</p>
+        <p id="reqSetup" hidden><span></span> <button type="button">Ayarları aç</button></p>
+        <ul id="reqList"></ul>
+        <div id="reqFoot" hidden><label>Çizen <select id="reqBarRunner"></select></label><button id="reqBatchGo" type="button" hidden></button></div>
         <small id="reqBatchStatus" role="status"></small>
-      </div>
-      <div id="reqList"></div>
-      <button id="reqOpen">+ Yeni çizim isteği</button>
+      </details>
       <div id="reqModal" hidden><div id="reqBox" role="dialog" aria-label="Yeni çizim isteği"><header><h2>Yeni çizim isteği</h2><button class="x" aria-label="Kapat">✕</button></header>
         <div class="reqf">
           <textarea id="reqText" rows="5" placeholder="Ne çizilsin? Örn: 3 kapaklı beyaz TV ünitesi veya ürün linki…" aria-label="İstek"></textarea>
@@ -1005,7 +1013,7 @@
           <div class="req-actions"><button id="reqAdd" type="button">Listeye ekle</button><button id="reqDraw" type="button" class="on" hidden>Yapay zekâ ile çiz <small data-kbd="↵">⌘↵</small></button></div>
         </div>
       </div></div>
-    </details>
+    </section>
     <section>
       <details id="catBox" open>
         <summary><h2 style="display:inline-flex;margin:0">Katalog <small>tıkla ya da sürükle</small></h2></summary>
