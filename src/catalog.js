@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { fitBox, allModels } from './usermodels.js';
+import { fitBox, modelMetadata, readModel } from './usermodels.js';
 
 // three-gpu-pathtracer 0.0.23 merges every mesh's colour attribute into one buffer laid out for the first mesh's item size, so
 // RGB colours (GLB COLOR_0, PUFF stripes) next to RGBA ones corrupt each other: panels render black or the merge throws.
@@ -268,10 +268,25 @@ export const CATALOG = {
 
 // GLB models (models/models.json, written by models/export.mjs) join the catalog with a build that clones the loaded scene.
 const glbLoads = new Map(), glbScenes = new Map();
-export const loadGlb = (url) => {
-  if (!glbLoads.has(url)) glbLoads.set(url, new GLTFLoader().loadAsync(url).then((gl) => (glbScenes.set(url, gl.scene), gl.scene), (err) => { glbLoads.delete(url); throw err; })); // a failed load may be retried
-  return glbLoads.get(url);
-};
+async function readScene(url) {
+  if (!url.startsWith('user:')) return (await new GLTFLoader().loadAsync(url)).scene;
+  const row = await readModel(url.slice(5));
+  if (!row) throw new Error('Model bulunamadı');
+  return fitUserScene(row.meta, (await parseGlb(row.buf)).scene);
+}
+
+export function loadGlb(url) {
+  if (glbLoads.has(url)) return glbLoads.get(url);
+  const pending = readScene(url).then((scene) => {
+    if (glbLoads.get(url) === pending) glbScenes.set(url, scene);
+    return scene;
+  }, (err) => {
+    if (glbLoads.get(url) === pending) glbLoads.delete(url);
+    throw err;
+  });
+  glbLoads.set(url, pending);
+  return pending;
+}
 const glbBuild = (meta) => (g, p) => { // shortcut: item colour is ignored (the GLB carries its own materials); bake colour variants as separate models if needed
   const put = (sc) => {
     const m = sc.clone(true);
@@ -280,24 +295,34 @@ const glbBuild = (meta) => (g, p) => { // shortcut: item colour is ignored (the 
     g.add(m);
   };
   const sc = glbScenes.get(meta.glb);
-  if (sc) put(sc); else loadGlb(meta.glb).then(put, (err) => console.error('model load failed', meta.glb, err));
+  if (sc) return put(sc);
+  const pending = loadGlb(meta.glb).then(put);
+  pending.catch((err) => console.error('model load failed', meta.glb, err));
+  return pending;
 };
 export async function loadModels() { // a missing or broken manifest leaves the built-in catalog as is
   try {
     const r = await fetch('models/models.json', { cache: 'no-store' });
     if (r.ok) for (const [id, m] of Object.entries(await r.json())) CATALOG[id] = { ...m, build: glbBuild(m) };
   } catch (err) { console.error('models.json', err); }
-  for (const { meta, buf } of await allModels()) { // user-added models (browser-local, IndexedDB)
-    try { registerUserModel(meta, (await parseGlb(buf)).scene); } catch (err) { console.error('user model', meta?.id, err); }
-  }
+  try {
+    for (const meta of await modelMetadata()) registerUserModel(meta);
+  } catch (err) { console.error('user models', err); }
 }
 export const parseGlb = (buf) => new GLTFLoader().parseAsync(buf, ''); // throws on an invalid file
 // meta: { id, name, cat, w, d, h } in metres. Centres the scene on its floor centre and stretches it to w/d/h, then adds it to CATALOG like a models.json entry.
-export function registerUserModel(meta, scene) {
+function fitUserScene(meta, scene) {
   const box = new THREE.Box3().setFromObject(scene), f = fitBox(box.min.toArray(), box.max.toArray(), meta);
   const fit = new THREE.Group(), wrap = new THREE.Group(); scene.position.fromArray(f.offset); fit.scale.fromArray(f.scale); fit.add(scene); wrap.add(fit); // glbBuild overwrites wrap.scale, so the fit lives one level down
+  return wrap;
+}
+export function registerUserModel(meta, scene) {
   const key = 'user:' + meta.id;
-  glbScenes.set(key, wrap); glbLoads.set(key, Promise.resolve(wrap));
+  if (scene) {
+    const wrap = fitUserScene(meta, scene);
+    glbScenes.set(key, wrap);
+    glbLoads.set(key, Promise.resolve(wrap));
+  }
   CATALOG[meta.id] = { name: meta.name, cat: meta.cat, w: meta.w, d: meta.d, h: meta.h,
     color: /^#[\da-f]{6}$/i.test(meta.color || '') ? meta.color : '#cccccc',
     wall: meta.wall === true, light: meta.light, link: meta.link, price: meta.price, brand: meta.brand,

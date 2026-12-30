@@ -68,3 +68,20 @@ export const storeModel = (id, meta, buf) => tx((s) => s.put({ meta, buf }, id),
 export const deleteModel = (id) => tx((s) => s.delete(id), 'readwrite');
 export const readModels = () => tx((s) => s.getAll()).then((rows) => rows ?? []); // throws when the store cannot be read
 export const allModels = () => readModels().catch(() => []); // no IndexedDB: no user models
+
+export const readModel = (id) => tx((store) => store.get(id));
+
+// Keep the v1 store readable by older editors. Release each buffer before fetching the next row.
+export async function modelMetadata() {
+  const models = [];
+  await tx((store) => {
+    const request = store.openCursor();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      if (cursor.value.meta) models.push(cursor.value.meta);
+      cursor.continue();
+    };
+  });
+  return models;
+}

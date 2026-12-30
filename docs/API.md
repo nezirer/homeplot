@@ -47,8 +47,8 @@ Plan format: see `CLAUDE.md` → Projects. Coordinates in metres, +y up on the p
 
 | Method | Path | Does |
 |---|---|---|
-| GET | `/projects/<id>/renders/` | `[{ file, ts, variant, w, h, cam? }]`, newest first |
-| PUT | `/projects/<id>/renders/<ms>-<variant>-<w>x<h>.jpg\|png` | stores an image (≤ 15 MB, JPEG/PNG signature checked); optional header `X-Cam: <JSON ≤ 2 KB>` stored beside it |
+| GET | `/projects/<id>/renders/` | `[{ file, ts, variant, w, h, cam? }]`, newest first. Append `?cards` to omit camera data and include optional JPEG data URLs (`preview`) for the first four images |
+| PUT | `/projects/<id>/renders/<ms>-<variant>-<w>x<h>.jpg\|png` | stores an image (≤ 15 MB, JPEG/PNG signature checked); optional header `X-Cam: <JSON ≤ 2 KB>` stored beside it. With a camera, `X-Preview` accepts a JPEG data URL up to 12000 characters |
 | DELETE | same path | removes the image and its camera file |
 
 ## Notes mirror
@@ -61,7 +61,7 @@ Plan format: see `CLAUDE.md` → Projects. Coordinates in metres, +y up on the p
 ## Live reload
 
 `GET /__version?p=<id>` returns a number that changes when code, models or that project's plan change. The page polls
-it. Without `?p`, every project's plan counts.
+it while live reload is enabled. Without `?p`, every project's plan counts.
 
 ## Request checks (every endpoint)
 

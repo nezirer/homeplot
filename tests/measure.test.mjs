@@ -72,3 +72,9 @@ test('freeSpot: a tapped catalog item lands inside one room, clear of walls and 
   assert.ok(footprint({ ...it, ...s3 }).every(([x, y]) => pointInPoly(x, y, rooms[0][2])));
   assert.equal(freeSpot({ w: 5, d: 4, rot: 0, x: 2, z: -1.5 }, { rooms, walls }), null);
 });
+
+test('freeSpot keeps grid order when two rotated placements tie at the room edge', () => {
+  const rooms = [['Room', '', [0, 0, 10, 0, 10, 10, 0, 10]]];
+  const spot = freeSpot({ x: 11.9, z: -5.1, w: 0.8, d: 0.8, rot: 221 }, { rooms }, 0.3);
+  assert.ok(near([spot.x, spot.z], [9.15, -4.95]));
+});

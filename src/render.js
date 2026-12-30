@@ -36,6 +36,7 @@ export function initRender(ctx) {
   const fills = scene.children.filter((o) => o.isHemisphereLight || o.isAmbientLight).map((o) => [o, o.intensity]);
   let evening = false;
   function applyLight() {
+    sun.shadow.needsUpdate = true;
     const st = getState(), pt = ptOn, sky = ptSky || skyOf(st), light = renderLight(st);
     const skyDef = SKIES.find((s) => s.id === sky.bg);
     const p = light.legacySun || { azimuth: light.direction, elevation: light.elevation };
@@ -306,10 +307,19 @@ export function initRender(ctx) {
     const camera = ptPose, id = requestId;
     const status = (message) => { if (id === requestId) $('#rpSaveStatus').textContent = message; };
     status('Galeriye kaydediliyor…');
+    const headers = { 'X-Cam': JSON.stringify(camera) };
+    try {
+      const preview = document.createElement('canvas');
+      preview.width = 104;
+      preview.height = Math.max(1, Math.min(144, Math.round(104 * cv.height / cv.width)));
+      preview.getContext('2d').drawImage(cv, 0, 0, preview.width, preview.height);
+      const data = preview.toDataURL('image/jpeg', 0.7);
+      if (data.length <= 12000) headers['X-Preview'] = data;
+    } catch (err) { console.warn('Render preview', err); }
     cv.toBlob(async (b) => {
       if (!b) { status('Görüntü alınamadı'); flash('Render görüntüsü alınamadı (tarayıcı belleği yetmedi olabilir); kaydedilmedi.'); return; }
       let r = null;
-      try { r = await fetch(RURL + name, { method: 'PUT', body: b, headers: { 'X-Cam': JSON.stringify(camera) } }); } catch {}
+      try { r = await fetch(RURL + name, { method: 'PUT', body: b, headers }); } catch {}
       if (r?.ok) { status('Galeriye kaydedildi'); flash('Render galeriye kaydedildi.'); loadGallery(); return; }
       status('Galeriye kaydedilemedi. Görüntü indirildi.');
       flash(`Sunucuya kaydedilemedi${r ? ` (HTTP ${r.status})` : ''}; görüntü indiriliyor.`);
