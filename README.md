@@ -148,9 +148,9 @@ npm test      # node --test; CI runs it on macOS (Python 3.9 and 3.12) and, as t
 - Connected browsers share designs, photos and user models through local SQLite and asset files under
   `~/.homeplot/stores/`. Open each project in its original browser to review and import legacy data.
   Wait for *Kaydedildi* before clearing browser data.
-- *Ayarlar → Veri ve Yedekleme* creates and restores backups of **all projects**. Seven daily backups are kept
+- *Ayarlar → Veri ve Yedekleme* creates, restores and deletes backups of **all projects**. Seven daily backups are kept
   locally. Restoring replaces the full project set and creates a safety copy first. For a single project or a move
-  to another checkout, download a portable project bundle and keep a copy on a separate disk.
+  to another computer, download a portable project bundle and keep a copy on a separate disk.
 - Notes, requests and their photos are mirrored to `notlar/` on your disk so an agent can read them. It is gitignored,
   as are your renders.
 - When an AI reads a note, plan or photo, that content goes to the provider you chose (e.g. Anthropic, OpenAI or Google;

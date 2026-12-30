@@ -10,12 +10,14 @@ import shutil
 import sqlite3
 import sys
 import tempfile
+import time
 
 from storage import Error, encode, require, revision
 
 NAME = re.compile(r'(daily|manual|safety)-[0-9]{8}-[0-9]{12}-[a-f0-9]{16}')
 PROJECT_FILE = re.compile(r'projects/[a-z0-9-]{2,40}/(plan\.json|renders/[0-9]{10,14}-[a-z0-9]{1,24}-[0-9]{2,5}x[0-9]{2,5}\.(jpg|png|json))')
 MIN_FREE_BYTES = 512 * 1024 * 1024
+RETRY_SECONDS = 600
 
 
 def digest(path):
@@ -51,13 +53,13 @@ def verify(folder, checksum):
         require(rel == 'homeplot.db' or PROJECT_FILE.fullmatch(rel) or
                 re.fullmatch('assets/(photos|models)/[a-f0-9]{64}', rel))
         path = folder / rel
-        require(path.is_file() and path.resolve() == path and digest(path) == expected, 'damaged backup')
+        require(path.is_file() and path.resolve() == path and digest(path) == expected, 'damaged backup: ' + rel)
     with closing(sqlite3.connect((folder / 'homeplot.db').as_uri() + '?immutable=1', uri=True)) as db:
         require(db.execute('PRAGMA integrity_check').fetchone() == ('ok',) and
                 db.execute('PRAGMA user_version').fetchone() == (1,) and
                 not db.execute('PRAGMA foreign_key_check').fetchone())
         for rel, expected in assets(db):
-            require(files.get(rel) == expected)
+            require(files.get(rel) == expected, 'damaged backup: ' + rel)
         for pid, in db.execute('SELECT id FROM projects'):
             require(f'projects/{pid}/plan.json' in files, 'missing plan')
     return files
@@ -69,6 +71,8 @@ class Backups:
         self.folder = (store.folder / 'backups').resolve()
         self.folder.mkdir(exist_ok=True)
         self.day = None
+        self.problem = None  # why today's automatic snapshot failed; shown in Ayarlar
+        self.retry = 0
 
     def names(self):
         return sorted((p.name for p in self.folder.iterdir() if NAME.fullmatch(p.name)
@@ -79,17 +83,24 @@ class Backups:
         if self.day == today:
             return
         with self.store.lock:
-            if self.day == today:
+            if self.day == today or time.monotonic() < self.retry:
                 return
             try:
                 if not any(n.startswith('daily-' + today) for n in self.names()):
                     self.create('daily')
-                self.day = today
+                self.day, self.problem = today, None
                 for old in [n for n in self.names() if n.startswith('daily-')][7:]:
                     shutil.rmtree(self.folder / old)
             except (Error, OSError, sqlite3.Error) as error:
                 # Automatic daily snapshots must never block user edits or deletes.
+                self.problem = str(error)
+                self.retry = time.monotonic() + RETRY_SECONDS  # a failing copy of everything must not slow down each save
                 print('Daily backup skipped:', error, file=sys.stderr)
+
+    def delete(self, name):
+        with self.store.lock:
+            require(name in self.names(), 'unknown backup', 404)
+            shutil.rmtree(self.folder / name)
 
     def create(self, kind):
         with self.store.lock, tempfile.TemporaryDirectory(dir=self.folder) as tmp:

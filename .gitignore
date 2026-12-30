@@ -5,14 +5,16 @@ Thumbs.db
 node_modules/
 # your notes, requests and photos, mirrored by the app (personal data)
 notlar/
+# every project but the sample is somebody's own home (personal data, never committed)
+projects/*/
+!projects/ev/
 projects/*/renders/
 # the user's design backup (personal data)
 projects/*/design-backup.json*
-# throwaway test projects of agents (ids start with zz-)
-projects/zz-*/
 __pycache__/
 # AI job records and inputs (floor-plan photos)
 jobs/
-# the owner's real flat: project, photos and notes (personal data, never committed)
-projects/evim/
+# the owner's photos and notes (personal data, never committed)
 ozel/
+# which data store belongs to this folder (storage.py)
+.homeplot-store

@@ -43,6 +43,8 @@ export function groupByRoom(rows) {
 }
 
 // Which optional columns have a value in any row (the printout drops the empty ones).
+// The data-uid of the row that now holds an item (a string, as dataset gives it), or undefined.
+export const rowKey = (rows, uid) => rows.find((r) => r.uids.includes(Number(uid)))?.uids[0].toString();
 export const usedColumns = (rows) => ({ brand: rows.some((r) => r.brand), price: rows.some((r) => r.price != null), link: rows.some((r) => isHttpUrl(r.link)) });
 
 // A typed price: "12500", "12.500", "12.500,50", "1250,5", "₺ 3 400" (Turkish thousands dot, decimal comma).

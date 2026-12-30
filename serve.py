@@ -278,9 +278,16 @@ def storage_routes(handler):
     def dispatch(self):
         path = self.path.partition('?')[0]
         try:
+            if self.command == 'GET' and path == '/api/storage/projects':
+                return self.send_json(200, STORE.project_ids())
+            if self.command == 'DELETE' and path.startswith('/api/storage/backup/'):
+                BACKUPS.delete(path.split('/')[-1])
+                self.send_response(204)
+                return self.end_headers()
             if path in ('/api/storage/backup', '/api/storage/restore'):
                 if self.command == 'GET' and path.endswith('/backup'):
-                    return self.send_json(200, BACKUPS.names())
+                    return self.send_json(200, {'names': BACKUPS.names(), 'problem': BACKUPS.problem,
+                                                'missing': STORE.missing_assets()})
                 storage.require(self.command == 'POST', 'bad method', 405)
                 if path.endswith('/backup'):
                     return self.send_json(200, {'name': BACKUPS.create('manual')})
@@ -629,7 +636,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         path = os.path.join(folder, 'plan.json')
         body = dump_plan(plan).encode('utf-8')
         with project_lock(pid):
-            if create and os.path.exists(path):
+            # A hand-deleted folder leaves its design in the store: a new project must not open with it.
+            if create and (os.path.exists(path) or pid in STORE.project_ids()):
                 return self.send_error(412, 'project exists')
             if expected is not None:
                 try:
@@ -864,7 +872,7 @@ def main(argv):
         raise
     STORE = storage.Storage(ai_config.home(), ROOT)
     BACKUPS = Backups(STORE)
-    project_files.configure_storage(STORE.lock, BACKUPS.daily)
+    project_files.configure_storage(STORE.lock, BACKUPS.daily, STORE.project_ids)
     JOBS = ai_jobs.Manager(ROOT, valid_plan, dump_plan)  # after the bind: a second start must not touch the first one's jobs
     print(f'Homeplot: {url}  (Ctrl+C to stop)')
     print(f'Open this link once in each browser to connect it (it holds your access token, keep it private):\n  {link}')

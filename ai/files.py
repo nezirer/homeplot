@@ -11,12 +11,17 @@ except OSError:
     _UMASK = 0o022
 
 
-_storage_lock = _before_plan = None
+_storage_lock = _before_plan = _stored_ids = None
 
 
-def configure_storage(lock, before_plan):
-    global _storage_lock, _before_plan
-    _storage_lock, _before_plan = lock, before_plan
+def configure_storage(lock, before_plan, stored_ids):
+    global _storage_lock, _before_plan, _stored_ids
+    _storage_lock, _before_plan, _stored_ids = lock, before_plan, stored_ids
+
+
+def stored_ids():
+    """Project ids that hold data in the store, also without a folder: never given to a new project."""
+    return _stored_ids() if _stored_ids else []
 
 
 def lock_for(key):

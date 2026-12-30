@@ -280,3 +280,88 @@ test('migration: a stale variant entry is dropped, and keeping the server design
   assert.deepEqual(await bytes('sky-photo'), jpeg);
   assert.deepEqual(await bytes('n1'), other);
 });
+
+test('the store follows a renamed checkout; a copy, a new checkout and another home never take it', () => {
+  execFileSync(PYTHON, ['-c', `
+import shutil, tempfile, storage
+from pathlib import Path
+with tempfile.TemporaryDirectory() as tmp:
+    tmp = Path(tmp).resolve()
+    home, a, b, c = tmp / 'home', tmp / 'a', tmp / 'b', tmp / 'c'
+    a.mkdir()
+    s = storage.Storage(home, a)
+    with s.transaction(True) as db:
+        storage.save(db, 'zz-a', {'designs': {'main': {'items': []}}})
+    shutil.copytree(a, c)
+    assert storage.Storage(home, c).project_ids() == []      # a copy: the original is still there
+    a.rename(b)
+    assert storage.Storage(tmp / 'other', b).project_ids() == []  # a test server's home does not cut the link
+    moved = storage.Storage(home, b)
+    assert moved.project_ids() == ['zz-a'] and moved.scope != s.scope and not s.folder.exists()
+    a.mkdir()
+    assert storage.Storage(home, a).project_ids() == []      # a new checkout at the old path
+    assert storage.Storage(home, b).project_ids() == ['zz-a']
+    a.rename(tmp / 'd')
+    assert storage.Storage(home, tmp / 'd').project_ids() == []
+    b.rename(a)
+    assert storage.Storage(home, a).project_ids() == ['zz-a']  # moved again, onto a path used before
+`], { cwd: ROOT });
+});
+
+test('a new project never opens with the design of a hand-deleted folder', async (t) => {
+  const { request, root } = await isolated(t);
+  assert.equal((await request(url, 'PUT', design, etag(await request(url)))).status, 200);
+  fs.rmSync(path.join(root, 'projects', 'zz-a'), { recursive: true });
+  const create = (id) => request(`/projects/${id}/plan.json`, 'PUT', plan, null, { 'If-None-Match': '*' });
+  assert.equal((await create('zz-a')).status, 412);
+  assert.deepEqual(await (await request('/api/storage/projects')).json(), ['zz-a']);
+  assert.equal((await create('zz-c')).status, 204);
+  // putting the folder back brings the design back: nothing was deleted
+  assert.equal((await request('/projects/zz-a/plan.json', 'PUT', plan)).status, 204);
+  assert.deepEqual((await (await request(url)).json()).designs, design.designs);
+  assert.equal((await request('/projects/zz-a', 'DELETE')).status, 204);
+  assert.equal((await create('zz-a')).status, 204);
+  assert.deepEqual((await (await request(url)).json()).designs, {});
+});
+
+test('backups can be deleted by name, and lost files and a failed daily snapshot are reported', async (t) => {
+  const { request, folder, base } = await isolated(t);
+  const backup = '/api/storage/backup', list = async () => (await request(backup)).json();
+  assert.equal((await request(photo, 'PUT', jpeg)).status, 200);
+  const { name } = await (await request(backup, 'POST')).json();
+  const before = await list();
+  assert.ok(before.names.includes(name));
+  assert.deepEqual([before.problem, before.missing], [null, 0]);
+  assert.equal((await fetch(base + backup + '/' + name, { method: 'DELETE' })).status, 401);
+  for (const bad of ['..', '%2e%2e', 'manual-x', name + '/projects']) assert.ok(!(await request(backup + '/' + bad, 'DELETE')).ok, bad);
+  assert.ok(fs.existsSync(path.join(folder, 'homeplot.db')));
+  assert.equal((await request(backup + '/' + name, 'DELETE')).status, 204);
+  assert.equal((await request(backup + '/' + name, 'DELETE')).status, 404);
+  assert.deepEqual((await list()).names, before.names.filter((n) => n !== name));
+  fs.rmSync(path.join(folder, 'assets', 'photos'), { recursive: true });
+  assert.equal((await list()).missing, 1);
+  execFileSync(PYTHON, ['-c', `
+import tempfile, storage, storage_backup
+from unittest.mock import patch
+with tempfile.TemporaryDirectory() as root:
+    b = storage_backup.Backups(storage.Storage(root, root))
+    with patch.object(b, 'create', side_effect=storage.Error(507, 'disk full')) as create:
+        b.daily(); b.daily()
+        assert create.call_count == 1 and b.problem == 'disk full' and not b.names()
+    b.retry = 0
+    b.daily()
+    assert b.problem is None and len(b.names()) == 1
+`], { cwd: ROOT, stdio: 'ignore' });
+});
+
+test('an AI plan job skips an id that still has stored data', () => {
+  execFileSync(PYTHON, ['-c', `
+import tempfile, threading
+from types import SimpleNamespace
+from ai import files, jobs
+with tempfile.TemporaryDirectory() as root:
+    files.configure_storage(threading.RLock(), None, lambda: ['yazlik'])
+    manager = SimpleNamespace(root=root, dump_plan=lambda plan: '{}')
+    assert jobs.Manager.new_project(manager, {}, 'Yazlık') == 'yazlik-2'
+`], { cwd: ROOT });
+});

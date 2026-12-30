@@ -28,7 +28,9 @@ function notConnected() {
 }
 const q = new URLSearchParams(location.search), pid = q.get('p');
 const ls = (() => { try { return localStorage; } catch { return null; } })();
-const takenIds = (list) => [...list.map((p) => p.id), ...localIds(ls)];
+// stored: also ids whose folder was deleted by hand; the server refuses to create over their design
+const takenIds = async (list) => [...list.map((p) => p.id), ...localIds(ls),
+  ...await fetch('/api/storage/projects').then((r) => (r.ok ? r.json() : []), () => [])];
 const go = (id) => { location.href = '?p=' + encodeURIComponent(id); };
 let photo = null; // the "Kat planı fotoğrafından" fields of #newBox (ai-ui.js), wired by the first showStart
 let dxf = null; // the "CAD dosyasından (DXF)" fields (dxf-ui.js)
@@ -205,7 +207,7 @@ async function showStart(msg = '') {
       const pack = JSON.parse(await file.text());
       const name = cleanName(await ask('Geri yüklenecek projenin adı', { value: cleanName(pack?.plan?.name) }));
       if (!name) return;
-      const id = slug(name, takenIds(await serverList()));
+      const id = slug(name, await takenIds(await serverList()));
       await restoreProject(pack, id, name, putPlan);
       go(id);
     } catch (err) { await showStart(err.message); }
@@ -241,12 +243,15 @@ async function showStart(msg = '') {
     card.querySelector('[data-a=copy]').onclick = () => act(async () => {
       const name = cleanName(await ask('Kopyanın adı (proje kimliği bu addan oluşur)', { value: cleanName(`${p.name} (kopya)`) }));
       if (!name) return null; // cancelled
-      const id = slug(name, takenIds(list));
+      const id = slug(name, await takenIds(list));
       if (await offerMigration(p.id, ask) === false &&
           !await ask('Eski kayıtları aktarmadan yalnızca sunucudaki proje kopyalansın mı?')) return null;
       await putPlan(id, { ...(await planOf(p.id)).plan, name }, { create: true });
       const r = await fetch(`projects/${id}/copy-from/${p.id}`, { method: 'POST' });
-      if (!r.ok) throw new Error(`"${name}" planı oluşturuldu ama tasarım, fotoğraflar ve renderlar kopyalanamadı (HTTP ${r.status}).`);
+      if (!r.ok) { // no half copy: the plan alone would look like a finished project
+        const gone = await fetch(`projects/${id}`, { method: 'DELETE' }).catch(() => null);
+        throw new Error(`"${p.name}" kopyalanamadı (HTTP ${r.status}).${gone?.ok ? '' : ` Yarım kalan "${name}" projesini listeden sil.`}`);
+      }
     });
     del.onclick = () => p.id === HOME ? act(async () => {
       if (!await ask('"Örnek daire" bu listeden kaldırılsın mı? Hiçbir şey silinmez: planı ve sunucudaki tasarımı yerinde kalır. Listenin üstündeki "Örnek daireyi geri getir" ile geri gelir.')) return null;
@@ -340,7 +345,7 @@ function openNew() {
     if (f.elements.kind.value === 'dxf') return dxf.submit(name); // shows its own errors in the dialog
     const go_ = $('#newGo'); go_.disabled = true;
     try {
-      const id = slug(name, takenIds(await serverList()));
+      const id = slug(name, await takenIds(await serverList()));
       if (f.elements.kind.value === 'draw') { await putPlan(id, drawPlan(name), { create: true }); location.href = `?p=${encodeURIComponent(id)}&ciz`; return; }
       await putPlan(id, blankPlan(name, +f.elements.w.value / 100, +f.elements.d.value / 100), { create: true }); // kind 'rect'
       location.href = `?p=${encodeURIComponent(id)}&yapi`;

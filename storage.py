@@ -1,6 +1,7 @@
 """One private SQLite store per installation. Callers commit before acknowledging writes."""
 import hashlib
 import json
+import os
 from contextlib import closing, contextmanager
 from pathlib import Path
 import re
@@ -49,12 +50,37 @@ def revision():
     return secrets.token_hex(16)
 
 
+def checkout_store(home, root):
+    """The store folder of a checkout, named after its path. The marker file travels with a moved or renamed checkout,
+    so its store follows it; a copy (the old path still exists) and a new git worktree (no marker) get their own."""
+    def folder_of(path):
+        return Path(home) / 'stores' / hashlib.sha256(bytes(path)).hexdigest()
+
+    folder, marker = folder_of(root), root / '.homeplot-store'
+    try:
+        before = Path(os.fsdecode(marker.read_bytes()))
+    except (OSError, ValueError):
+        before = None
+    known = folder.exists()
+    if before and before.is_absolute() and before != root and not known and not before.exists() \
+            and folder_of(before).is_dir():
+        folder_of(before).rename(folder)
+        known = True
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # A server with another home (tests) must not forget where the real home's store still is.
+    if before is None or (known and before != root):
+        try:
+            marker.write_bytes(bytes(root))
+        except OSError:
+            pass  # read-only checkout: only a later move is not followed
+    return folder
+
+
 class Storage:
     def __init__(self, home, root):
         self.projects = Path(root).resolve() / 'projects'
-        self.scope = hashlib.sha256(bytes(self.projects.parent)).hexdigest()
-        self.folder = Path(home) / 'stores' / self.scope
-        self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.folder = checkout_store(home, self.projects.parent)
+        self.scope = self.folder.name
         self.path = self.folder / 'homeplot.db'
         self.lock = threading.RLock()
         with closing(self.connect()) as db:
@@ -75,6 +101,20 @@ class Storage:
         with self.lock, closing(self.connect()) as db, db:
             db.execute('BEGIN IMMEDIATE' if write else 'BEGIN')
             yield db
+
+    def project_ids(self):
+        """Projects with stored data, also those whose folder was deleted by hand."""
+        with self.transaction() as db:
+            return [row[0] for row in db.execute('SELECT id FROM projects ORDER BY id')]
+
+    def missing_assets(self):
+        """How many photos and models have lost their file (a cheap check: presence and size, no hashing)."""
+        def lost(row):
+            path = self.folder / row['path']
+            return not path.is_file() or path.stat().st_size != row['size']
+
+        with self.transaction() as db:
+            return sum(map(lost, db.execute('SELECT path,size FROM photos UNION SELECT path,size FROM user_models')))
 
 
 def read(db, pid):

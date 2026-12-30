@@ -48,8 +48,9 @@ except the AI provider the user picks.
 
 The application uses Python's `sqlite3`. The data directory is
 `<home>/stores/<sha256 of the resolved checkout path>/`. Home defaults to `~/.homeplot` and follows
-`HOMEPLOT_HOME` or the directory of `HOMEPLOT_CONFIG`. Moving a checkout selects a different store.
-Use the portable project export before moving. The store and backups are outside the static HTTP API.
+`HOMEPLOT_HOME` or the directory of `HOMEPLOT_CONFIG`. A gitignored `.homeplot-store` file in the checkout
+holds that path. When a checkout was moved or renamed (the old path is gone) its store is renamed after it at the next
+start. A copy or another git worktree gets its own store. To move to another computer, use the portable project export. The store and backups are outside the static HTTP API.
 
 - `homeplot.db` uses WAL, foreign keys, a five-second busy timeout and schema version 1 in `PRAGMA user_version`.
   Each storage request opens a connection. A write transaction checks the project revision and replaces all variants,
@@ -66,7 +67,8 @@ Use the portable project export before moving. The store and backups are outside
   the import in `migrations`. The original sources remain available. Retry from the project's storage settings.
 - `backups/` holds daily, manual and pre-restore snapshots. The first managed change of the day triggers a
   SQLite backup and copies referenced assets, plans and render files including camera metadata. Seven daily
-  snapshots are kept. A missing or damaged asset is left out with a log line. Manual and safety snapshots have no automatic expiry. Snapshots exclude browser preferences,
+  snapshots are kept. A missing or damaged asset is left out with a log line. A failed daily snapshot never blocks an edit: it is
+  retried after 10 minutes and shown in Ayarlar. Manual and safety snapshots have no automatic expiry; the user can delete them. Snapshots exclude browser preferences,
   unsent changes, legacy data, AI configuration, the built-in catalog and the readable notes mirror.
 - Project writes, AI plan changes and backups share a process lock. Restore verifies the manifest, file digests,
   database integrity and references before making a safety snapshot, and stops if that snapshot fails. It stages files on the destination volumes,
