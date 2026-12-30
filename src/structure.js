@@ -349,7 +349,16 @@ function rebuildSoon(opening) {
   if (!rebuildRaf) rebuildRaf = requestAnimationFrame(flushRebuild);
 }
 function flushRebuild() { if (!rebuildRaf) return; cancelAnimationFrame(rebuildRaf); rebuildRaf = 0; A.rebuild(openingOnly); }
-function apply(p) { A.applyPlan(p); if (p.defaultItems) A.PLAN.defaultItems.splice(0, Infinity, ...p.defaultItems); rebuildRaf && (cancelAnimationFrame(rebuildRaf), rebuildRaf = 0); A.rebuild(); if (sel && (sel.wall ?? sel.opening) >= (sel.wall != null ? A.PLAN.faceWalls : A.OPENINGS).length) sel = null; if (sel?.room >= A.PLAN.rooms.length) sel = null; refresh(); }
+function apply(p) {
+  A.applyPlan(p);
+  if (rebuildRaf) {
+    cancelAnimationFrame(rebuildRaf);
+    rebuildRaf = 0;
+  }
+  A.rebuild();
+  if (sel?.wall >= A.PLAN.faceWalls.length || sel?.opening >= A.OPENINGS.length || sel?.room >= A.PLAN.rooms.length) sel = null;
+  refresh();
+}
 function commit(p, items = [], extra = {}) {
   if (!p) { refresh(); return; }
   if (extra.del == null && !extra.carryMeta && JSON.stringify(p.openings) !== JSON.stringify(plan().openings)
@@ -599,7 +608,7 @@ function move(e) {
   drag.fittingMoves = moves;
   drag.last = d; drag.moved = true;
   if (sel.wall != null && drag.carryDef.length) { const f = frame(base.faceWalls[sel.wall]); moved.defaultItems = shiftDefaults(base.defaultItems, drag.carryDef, f.nx * d, -f.ny * d); }
-  A.applyPlan(moved); if (moved.defaultItems) A.PLAN.defaultItems.splice(0, Infinity, ...moved.defaultItems); rebuildSoon(sel.opening != null); refresh();
+  A.applyPlan(moved); rebuildSoon(sel.opening != null); refresh();
   if (drag.carry.length) { // plan offset (nx, ny)·d is three (x, z) = (nx·d, −ny·d)
     const f = frame(base.faceWalls[sel.wall]), to = [f.nx * d, -f.ny * d], [ax, az] = drag.applied;
     A.shiftItems(drag.carry.map((u) => [u, to[0] - ax, to[1] - az]), true); drag.applied = to;

@@ -57,3 +57,21 @@ test('roundPlan rounds every edited plan number to mm, in place, and keeps strin
   assert.deepEqual(items, [{ type: 'sofa', x: 1.235, z: -0.3, fitted: true }]);
   assert.equal(p.wallH, 2.8);
 });
+
+test('plan edits update shared arrays in place and keep starting furniture when omitted', async () => {
+  const { PLAN, applyPlan, DEFAULT_ITEMS, ROOMS, OPENINGS } = await import('../src/plan.js?edit');
+  const geometry = { faceWalls: [], rooms: [], openings: [] };
+  const item = { type: 'chair', x: 1.2345, z: 0 };
+  applyPlan({ ...geometry, defaultItems: [item] });
+  assert.equal(PLAN.rooms, ROOMS);
+  assert.equal(PLAN.openings, OPENINGS);
+  assert.equal(PLAN.defaultItems, DEFAULT_ITEMS);
+  assert.equal(ROOMS.length, 0);
+  assert.equal(OPENINGS.length, 0);
+  assert.equal(DEFAULT_ITEMS.length, 1);
+  assert.equal(DEFAULT_ITEMS[0].x, 1.235);
+  applyPlan(geometry);
+  assert.deepEqual(DEFAULT_ITEMS, [item]);
+  applyPlan({ ...geometry, defaultItems: [] });
+  assert.equal(DEFAULT_ITEMS.length, 0);
+});

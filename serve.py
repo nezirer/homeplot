@@ -23,7 +23,7 @@ import base64, errno, hashlib, hmac, http.server, json, os, re, secrets, shutil,
 import urllib.parse, urllib.request, webbrowser
 
 from ai import claude_code as ai_claude, config as ai_config, jobs as ai_jobs, sandbox
-from ai.files import lock_for, write_atomic  # shared with ai/jobs.py: one lock per project for every plan write
+from ai.files import lock_for, project_lock, write_atomic  # shared with ai/jobs.py: one lock per project for every plan write
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 NOTES = os.path.join(ROOT, 'notlar')
@@ -202,7 +202,7 @@ def copy_renders(src, dst):
     if src == dst:
         return 400
     a, b = sorted((src, dst))  # both project locks, always in the same order
-    with lock_for(('project', a)), lock_for(('project', b)):
+    with project_lock(a), project_lock(b):
         return _copy_renders(src, dst)
 
 
@@ -396,7 +396,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return None
         try:
             return json.loads(self.rfile.read(size).decode('utf-8'))
-        except (ValueError, UnicodeDecodeError):
+        except ValueError:
             self.send_error(400, 'bad json')
             return None
 
@@ -450,7 +450,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if path.startswith('/api/'):
             return self.send_error(404, 'unknown API path')
         if self.path == '/__projects':
-            return self.send_body(200, json.dumps(project_list(), ensure_ascii=False).encode(), 'application/json')
+            return self.send_json(200, project_list())
         m = VERSION.match(self.path)
         if m:  # live reload: newest mtime of the app's code files (root + src/), models/ and the plan.json of ?p=<id> (no ?p: every project's)
             dirs = [ROOT, os.path.join(ROOT, 'src'), os.path.join(ROOT, 'models')]
@@ -461,7 +461,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             files += [p for p in (os.path.join(PROJECTS, i, 'plan.json') for i in ids) if os.path.isfile(p)]
             v = max((os.stat(e).st_mtime_ns for e in files if os.fspath(e).endswith(('.js', '.html', '.css', '.json', '.glb'))), default=0)
             return self.send_body(200, str(v).encode())
-        m = RENDER_DIR.match(self.path.split('?')[0])
+        m = RENDER_DIR.match(path)
         if m:
             rows = render_list(m[1], cards=self.path.endswith('?cards'))
             return self.send_body(200, json.dumps(rows).encode(), 'application/json')
@@ -488,7 +488,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         try:
             plan = json.loads(self.rfile.read(size).decode('utf-8-sig'))
-        except (ValueError, UnicodeDecodeError):
+        except ValueError:
             return self.send_error(400, 'bad json')
         if not valid_plan(plan):
             return self.send_error(400, 'bad plan (needs name, wallH 1-10, faceWalls, openings, rooms, defaultItems; '
@@ -498,7 +498,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         folder = os.path.join(PROJECTS, pid)
         path = os.path.join(folder, 'plan.json')
         body = dump_plan(plan).encode('utf-8')
-        with lock_for(('project', pid)):
+        with project_lock(pid):
             if create and os.path.exists(path):
                 return self.send_error(412, 'project exists')
             if expected is not None:
@@ -522,13 +522,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         body = self.rfile.read(size)
         try:
             data = json.loads(body.decode('utf-8'))
-        except (ValueError, UnicodeDecodeError):
+        except ValueError:
             return self.send_error(400, 'bad json')
         if not (isinstance(data, dict) and data.get('format') == 'homeplot-design-backup-1'
                 and isinstance(data.get('designs'), dict) and data['designs']):
             return self.send_error(400, 'bad design backup')
         path = os.path.join(PROJECTS, pid, 'design-backup.json')
-        with lock_for(('project', pid)):
+        with project_lock(pid):
             if not has_plan(pid):
                 return self.send_error(404, 'no such project')
             if os.path.isfile(path):  # keep one generation: a bad write from a confused tab is never the only copy
@@ -558,7 +558,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if len(preview) <= 12000 and re.fullmatch(r'data:image/jpeg;base64,[A-Za-z0-9+/]+=*', preview):
                 cam['_preview'] = preview
         folder = os.path.join(PROJECTS, m[1], 'renders')
-        with lock_for(('project', m[1])):
+        with project_lock(m[1]):
             if not has_plan(m[1]):  # deleted while the body was read: never bring its folder back
                 return self.send_error(404, 'no such project')
             os.makedirs(folder, exist_ok=True)
@@ -631,7 +631,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         m = RENDER_FILE.match(self.path.split('?')[0])
         if m:
             p = os.path.join(PROJECTS, m[1], 'renders', m[2])
-            with lock_for(('project', m[1])):
+            with project_lock(m[1]):
                 if not os.path.isfile(p):
                     return self.send_error(404, 'no such render')
                 os.remove(p)
@@ -646,7 +646,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if m[1] == HOME:
             return self.send_error(403, 'the home project is never deleted')
         folder = os.path.join(PROJECTS, m[1])
-        with lock_for(('project', m[1])):  # the lock every plan/render writer takes: no write lands half-way
+        with project_lock(m[1]):  # the lock every plan/render writer takes: no write lands half-way
             if not os.path.isfile(os.path.join(folder, 'plan.json')):
                 return self.send_error(404, 'no such project')
             shutil.rmtree(folder)
