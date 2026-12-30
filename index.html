@@ -780,12 +780,17 @@
   }
   /* Kısa tur (tour.js) */
   #tourRing { position: fixed; z-index: 900; pointer-events: none; border-radius: 8px; box-shadow: 0 0 0 3px var(--acc), 0 0 0 9999px rgba(15,17,20,.35); transition: all .15s; }
-  #tourPop, #tourPrompt { position: fixed; z-index: 901; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 48px rgba(0,0,0,.28); }
+  #tourPop { position: fixed; z-index: 901; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 48px rgba(0,0,0,.28); }
   #tourPop { width: 300px; padding: 14px 16px; } #tourPop h2 { margin: 0 0 6px; font-size: 15px; } #tourPop p { margin: 0 0 12px; line-height: 1.5; color: #41474c; }
   #tourPop .row { display: flex; align-items: center; gap: 6px; } #tourPop .n { flex: 1; color: var(--mute); font-size: 12px; }
   #tourPop.sheet { left: 8px; right: 8px; width: auto; } #tourPop.sheet button { min-height: 40px; }
-  #tourPrompt { left: 12px; bottom: 56px; max-width: min(360px, calc(100vw - 24px)); padding: 10px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  #tourPrompt span { flex: 1 1 100%; }
+  #tourPrompt { width: min(440px, calc(100vw - 24px)); max-height: calc(100vh - 24px); padding: 0; overflow: auto; border: 0; border-radius: 18px; background: var(--panel); color: var(--ink); box-shadow: 0 24px 80px rgba(0,0,0,.4); }
+  #tourPrompt::backdrop { background: rgba(15,17,20,.45); backdrop-filter: blur(6px); }
+  #tourPrompt img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; border-bottom: 1px solid var(--line); }
+  #tourPrompt .body { padding: 22px 24px 24px; text-align: center; } #tourPrompt h2 { display: block; text-align: center; margin: 0 0 6px; font-size: 22px; letter-spacing: -.01em; } #tourPrompt p { margin: 0 0 18px; font-size: 14px; line-height: 1.5; color: var(--mute); }
+  #tourPrompt .row { display: flex; gap: 8px; } #tourPrompt button { flex: 1; min-height: 42px; font-size: 14px; font-weight: 600; border-radius: 10px; }
+  @media (prefers-reduced-motion: no-preference) { #tourPrompt { animation: tourIn .35s cubic-bezier(.2,.8,.2,1); } }
+  @keyframes tourIn { from { opacity: 0; transform: translateY(14px) scale(.96); } }
   /* Nasıl kullanılır (help.js) */
   .help-dialog { width: min(640px, calc(100vw - 24px)); max-width: none; max-height: calc(100vh - 32px); padding: 0; display: none; flex-direction: column; overflow: hidden; }
   .help-dialog[open] { display: flex; }
