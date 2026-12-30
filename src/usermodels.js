@@ -66,5 +66,6 @@ async function tx(fn, rw = 'readonly') {
 }
 export const storeModel = (id, meta, buf) => tx((s) => s.put({ meta, buf }, id), 'readwrite');
 export const deleteModel = (id) => tx((s) => s.delete(id), 'readwrite');
-export const readModels = () => tx((s) => s.getAll()).then((rows) => rows ?? []); // throws when the store cannot be read
+export const legacyModels = () => tx((s) => s.getAll()).then((rows) => rows ?? []); // throws when the store cannot be read
+export const readModels = legacyModels;
 export const allModels = () => readModels().catch(() => []); // no IndexedDB: no user models

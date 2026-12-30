@@ -268,6 +268,8 @@ def storage_routes(handler):
     def dispatch(self):
         path = self.path.partition('?')[0]
         try:
+            if self.command == 'PUT' and path in ('/api/storage/photos', '/api/storage/models'):
+                return self.stage_asset(path.split('/')[-1])
             match = DESIGN.fullmatch(path)
             if match:
                 return self.design(*match.groups())
@@ -425,9 +427,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         runners, c = JOBS.runners()
         return {'runners': runners, 'config': ai_config.public(c)}
 
+    def stage_asset(self, kind):
+        size = self.body_size((30 if kind == 'models' else 15) * 1024 * 1024)
+        if size is None:
+            return
+        body = self.rfile.read(size)
+        storage.require(len(body) == size)
+        return self.send_json(200, {'digest': storage.stage(STORE, kind, body)})
+
     def design(self, pid, action):
         write = self.command != 'GET'
-        storage.require((action, self.command) in (('design', 'GET'), ('design', 'PUT')),
+        storage.require((action, self.command) in (('design', 'GET'), ('design', 'PUT'), ('migrate', 'POST')),
                         'bad method', 405)
         if write:
             data = self.read_json(32 * 1024 * 1024)
@@ -439,10 +449,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if write:
                 storage.require(self.headers.get('If-Match') == f'"{rev}"', 'design changed', 412)
                 try:
-                    rev = storage.save(db, pid, data)
+                    if action == 'migrate':
+                        storage.require(isinstance(data, dict))
+                        rev, counts = storage.migrate(STORE, db, pid, data)
+                        result = {'counts': counts}
+                    else:
+                        rev = storage.save(db, pid, data)
+                        result = {'saved': True}
                 except (TypeError, ValueError, RecursionError):
                     raise storage.Error(400, 'invalid design')
-                result = {'saved': True}
             else:
                 result = dict(current, scope=STORE.scope)
         return self.send_body(200, storage.encode(result).encode(), 'application/json', f'"{rev}"')

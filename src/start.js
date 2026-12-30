@@ -1,3 +1,4 @@
+import { offerMigration } from './storage-migration.js';
 // Entry point: opens the project in ?p=<id> (app.js reads its plan via plan.js), or shows the start screen
 // (project cards, new project). A visit without ?p opens the last opened project; ?projeler always shows the list.
 import { ID, HOME, keys, copyData, removeData, markOpened, readList, lastProject, localIds, isHomeHidden, setHomeHidden, slug, blankPlan, drawPlan, cleanName } from './projects.js';
@@ -40,6 +41,7 @@ if (pid && ID.test(pid)) {
   const early = [], keep = (e) => { if (e.isTrusted && e.target.closest?.('#view') && !e.target.closest('button, input, select, a')) { e.stopPropagation(); e.preventDefault(); if (e.type === 'pointerdown') early.push([e.clientX, e.clientY]); } };
   if (q.has('ciz')) for (const t of ['pointerdown', 'pointerup', 'click']) addEventListener(t, keep, true);
   try {
+    await offerMigration(pid, ask);
     await import('./app.js');
     try { markOpened(ls, pid); } catch {}
     if (!q.has('ciz')) import('./tour.js').then((m) => m.offerTour());
@@ -61,7 +63,7 @@ if (pid && ID.test(pid)) {
     for (const t of ['pointerdown', 'pointerup', 'click']) removeEventListener(t, keep, true);
     console.error(err);
     try { const x = readList(ls); if (x.last === pid) { delete x.last; ls.setItem('ev-projects', JSON.stringify(x)); } } catch {}
-    showStart(`"${pid}" projesi açılamadı (plan bulunamadı ya da okunamadı).`);
+    showStart(`"${pid}" projesi açılamadı. ${err.message}`);
   }
 } else {
   let last = null;
@@ -234,6 +236,7 @@ async function showStart(msg = '') {
       const name = cleanName(await ask('Kopyanın adı (proje kimliği bu addan oluşur)', { value: cleanName(`${p.name} (kopya)`) }));
       if (!name) return null; // cancelled
       const id = slug(name, takenIds(list));
+      await offerMigration(p.id, ask);
       await putPlan(id, { ...(await planOf(p.id)).plan, name }, { create: true });
       // every step runs even when one fails, so the message lists exactly what the copy is missing
       const missing = [];

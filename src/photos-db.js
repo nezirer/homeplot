@@ -16,9 +16,10 @@ export async function photoTx(name, fn, rw = 'readonly') {
     });
   } finally { db.close(); }
 }
-export async function allPhotos(name) { // [[id, blob]…]
+export async function legacyPhotos(name) { // [[id, blob]…]
   let ids;
   const blobs = await photoTx(name, (s) => { ids = s.getAllKeys(); return s.getAll(); });
   return blobs.map((b, i) => [ids.result[i], b]);
 }
+export const allPhotos = legacyPhotos;
 export const putPhotos = (name, entries) => photoTx(name, (s) => { for (const [id, blob] of entries) s.put(blob, id); }, 'readwrite');

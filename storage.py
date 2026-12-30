@@ -140,3 +140,66 @@ def copy_project(db, src, dst):
     else:
         db.execute('INSERT INTO projects(id,revision) VALUES(?,?)', (dst, revision()))
     db.execute('INSERT INTO photos SELECT ?,key,path,size,digest,mime FROM photos WHERE project=?', (dst, src))
+
+
+def stage(store, kind, body):
+    from ai.files import write_atomic
+    if kind == 'models':
+        require(len(body) >= 12 and body.startswith(b'glTF'), 'invalid GLB')
+    else:
+        require(body.startswith((b'\xff\xd8\xff', b'\x89PNG\r\n\x1a\n')) or
+                (body[:4] == b'RIFF' and body[8:12] == b'WEBP'), 'invalid photo')
+    digest = hashlib.sha256(body).hexdigest()
+    path = store.folder / 'assets' / kind / digest
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+        write_atomic(path, body)
+    return digest
+
+
+def attach(store, db, pid, kind, key, digest, meta=None, replace=False):
+    require(isinstance(digest, str) and re.fullmatch('[0-9a-f]{64}', digest) and isinstance(key, str))
+    rel = f'assets/{kind}/{digest}'
+    path = store.folder / rel
+    require(path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == digest, 'missing asset')
+    size = path.stat().st_size
+    if kind == 'models':
+        require(re.fullmatch('u-[a-z0-9]{6}', key) and isinstance(meta, dict) and meta.get('id') == key
+                and all(isinstance(meta.get(k), str) and 0 < len(meta[k]) <= 256 for k in ('name', 'cat'))
+                and all(isinstance(meta.get(k), (float, int)) and .01 <= meta[k] <= 10 for k in ('w', 'd', 'h')))
+        old = db.execute('SELECT digest,meta FROM user_models WHERE id=?', (key,)).fetchone()
+        require(not old or (old[0] == digest and json.loads(old[1]) == meta), 'model id in use', 409)
+        db.execute('INSERT OR IGNORE INTO user_models VALUES(?,?,?,?,?)', (key, rel, size, digest, encode(meta)))
+    else:
+        require(re.fullmatch('[a-zA-Z0-9_-]{1,128}', key))
+        old = db.execute('SELECT digest FROM photos WHERE project=? AND key=?', (pid, key)).fetchone()
+        require(replace or not old or old[0] == digest, 'photo key in use', 409)
+        with path.open('rb') as f:
+            mime = {b'\xff': 'image/jpeg', b'\x89': 'image/png', b'R': 'image/webp'}[f.read(1)]
+        db.execute('INSERT OR IGNORE INTO projects(id,revision) VALUES(?,?)', (pid, '0'))
+        db.execute('INSERT OR REPLACE INTO photos VALUES(?,?,?,?,?,?)', (pid, key, rel, size, digest, mime))
+
+
+def migrate(store, db, pid, data):
+    source = data.get('source')
+    require(source in ('browser', 'backup', 'server', 'import'))
+    if source != 'server' and data.get('designs'):
+        save(db, pid, data)
+    db.execute('INSERT OR IGNORE INTO projects(id,revision) VALUES(?,?)', (pid, '0'))
+    counts = {}
+    for kind in ('photos', 'models'):
+        entries = data.get(kind, [])
+        require(isinstance(entries, list))
+        seen = set()
+        for entry in entries:
+            require(isinstance(entry, dict) and entry.get('key') not in seen)
+            attach(store, db, pid, kind, entry.get('key'), entry.get('digest'), entry.get('meta'))
+            seen.add(entry['key'])
+        counts[kind] = len(seen)
+    result, _ = read(db, pid)
+    counts.update(designs=len(result['designs']), variants=len((result['index'] or {}).get('list', [])))
+    require(data.get('counts') == counts, 'migration counts differ')
+    rev = revision()
+    db.execute('UPDATE projects SET migrated=1, revision=? WHERE id=?', (rev, pid))
+    db.execute('INSERT OR REPLACE INTO migrations(project,source,counts) VALUES(?,?,?)', (pid, source, encode(counts)))
+    return rev, counts
