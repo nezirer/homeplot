@@ -27,18 +27,27 @@ export async function transfer(id, etag, source, data, pictures, models) {
 function choose(sources, photos, models) {
   return new Promise((resolve) => {
     const dialog = document.createElement('dialog'), form = document.createElement('form');
-    dialog.className = 'ask-dialog'; form.method = 'dialog';
+    dialog.className = 'ask-dialog migration-dialog'; form.method = 'dialog';
     dialog.setAttribute('aria-label', 'Eski kayıtları aktar');
-    const add = (tag, textContent) => form.append(Object.assign(document.createElement(tag), { textContent }));
-    add('h3', 'Eski kayıtları aktar');
-    add('p', 'Tasarım kaynağını seç. Aktarım eski dosyaları silmez. Tarayıcıdan ' + photos + ' fotoğraf ve ' + models + ' model de aktarılır.');
+    const el = (tag, props, ...children) => {
+      const node = Object.assign(document.createElement(tag), props);
+      node.append(...children);
+      return node;
+    };
+    const choices = el('div', { className: 'migration-choices' });
     for (const [value, [label, data]] of Object.entries(sources)) {
       const main = data.designs.main;
-      const textContent = label + ' · ' + Object.keys(data.designs).length + ' tasarım · ' +
+      const summary = Object.keys(data.designs).length + ' tasarım · ' +
         (main?.notes?.length || 0) + ' not · ' + (main?.requests?.length || 0) + ' istek';
-      form.append(Object.assign(document.createElement('button'), { value, textContent }));
+      choices.append(el('button', { value }, el('b', { textContent: label }), el('small', { textContent: summary })));
     }
-    form.append(Object.assign(document.createElement('button'), { value: '', textContent: 'Şimdilik aktarma' }));
+    const actions = el('div', { className: 'row' }, el('button', { value: '', textContent: 'Şimdilik aktarma' }));
+    form.append(
+      el('h2', { textContent: 'Eski kayıtları aktar' }),
+      el('p', { textContent: 'Tasarım kaynağını seç. Aktarım eski dosyaları silmez. Tarayıcıdan ' + photos + ' fotoğraf ve ' + models + ' model de aktarılır.' }),
+      choices,
+      actions,
+    );
     dialog.append(form); document.body.append(dialog);
     dialog.onclose = () => { dialog.remove(); resolve(dialog.returnValue); };
     dialog.showModal();
