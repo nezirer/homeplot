@@ -168,6 +168,7 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - [ ] **DXF compatibility** — Import real exports from AutoCAD, LibreCAD, QCAD, FreeCAD, ArchiCAD/Revit and SketchUp
   and check them against `docs/DXF-COMPAT.md` (its cases are hand-written fixtures, not real exports).
 - [ ] **Distribution** — Revalidate Windows and Linux startup and packaging on `platform/windows-linux` before advertising support.
+- [ ] **CI** — Re-enable `push` and `pull_request` triggers in `.github/workflows/test.yml` before the first stable release (currently `workflow_dispatch` only to avoid burning macOS runner minutes).
 
 ## Later (v0.3+)
 

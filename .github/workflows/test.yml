@@ -1,5 +1,8 @@
 name: test
-on: [push, pull_request]
+# Automatic push/PR runs paused until the first stable release (3x macOS runners
+# use 10x GitHub Actions minutes). Trigger manually from the Actions tab or restore
+# `on: [push, pull_request]` before tagging the release.
+on: workflow_dispatch
 jobs:
   # macOS is the supported platform (README). Windows and Linux builds live on the branch platform/windows-linux.
   macos:
