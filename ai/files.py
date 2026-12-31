@@ -25,9 +25,9 @@ def stored_ids():
 
 
 def lock_for(key):
-    """The one lock for `key`, e.g. ('project', '<id>') for projects/<id>/ (plan.json, renders)."""
-    if _storage_lock and key[0] == 'project':
-        return _storage_lock  # snapshots and restores span every project
+    """The one lock for `key`, e.g. ('project', '<id>') or ('models', 'catalog')."""
+    if _storage_lock and key[0] in ('project', 'models'):
+        return _storage_lock  # snapshots and restores span every project and AI model
     with _locks_lock:
         return _locks.setdefault(key, threading.Lock())
 

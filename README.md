@@ -154,7 +154,7 @@ npm test      # node --test; CI runs it on macOS (Python 3.9 and 3.12) and, as t
 | `src/render*.js`, `src/frame-geo.js`, `src/sun.js`, `src/skies.js`, `src/lamps.js` | Render studio, interactive framing, lighting, window views and interior lamps |
 | `src/measure*.js`, `src/passage-route.js`, `src/plan-sheet.js`, `src/products.js`, `src/shoplist.js` | Measuring, passage checks, SVG plan export, product info and the shopping list |
 | `src/dxf*.js`, `src/ai-ui*.js`, `src/dialogs.js`, `src/help.js`, `src/tour.js`, `ai/` | DXF import; AI settings, jobs and new-project steps; dialogs, help, guided tour; server-side AI jobs |
-| `serve.py`, `storage.py`, `storage_backup.py` | Local server (Python standard library only): static files, live reload, HTTP API, per-checkout SQLite store and verified local snapshots |
+| `serve.py`, `storage.py`, `storage_backup.py` | Local server (Python standard library only): static files, live reload, HTTP API, unified `~/.homeplot/` data home (SQLite, projects, AI models, jobs) and verified local snapshots |
 | `tools/`, `docs/` | Plan validator (`check-plan.mjs`), HDRI helpers, API and DXF compatibility docs (`docs/API.md`, `docs/DXF-COMPAT.md`) |
 | `.claude/workflows/` | Claude Code workflows (`glb`, `plan`) |
 | `Homeplot.command` | Double-click launcher (macOS) |
@@ -163,14 +163,16 @@ npm test      # node --test; CI runs it on macOS (Python 3.9 and 3.12) and, as t
 ## Privacy
 
 - No account and no Homeplot server: the server runs on your own computer and listens on `127.0.0.1` only.
-- Connected browsers share designs, photos and user models through local SQLite and asset files under
-  `~/.homeplot/stores/`. Open each project in its original browser to review and import legacy data.
+- Connected browsers share designs, plans, renders, photos, AI models and user models through one unified data folder
+  under `~/.homeplot/` (overridable via `HOMEPLOT_HOME`), separate from the app folder—so moving or updating Homeplot
+  never loses your data. Open each project in its original browser to review and import legacy browser data.
   Wait for *Kaydedildi* before clearing browser data.
-- *Ayarlar → Veri ve Yedekleme* creates, restores and deletes backups of **all projects**. Seven daily backups are kept
-  locally. Restoring replaces the full project set and creates a safety copy first. For a single project or a move
-  to another computer, download a portable project bundle and keep a copy on a separate disk.
-- Notes, requests and their photos are mirrored to `notlar/` on your disk so an agent can read them. It is gitignored,
-  as are your renders.
+- *Ayarlar → Veri ve Yedekleme* creates, restores and deletes backups of **all projects** (SQLite, assets, plans,
+  renders and AI models). Seven daily backups are kept locally in `~/.homeplot/backups/`. Restoring replaces the full
+  project set and creates a safety copy first. For a single project or a move to another computer, download a portable
+  project bundle and keep a copy on a separate disk.
+- Notes, requests and their photos are mirrored to `~/.homeplot/projects/<id>/notlar/` on your disk so an agent can
+  read them (protected by your access token on HTTP).
 - When an AI reads a note, plan or photo, that content goes to the provider you chose (e.g. Anthropic, OpenAI or Google;
   or stays local with Ollama / LM Studio).
 - The page loads three.js and the path tracer from jsDelivr (a public CDN).

@@ -6,7 +6,7 @@
 import base64, binascii, hashlib, json, math, os, queue, re, secrets, shutil, string, struct, subprocess, tempfile, threading, time
 
 from . import claude_code, codex_cli, config, gemini_cli, providers, render, sandbox, usage
-from .files import project_lock, stored_ids, write_atomic  # the same per-project lock serve.py takes for a plan PUT
+from .files import lock_for, project_lock, stored_ids, write_atomic  # the same per-project lock serve.py takes for a plan PUT
 
 KEEP = 50
 JOB_ID = re.compile(r'^[a-z0-9-]{6,40}$')
@@ -274,10 +274,13 @@ def plan_scale_warnings(plan, scale, sizes):
 
 
 class Manager:
-    def __init__(self, root, valid_plan, dump_plan):
+    def __init__(self, root, valid_plan, dump_plan, data_dir=None):
         self.root = root
+        self.data = os.path.abspath(data_dir) if data_dir is not None else root
+        self.projects_dir = os.path.join(self.data, 'projects')
+        self.models_dir = os.path.join(self.data, 'models')
         self.valid_plan, self.dump_plan = valid_plan, dump_plan
-        self.dir = os.environ.get('HOMEPLOT_JOBS_DIR') or os.path.join(root, 'jobs')
+        self.dir = os.environ.get('HOMEPLOT_JOBS_DIR') or os.path.join(self.data, 'jobs')
         self.references = os.path.join(self.dir, 'catalog-references')
         self.jobs = {}  # id -> job dict (the public record)
         self.private = {}  # id -> { cancel: Event, input: dict (decoded) }
@@ -288,6 +291,10 @@ class Manager:
         self.load()
         for q in (self.q, *[self.model_q] * MODEL_WORKERS):
             threading.Thread(target=self.worker, args=(q,), daemon=True, name='homeplot-jobs').start()
+
+    def projects_path(self, *parts):
+        base = getattr(self, 'projects_dir', os.path.join(self.root, 'projects'))
+        return os.path.join(base, *parts)
 
     # ---------- records ----------
     @staticmethod
@@ -401,7 +408,7 @@ class Manager:
         pend = j.get('pending') or {}
         pid = pend.get('project')
         if isinstance(pid, str) and PID.match(pid) and pid != 'ev':
-            shutil.rmtree(os.path.join(self.root, 'projects', pid), ignore_errors=True)
+            shutil.rmtree(self.projects_path(pid), ignore_errors=True)
         mid = pend.get('model')
         if isinstance(mid, str) and MODEL_ID.fullmatch(mid):
             self.drop_model(mid)
@@ -424,7 +431,7 @@ class Manager:
         if not isinstance(inp, dict):
             raise BadInput('input must be an object')
         if project is not None and (not isinstance(project, str) or not PID.match(project)
-                                    or not os.path.isfile(os.path.join(self.root, 'projects', project, 'plan.json'))):
+                                    or not os.path.isfile(self.projects_path(project, 'plan.json'))):
             raise BadInput('no such project')
         if body.get('runner') not in (None, *config.RUNNERS):
             raise BadInput('runner must be "api", "claude-code", "codex" or "gemini"')
@@ -495,7 +502,7 @@ class Manager:
         if kind == 'model-from-request':
             return re.sub(r'\s+', ' ', (clean.get('text') or clean.get('requestText') or '').split('\n')[0]).strip()[:80] or None
         try:
-            with open(os.path.join(self.root, 'projects', project, 'plan.json'), encoding='utf-8-sig') as f:
+            with open(self.projects_path(project, 'plan.json'), encoding='utf-8-sig') as f:
                 n = json.load(f).get('name')
             return n[:80] if isinstance(n, str) and n.strip() else project
         except (OSError, ValueError, AttributeError):
@@ -511,7 +518,7 @@ class Manager:
             if j.get('undone'):
                 return 409, 'already undone'
             d = os.path.join(self.dir, jid)
-            plan_path = os.path.join(self.root, 'projects', j['project'], 'plan.json')
+            plan_path = self.projects_path(j['project'], 'plan.json')
             try:
                 with open(os.path.join(d, 'plan-before.json'), encoding='utf-8-sig') as f:
                     before = f.read()
@@ -664,10 +671,12 @@ class Manager:
             clean.update(request=req, requestText=block)
             mirror = [] if files else re.findall(r'(notlar/[A-Za-z0-9_/-]+\.jpg)', block)  # the browser's photos are the same ones
             for i, p in enumerate(mirror[:4]):
-                full = os.path.join(self.root, *p.split('/'))
-                if os.path.isfile(full):
-                    with open(full, 'rb') as f:
-                        files.append((f'request-{i + 1}.jpg', f.read()))
+                name = p.rsplit('/', 1)[-1]
+                if re.fullmatch(r'[A-Za-z0-9_-]{1,80}\.jpg', name):
+                    full = os.path.join(self.notes_dir(project), name)
+                    if os.path.isfile(full) and not os.path.islink(full):
+                        with open(full, 'rb') as f:
+                            files.append((f'request-{i + 1}.jpg', f.read()))
             if not size:  # "<w> × <d> × <h> cm" on the request's first line
                 m = re.search(r'([\d.]+) × ([\d.]+) × ([\d.]+) cm', block.split('\n')[0])
                 if m:
@@ -700,7 +709,7 @@ class Manager:
         return files, clean
 
     def notes_dir(self, project):
-        return os.path.join(self.root, 'notlar') if project in (None, 'ev') else os.path.join(self.root, 'notlar', project)
+        return self.projects_path(project or 'ev', 'notlar')
 
     def request_block(self, project, req):
         try:
@@ -885,7 +894,11 @@ class Manager:
             return errs
         with open(path, 'w', encoding='utf-8') as f:
             f.write(self.dump_plan(plan))
-        return self.node_check(['tools/check-plan.mjs', path], 'plan geometry')
+        args = ['tools/check-plan.mjs', path]
+        user_models = os.path.join(self.models_dir, 'models.json')
+        if os.path.isfile(user_models):
+            args += ['--models', user_models]
+        return self.node_check(args, 'plan geometry')
 
     def node_check(self, args, what):
         """Runs one of the repository's own validators (trusted code, never a copy a job could edit) on a file, with a
@@ -897,10 +910,12 @@ class Manager:
         flag = sandbox.permission_flag(node)
         # Real paths both in the allow-list and on the command line: the permission model compares paths literally, so a
         # file under a symlinked folder (macOS: /var -> /private/var, the temp dir) is denied by its own real path's grant.
-        root, files = os.path.realpath(self.root), [os.path.realpath(a) for a in args[1:]]
+        root = os.path.realpath(self.root)
+        cli_args = [a if a.startswith('--') else os.path.realpath(a) for a in args[1:]]
+        files = [a for a in cli_args if not a.startswith('--')]
         perm = [flag, f'--allow-fs-read={root}', *(f'--allow-fs-read={a}' for a in files)] if flag else []
         try:
-            r = subprocess.run([node, *perm, os.path.join(root, *args[0].split('/')), *files], cwd=root, capture_output=True,
+            r = subprocess.run([node, *perm, os.path.join(root, *args[0].split('/')), *cli_args], cwd=root, capture_output=True,
                                text=True, encoding='utf-8', errors='replace', timeout=120, stdin=subprocess.DEVNULL, env=sandbox.env())
         except (OSError, subprocess.SubprocessError) as e:
             return [f'{what} check could not run: {e}']
@@ -974,7 +989,7 @@ class Manager:
             self.log(jid, line)
         pid = self.new_project(plan, inp['name'], jid)
         if not self.finish(jid, state='done', result={'project': pid}):  # cancelled meanwhile: take it back
-            shutil.rmtree(os.path.join(self.root, 'projects', pid), ignore_errors=True)
+            shutil.rmtree(self.projects_path(pid), ignore_errors=True)
             self.set_pending(jid, None)
             raise Cancelled()
         self.log(jid, f'created project {pid}')
@@ -990,7 +1005,7 @@ class Manager:
         return ', '.join(f'"{n}"' for n in names) or '"Meşe", "Beyaz mermer", "Gri seramik"'
 
     def new_project(self, plan, name, jid=None):
-        base = os.path.join(self.root, 'projects')
+        base = getattr(self, 'projects_dir', os.path.join(self.root, 'projects'))
         os.makedirs(base, exist_ok=True)
         while True:
             have = {n.lower() for n in os.listdir(base)}  # case-insensitive file system (macOS APFS default): Ev = ev
@@ -1015,13 +1030,19 @@ class Manager:
 
     # ---------- model-from-request ----------
     def taken_model_ids(self):
-        """Every id in use, lowercased (a model file must not clash on a case-insensitive file system)."""
+        """Every id in use across built-in and user/AI models, lowercased (case-insensitive file systems)."""
         ids = set()
-        try:
-            with open(os.path.join(self.root, 'models', 'models.json'), encoding='utf-8') as f:
-                ids |= set(json.load(f))
-        except (OSError, ValueError, TypeError):
-            pass
+        for md in dict.fromkeys((os.path.join(self.root, 'models'), self.models_dir)):
+            try:
+                with open(os.path.join(md, 'models.json'), encoding='utf-8') as f:
+                    ids |= set(json.load(f))
+            except (OSError, ValueError, TypeError):
+                pass
+            src_dir = os.path.join(md, 'src')
+            if os.path.isdir(src_dir):
+                ids |= {n[:-4] for n in os.listdir(src_dir) if n.endswith('.mjs')}
+            if os.path.isdir(md):
+                ids |= {n[:-4] for n in os.listdir(md) if n.endswith('.glb')}
         try:
             with open(os.path.join(self.root, 'src', 'catalog.js'), encoding='utf-8') as f:
                 src = f.read()
@@ -1029,12 +1050,6 @@ class Manager:
             ids |= set(re.findall(r'^  ([A-Za-z0-9_-]+):', block, re.M))
         except (OSError, IndexError):
             pass
-        md = os.path.join(self.root, 'models')
-        src_dir = os.path.join(md, 'src')
-        if os.path.isdir(src_dir):
-            ids |= {n[:-4] for n in os.listdir(src_dir) if n.endswith('.mjs')}
-        if os.path.isdir(md):
-            ids |= {n[:-4] for n in os.listdir(md) if n.endswith('.glb')}
         if os.path.isdir(self.references):
             ids |= set(os.listdir(self.references))
         return {str(i).lower() for i in ids}
@@ -1067,23 +1082,24 @@ class Manager:
 
     def drop_model(self, mid):
         shutil.rmtree(self.reference_dir(mid), ignore_errors=True)
-        for p in (os.path.join(self.root, 'models', 'src', mid + '.mjs'), os.path.join(self.root, 'models', mid + '.glb')):
-            if os.path.isfile(p):
-                os.remove(p)
-        mp = os.path.join(self.root, 'models', 'models.json')
-        try:
-            with open(mp, encoding='utf-8') as f:
-                m = json.load(f)
-            if mid in m:
-                del m[mid]
-                write_atomic(mp, json.dumps(m, indent=2, ensure_ascii=False) + '\n')
-        except (OSError, ValueError, TypeError):
-            pass
+        with lock_for(('models', 'catalog')):
+            for p in (os.path.join(self.models_dir, 'src', mid + '.mjs'), os.path.join(self.models_dir, mid + '.glb')):
+                if os.path.isfile(p):
+                    os.remove(p)
+            mp = os.path.join(self.models_dir, 'models.json')
+            try:
+                with open(mp, encoding='utf-8') as f:
+                    m = json.load(f)
+                if mid in m:
+                    del m[mid]
+                    write_atomic(mp, json.dumps(m, indent=2, ensure_ascii=False) + '\n')
+            except (OSError, ValueError, TypeError):
+                pass
 
     def install_model(self, job, mid, built, inp, photos):
-        """Moves a validated build into models/: source, GLB, manifest entry (atomic), recorded as pending first."""
+        """Moves a validated build into the user models folder: source, GLB, manifest entry (atomic), recorded pending."""
         jid, meta = job['id'], built['meta']
-        md = os.path.join(self.root, 'models')
+        md = self.models_dir
         if mid in self.taken_model_ids():
             raise RuntimeError(f'model id {mid} was taken meanwhile')
         self.set_pending(jid, {'model': mid})
@@ -1098,7 +1114,8 @@ class Manager:
             if 'referenceModel' in inp:
                 meta = {**meta, 'req': None}
                 extra['referenceModel'] = inp['referenceModel']
-            self.write_model(md, mid, built['src'], meta, built['glb'], extra)
+            with lock_for(('models', 'catalog')):
+                self.write_model(md, mid, built['src'], meta, built['glb'], extra)
         except BaseException:
             self.drop_model(mid)
             self.set_pending(jid, None)
@@ -1325,7 +1342,7 @@ class Manager:
                 notes = ''
         if not notes.strip():
             raise RuntimeError('this project has no notes (notlar.md is empty or missing)')
-        plan_path = os.path.join(self.root, 'projects', project, 'plan.json')
+        plan_path = self.projects_path(project, 'plan.json')
         with open(plan_path, 'rb') as f:
             raw = f.read()
         start_hash = hashlib.sha256(raw).hexdigest()  # of the bytes on disk (a BOM included), as file_hash() reads them

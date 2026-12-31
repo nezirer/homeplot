@@ -24,12 +24,11 @@ import serve
 from ai import files, jobs
 out = {'shared': serve.lock_for is files.lock_for and serve.write_atomic is files.write_atomic, 'rounds': []}
 root, pid = os.path.join(tmp, 'root'), 'race'
-os.makedirs(os.path.join(root, 'projects', pid))
-os.makedirs(os.path.join(root, 'notlar', pid))
-with open(os.path.join(root, 'notlar', pid, 'notlar.md'), 'w', encoding='utf-8') as f:
+os.makedirs(os.path.join(root, 'projects', pid, 'notlar'))
+with open(os.path.join(root, 'projects', pid, 'notlar', 'notlar.md'), 'w', encoding='utf-8') as f:
     f.write('1. [Yapılacak] tavan 2.6 m\n')
 plan_path = os.path.join(root, 'projects', pid, 'plan.json')
-m = jobs.Manager(root, serve.valid_plan, serve.dump_plan)
+m = jobs.Manager(root, serve.valid_plan, serve.dump_plan, data_dir=root)
 real_hash, checking = jobs.file_hash, threading.Event()
 
 def slow_hash(p):  # the job's check: read, then wait, so a PUT arrives before the job writes

@@ -40,8 +40,7 @@ async function isolated(t) {
     method, body: Buffer.isBuffer(body) ? body : json(body), headers: { ...(match && { 'If-Match': match }), ...headers },
   });
   assert.equal((await request('/projects/zz-a/plan.json', 'PUT', plan)).status, 204);
-  const stores = path.join(home, 'stores'), folder = path.join(stores, fs.readdirSync(stores)[0]);
-  return { request, folder, root, restart, base: server.base };
+  return { request, folder: home, root, restart, base: server.base };
 }
 
 test('authenticated, durable design writes serialize competing tabs and keep the shared fields', async (t) => {
@@ -94,20 +93,27 @@ test('interrupted migration rolls back, retry is idempotent, project copy surviv
   assert.deepEqual(fs.readdirSync(path.join(folder, 'assets/photos')), [digest]);
 });
 
-test('backup restores assets, plans, renders and design, makes safety copy and rejects damaged backups', async (t) => {
+test('backup restores assets, plans, renders, AI models and design, makes safety copy and rejects damaged backups', async (t) => {
   const { request, folder } = await isolated(t);
   const render = '/projects/zz-a/renders/1700000000000-main-600x400.jpg';
   assert.equal((await request(photo, 'PUT', jpeg)).status, 200);
   assert.equal((await request(model, 'PUT', glb, null, { 'X-Model-Meta': encodeURIComponent(json(meta)) })).status, 200);
   assert.equal((await request(render, 'PUT', jpeg)).status, 204);
+  fs.mkdirSync(path.join(folder, 'models', 'src'), { recursive: true });
+  fs.writeFileSync(path.join(folder, 'models', 'ai-sofa.glb'), glb);
+  fs.writeFileSync(path.join(folder, 'models', 'src', 'ai-sofa.mjs'), 'export const meta = {};\n');
+  fs.writeFileSync(path.join(folder, 'models', 'models.json'), json({ 'ai-sofa': { name: 'Koltuk', glb: 'models/ai-sofa.glb', ai: true } }));
   const old = etag(await request(url, 'PUT', design, etag(await request(url))));
   const backup = '/api/storage/backup', { name } = await (await request(backup, 'POST')).json();
   assert.equal((await request('/projects/zz-a', 'DELETE')).status, 204);
   assert.equal((await request(model, 'DELETE')).status, 200);
   fs.rmSync(path.join(folder, 'assets'), { recursive: true });
+  fs.rmSync(path.join(folder, 'models'), { recursive: true });
   const restore = () => request('/api/storage/restore', 'POST', { name });
   assert.match((await (await restore()).json()).safety, /^safety-/);
-  for (const [p, bytes] of [[photo, jpeg], [render, jpeg], [model, glb]]) assert.deepEqual(Buffer.from(await (await request(p)).arrayBuffer()), bytes);
+  for (const [p, bytes] of [[photo, jpeg], [render, jpeg], [model, glb], ['/models/ai-sofa.glb', glb]])
+    assert.deepEqual(Buffer.from(await (await request(p)).arrayBuffer()), bytes);
+  assert.equal((await (await request('/models/models.json')).json())['ai-sofa'].ai, true);
   assert.equal((await request(url, 'PUT', design, old)).status, 412);
   assert.deepEqual((await (await request(url)).json()).designs, design.designs);
   const file = path.join(folder, 'backups', name, render);
@@ -164,10 +170,16 @@ test('save queue keeps newer edits during writes and retains recovery after disc
 test('SQLite schema, scope, rollback on disk error and seven daily snapshots', () => {
   execFileSync(PYTHON, ['-c', `
 import tempfile, storage, storage_backup, sqlite3
+from pathlib import Path
 from unittest.mock import patch
-with tempfile.TemporaryDirectory() as root:
-    s = storage.Storage(root, root)
-    assert storage.Storage(root, root + '/second').path != s.path
+with tempfile.TemporaryDirectory() as tmp:
+    tmp = Path(tmp)
+    s = storage.Storage(tmp / 'home1', tmp / 'app')
+    s2 = storage.Storage(tmp / 'home2', tmp / 'app')
+    assert s.path != s2.path and s.scope != s2.scope
+    # Opening from a different app/checkout folder with the same data home uses the exact same store.
+    same = storage.Storage(tmp / 'home1', tmp / 'app-v2')
+    assert same.path == s.path and same.scope == s.scope
     with s.transaction() as db:
         for pragma, value in [('user_version',1), ('busy_timeout',5000), ('foreign_keys',1), ('journal_mode','wal')]:
             assert db.execute('pragma ' + pragma).fetchone()[0] == value
@@ -191,7 +203,7 @@ with tempfile.TemporaryDirectory() as root:
 });
 
 test('orphan disk deletion or damaged live assets never brick writes or backup restore', async (t) => {
-  const { request, folder, root, restart } = await isolated(t);
+  const { request, folder, restart } = await isolated(t);
   assert.equal((await request('/projects/zz-b/plan.json', 'PUT', plan)).status, 204);
   assert.equal((await request(url, 'PUT', design, etag(await request(url)))).status, 200);
   assert.equal((await request(url.replace('zz-a', 'zz-b'), 'PUT', design, etag(await request(url.replace('zz-a', 'zz-b'))))).status, 200);
@@ -199,7 +211,7 @@ test('orphan disk deletion or damaged live assets never brick writes or backup r
   const { name } = await (await request('/api/storage/backup', 'POST')).json();
 
   // Deleting a project folder manually out-of-band must not block daily backups or saves after restart.
-  fs.rmSync(path.join(root, 'projects', 'zz-b'), { recursive: true, force: true });
+  fs.rmSync(path.join(folder, 'projects', 'zz-b'), { recursive: true, force: true });
   await restart();
   const rev = etag(await request(url));
   assert.equal((await request(url, 'PUT', design, rev)).status, 200);
@@ -213,7 +225,7 @@ test('orphan disk deletion or damaged live assets never brick writes or backup r
   assert.match(safety, /^safety-/);
   assert.equal(fs.existsSync(path.join(folder, 'backups', safety, 'projects', 'zz-a', 'plan.json')), true);
   assert.deepEqual(Buffer.from(await (await request(photo)).arrayBuffer()), jpeg);
-  assert.equal(fs.existsSync(path.join(root, 'projects', 'zz-b', 'plan.json')), true);
+  assert.equal(fs.existsSync(path.join(folder, 'projects', 'zz-b', 'plan.json')), true);
 });
 
 test('lazy user-model loading reads metadata and X-Model-Meta; boolean dimensions are rejected', async (t) => {
@@ -281,37 +293,85 @@ test('migration: a stale variant entry is dropped, and keeping the server design
   assert.deepEqual(await bytes('n1'), other);
 });
 
-test('the store follows a renamed checkout; a copy, a new checkout and another home never take it', () => {
+test('upgrading or moving the app folder keeps all data, and legacy stores migrate safely without deleting originals', () => {
   execFileSync(PYTHON, ['-c', `
-import shutil, tempfile, storage
+import hashlib, json, sqlite3, tempfile, storage
+from contextlib import closing
 from pathlib import Path
 with tempfile.TemporaryDirectory() as tmp:
     tmp = Path(tmp).resolve()
-    home, a, b, c = tmp / 'home', tmp / 'a', tmp / 'b', tmp / 'c'
-    a.mkdir()
-    s = storage.Storage(home, a)
+    home, old_app, moved_app, new_app = tmp / 'home', tmp / 'app-v1', tmp / 'app-v1-renamed', tmp / 'app-v2'
+    # Build a realistic legacy split installation: <home>/stores/<sha256(old_app)> + <old_app>/projects, notlar, jobs, models.
+    legacy = home / 'stores' / hashlib.sha256(bytes(old_app)).hexdigest()
+    (legacy / 'assets' / 'photos').mkdir(parents=True)
+    jpeg = b'\\xff\\xd8\\xff\\xe0test'
+    dg = hashlib.sha256(jpeg).hexdigest()
+    (legacy / 'assets' / 'photos' / dg).write_bytes(jpeg)
+    with closing(sqlite3.connect(legacy / 'homeplot.db')) as db:
+        db.execute('PRAGMA foreign_keys=ON')
+        db.execute('PRAGMA journal_mode=WAL')
+        db.executescript(storage.SCHEMA)
+        with db:
+            storage.save(db, 'evim', {'designs': {'main': {'items': [{'type': 'chair'}]}}})
+            db.execute('INSERT INTO photos VALUES(?,?,?,?,?,?)',
+                       ('evim', 'sky-photo', 'assets/photos/' + dg, len(jpeg), dg, 'image/jpeg'))
+    (old_app / 'projects' / 'ev').mkdir(parents=True)
+    (old_app / 'projects' / 'ev' / 'plan.json').write_text('{"name":"Sample"}', 'utf-8')
+    (old_app / 'projects' / 'evim' / 'renders').mkdir(parents=True)
+    (old_app / 'projects' / 'evim' / 'plan.json').write_text('{"name":"Evim"}', 'utf-8')
+    (old_app / 'projects' / 'evim' / 'renders' / '1700000000000-main-640x480.jpg').write_bytes(jpeg)
+    (old_app / 'notlar' / 'evim').mkdir(parents=True)
+    (old_app / 'notlar' / 'notlar.md').write_text('# ev notu', 'utf-8')
+    (old_app / 'notlar' / 'evim' / 'notlar.md').write_text('# evim notu', 'utf-8')
+    (old_app / 'jobs' / '20260101-000000-abcdef').mkdir(parents=True)
+    (old_app / 'jobs' / '20260101-000000-abcdef' / 'job.json').write_text('{"id":"20260101-000000-abcdef"}', 'utf-8')
+    (old_app / 'models' / 'src').mkdir(parents=True)
+    (old_app / 'models' / 'ai-masa.glb').write_bytes(b'glTFabcdefgh')
+    (old_app / 'models' / 'src' / 'ai-masa.mjs').write_text('export const meta = {};', 'utf-8')
+    (old_app / 'models' / 'builtin.glb').write_bytes(b'glTFbuiltinn')
+    (old_app / 'models' / 'models.json').write_text(json.dumps({
+        'ai-masa': {'name': 'Masa', 'glb': 'models/ai-masa.glb', 'ai': True},
+        'builtin': {'name': 'Built-in', 'glb': 'models/builtin.glb'},
+    }), 'utf-8')
+    # Even if the checkout was renamed before upgrading, .homeplot-store still locates the legacy store.
+    (old_app / '.homeplot-store').write_bytes(bytes(old_app))
+    old_app.rename(moved_app)
+
+    s = storage.Storage(home, moved_app)
+    assert s.project_ids() == ['evim']
+    with s.transaction() as db:
+        data, _ = storage.read(db, 'evim')
+        assert data['designs']['main']['items'] == [{'type': 'chair'}]
+    assert (home / 'assets' / 'photos' / dg).read_bytes() == jpeg
+    assert (home / 'projects' / 'evim' / 'plan.json').read_text('utf-8') == '{"name":"Evim"}'
+    assert (home / 'projects' / 'evim' / 'renders' / '1700000000000-main-640x480.jpg').read_bytes() == jpeg
+    assert (home / 'projects' / 'ev' / 'notlar' / 'notlar.md').read_text('utf-8') == '# ev notu'
+    assert (home / 'projects' / 'evim' / 'notlar' / 'notlar.md').read_text('utf-8') == '# evim notu'
+    assert (home / 'jobs' / '20260101-000000-abcdef' / 'job.json').is_file()
+    migrated_manifest = json.loads((home / 'models' / 'models.json').read_text('utf-8'))
+    assert set(migrated_manifest) == {'ai-masa'}
+    assert (home / 'models' / 'ai-masa.glb').read_bytes() == b'glTFabcdefgh'
+    assert not (home / 'models' / 'builtin.glb').exists()
+    # Originals remain untouched as a safety net.
+    assert (legacy / 'homeplot.db').is_file()
+    assert (moved_app / 'projects' / 'evim' / 'plan.json').is_file()
+
+    # Subsequent edits survive upgrading to a brand-new app folder (new_app) and re-running never overwrites them.
     with s.transaction(True) as db:
-        storage.save(db, 'zz-a', {'designs': {'main': {'items': []}}})
-    shutil.copytree(a, c)
-    assert storage.Storage(home, c).project_ids() == []      # a copy: the original is still there
-    a.rename(b)
-    assert storage.Storage(tmp / 'other', b).project_ids() == []  # a test server's home does not cut the link
-    moved = storage.Storage(home, b)
-    assert moved.project_ids() == ['zz-a'] and moved.scope != s.scope and not s.folder.exists()
-    a.mkdir()
-    assert storage.Storage(home, a).project_ids() == []      # a new checkout at the old path
-    assert storage.Storage(home, b).project_ids() == ['zz-a']
-    a.rename(tmp / 'd')
-    assert storage.Storage(home, tmp / 'd').project_ids() == []
-    b.rename(a)
-    assert storage.Storage(home, a).project_ids() == ['zz-a']  # moved again, onto a path used before
+        storage.save(db, 'evim', {'designs': {'main': {'items': [{'type': 'sofa'}]}}})
+    (new_app / 'projects' / 'ev').mkdir(parents=True)
+    (new_app / 'projects' / 'ev' / 'plan.json').write_text('{"name":"Sample v2"}', 'utf-8')
+    upgraded = storage.Storage(home, new_app)
+    assert upgraded.scope == s.scope and upgraded.project_ids() == ['evim']
+    with upgraded.transaction() as db:
+        assert storage.read(db, 'evim')[0]['designs']['main']['items'] == [{'type': 'sofa'}]
 `], { cwd: ROOT });
 });
 
 test('a new project never opens with the design of a hand-deleted folder', async (t) => {
-  const { request, root } = await isolated(t);
+  const { request, folder } = await isolated(t);
   assert.equal((await request(url, 'PUT', design, etag(await request(url)))).status, 200);
-  fs.rmSync(path.join(root, 'projects', 'zz-a'), { recursive: true });
+  fs.rmSync(path.join(folder, 'projects', 'zz-a'), { recursive: true });
   const create = (id) => request(`/projects/${id}/plan.json`, 'PUT', plan, null, { 'If-None-Match': '*' });
   assert.equal((await create('zz-a')).status, 412);
   assert.deepEqual(await (await request('/api/storage/projects')).json(), ['zz-a']);

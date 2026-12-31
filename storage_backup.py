@@ -1,4 +1,4 @@
-"""Local snapshots. Only managed files are restored, never the entire checkout."""
+"""Local snapshots inside the user's data home. Only managed files are restored."""
 from contextlib import closing
 from datetime import date, datetime
 import hashlib
@@ -16,6 +16,7 @@ from storage import Error, encode, require, revision
 
 NAME = re.compile(r'(daily|manual|safety)-[0-9]{8}-[0-9]{12}-[a-f0-9]{16}')
 PROJECT_FILE = re.compile(r'projects/[a-z0-9-]{2,40}/(plan\.json|renders/[0-9]{10,14}-[a-z0-9]{1,24}-[0-9]{2,5}x[0-9]{2,5}\.(jpg|png|json))')
+MODEL_FILE = re.compile(r'models/(models\.json|[a-z0-9-]{1,64}\.glb|src/[a-z0-9-]{1,64}\.mjs)')
 MIN_FREE_BYTES = 512 * 1024 * 1024
 RETRY_SECONDS = 600
 
@@ -31,10 +32,26 @@ def digest(path):
 def project_files(store):
     for pattern in ('*/plan.json', '*/renders/*'):
         for path in store.projects.glob(pattern):
-            rel = str(path.relative_to(store.projects.parent))
+            rel = str(path.relative_to(store.folder))
             if PROJECT_FILE.fullmatch(rel):
                 require(path.is_file() and path.resolve() == path, 'unsafe project file')
                 yield rel, path
+
+
+def model_files(store):
+    if not store.models.is_dir():
+        return
+    for pattern in ('models.json', '*.glb', 'src/*.mjs'):
+        for path in store.models.glob(pattern):
+            rel = str(path.relative_to(store.folder))
+            if MODEL_FILE.fullmatch(rel):
+                require(path.is_file() and path.resolve() == path, 'unsafe model file')
+                yield rel, path
+
+
+def managed_files(store):
+    yield from project_files(store)
+    yield from model_files(store)
 
 
 def assets(db):
@@ -50,7 +67,7 @@ def verify(folder, checksum):
     files = json.loads(manifest.read_text('utf8'))
     require(isinstance(files, dict) and 'homeplot.db' in files)
     for rel, expected in files.items():
-        require(rel == 'homeplot.db' or PROJECT_FILE.fullmatch(rel) or
+        require(rel == 'homeplot.db' or PROJECT_FILE.fullmatch(rel) or MODEL_FILE.fullmatch(rel) or
                 re.fullmatch('assets/(photos|models)/[a-f0-9]{64}', rel))
         path = folder / rel
         require(path.is_file() and path.resolve() == path and digest(path) == expected, 'damaged backup: ' + rel)
@@ -105,8 +122,8 @@ class Backups:
     def create(self, kind):
         with self.store.lock, tempfile.TemporaryDirectory(dir=self.folder) as tmp:
             folder = Path(tmp)
-            proj = list(project_files(self.store))
-            plan_ids = {rel.split('/')[1] for rel, _ in proj if rel.endswith('/plan.json')}
+            managed = list(managed_files(self.store))
+            plan_ids = {rel.split('/')[1] for rel, _ in managed if rel.startswith('projects/') and rel.endswith('/plan.json')}
             with closing(self.store.connect()) as src, closing(sqlite3.connect(folder / 'homeplot.db')) as dst:
                 src.backup(dst)
                 dst.execute('PRAGMA foreign_keys=ON')
@@ -124,7 +141,7 @@ class Backups:
                         for table in ('photos', 'user_models'):
                             dst.execute(f'DELETE FROM {table} WHERE path=?', (rel,))
                 dst.execute('PRAGMA journal_mode=DELETE')
-            to_copy = proj + [(r, self.store.folder / r) for r in linked]
+            to_copy = managed + [(r, self.store.folder / r) for r in linked]
             needed = sum(path.stat().st_size for _, path in to_copy)
             require(needed <= shutil.disk_usage(self.folder).free - MIN_FREE_BYTES, 'disk full', 507)
             files = {'homeplot.db': digest(folder / 'homeplot.db')}
@@ -146,29 +163,28 @@ class Backups:
             require(isinstance(name, str) and name in self.names(), 'unknown backup')
             folder = self.folder / name
             files = verify(folder, name.split('-')[-1])
-            safety = self.create('safety')  # no safety copy, no restore: projects newer than the backup are removed below
-            # Stage on the destination volumes. Roll back file swaps if SQLite cannot commit.
-            with tempfile.TemporaryDirectory(dir=self.store.projects.parent) as temp, \
-                    tempfile.TemporaryDirectory(dir=self.store.folder) as local:
+            safety = self.create('safety')  # no safety copy, no restore: newer projects/models are kept in safety
+            # Everything lives in one data folder (one volume): stage here and roll back file swaps if SQLite fails.
+            with tempfile.TemporaryDirectory(dir=self.store.folder) as temp:
                 stage = Path(temp)
-                current = dict(project_files(self.store))
+                current = dict(managed_files(self.store))
                 targets = {}
                 for rel, expected in files.items():
                     if rel.startswith('assets/'):
                         target = self.store.folder / rel
                         if not target.exists() or digest(target) != expected:
                             target.parent.mkdir(parents=True, exist_ok=True)
-                            tmp = Path(local) / 'asset'
+                            tmp = stage / 'asset'
                             shutil.copyfile(folder / rel, tmp)
                             os.replace(tmp, target)
-                    elif rel.startswith('projects/'):
-                        path = self.store.projects.parent / rel
+                    elif rel.startswith(('projects/', 'models/')):
+                        path = self.store.folder / rel
                         require(path.resolve() == path, 'unsafe restore path')
                         targets[rel] = path
-                        tmp = stage / rel
+                        tmp = stage / 'new' / rel
                         tmp.parent.mkdir(parents=True, exist_ok=True)
                         shutil.copyfile(folder / rel, tmp)
-                source = Path(local) / 'restore.db'
+                source = stage / 'restore.db'
                 shutil.copyfile(folder / 'homeplot.db', source)
                 with closing(sqlite3.connect(source)) as src, closing(self.store.connect()) as dst:
                     # An old tab must never regain its former If-Match after restore.
@@ -184,7 +200,7 @@ class Backups:
                             removed.append((old, path))
                         for rel, path in targets.items():
                             path.parent.mkdir(parents=True, exist_ok=True)
-                            (stage / rel).rename(path)
+                            (stage / 'new' / rel).rename(path)
                             added.append(path)
                         src.backup(dst)
                     except BaseException:
@@ -193,11 +209,12 @@ class Backups:
                         for old, path in removed:
                             old.rename(path)
                         raise
+                stops = {self.store.projects, self.store.models, self.store.folder}
                 for rel, path in current.items():
                     if rel in targets:
                         continue
                     parent = path.parent
-                    while parent != self.store.projects and parent != self.store.projects.parent:
+                    while parent not in stops and parent != parent.parent:
                         try:
                             parent.rmdir()
                         except OSError:
