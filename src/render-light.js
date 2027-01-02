@@ -3,10 +3,10 @@ import { ISTANBUL, sunPosition } from './sun.js';
 import { EVENING, skyOf } from './skies.js';
 
 export const LIGHT_PRESETS = {
-  soft: { direction: 135, elevation: 43, daylight: 0.65, lamps: 'off', exposure: 0.35 },
-  sun: { direction: 135, elevation: 48, daylight: 1, lamps: 'off', exposure: 0 },
-  sunset: { direction: 250, elevation: 9, daylight: 1, lamps: 'on', exposure: 0.25 },
-  night: { direction: 250, elevation: -12, daylight: 1, lamps: 'on', exposure: 0.5 },
+  soft: { direction: 135, elevation: 43, daylight: 0.65, lamps: 'off', exposure: 0.35, trim: 0 },
+  sun: { direction: 135, elevation: 48, daylight: 1, lamps: 'off', exposure: 0, trim: 0 },
+  sunset: { direction: 250, elevation: 9, daylight: 1, lamps: 'on', exposure: 0.25, trim: 0 },
+  night: { direction: 250, elevation: -12, daylight: 1, lamps: 'on', exposure: 0.5, trim: 0 },
 };
 
 const clamp = (value, min, max, fallback) => Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
@@ -23,7 +23,8 @@ export function renderLight(state) {
     lamps: EVENING.includes(light.lamps) ? light.lamps : skyOf(state).evening,
     power: clamp(light.power, 25, 300, 100),
     temperature: ['warm', 'neutral', 'cool'].includes(light.temperature) ? light.temperature : 'warm',
-    exposure: clamp(light.exposure, -2, 2, 0),
+    exposure: clamp(light.exposure, -2, 2, 0), // night scenes; daylight is metered (exposure.js)
+    trim: clamp(light.trim, -2, 2, 0), // the studio's Pozlama slider, on top of both
     legacySun: sun && { azimuth: direction, elevation: sun.elevation },
     legacyNight: !state.renderLight && state.sky?.evening === 'on',
   };

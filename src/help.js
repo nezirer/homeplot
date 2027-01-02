@@ -39,6 +39,7 @@ const SECTIONS = [
   ['Görüntü kaydetme ve render', [
     'Sağ alttaki kamerayı aç. Ekranı hemen kaydetmek için Anlık görüntü’yü seç.',
     'Render için önce 3D Dekor ya da Gez’de kadrajı ayarla. Kameradan Render’ı aç, ışığı ve kaliteyi seç, Render al’a bas. Biten görüntüyü stüdyonun galerisinde bulursun.',
+    'Stüdyoda Mercek ile ne kadar geniş görüneceğini seçersin: Geniş daha çok yer gösterir ama kenarları gerer, Doğal iç mekâna en yakın görünümdür. Altındaki düğmelerle yürüyebilir, dönebilir ve yüksekliği ayarlayabilirsin. Gez’de gündüz parlaklık kendiliğinden ayarlanır.',
   ], IMG('render', 640, 392, 'Render stüdyosu: kamera önizlemesi, aydınlatma ayarları ve galeri')],
   ['Yapay zekâ', [
     'Ayarlar → Yapay zekâ bölümünde Claude Code, Codex, Gemini ya da API anahtarı seç. Fotoğraftan proje oluşturabilir, katalog isteklerinden model üretebilir, notlarını plana uygulatabilirsin.',
