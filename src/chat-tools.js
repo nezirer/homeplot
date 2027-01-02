@@ -36,6 +36,19 @@ const fields = {
 const group = (type) => ['wall', 'room', 'opening'].includes(type) ? 'plan'
   : ['search', 'generateModel'].includes(type) ? type : 'design';
 
+// Replay the whole batch so each opening accounts for earlier walls and openings.
+export function previewActions(actions, plan) {
+  if (!actions.some(a => a.type === 'opening')) return actions;
+  check(actions.length <= 12 && actions.every(a => group(a.type) === 'plan'), 'Açıklıklar yalnızca plan işlemleriyle birlikte eklenebilir.');
+  const draft = planChanges(actions, plan).plan;
+  let next = plan.openings.length;
+  return actions.map(a => {
+    if (a.type !== 'opening') return a;
+    const [, x, y] = draft.openings[next++];
+    return { ...a, x, y };
+  });
+}
+
 function planChanges(actions, source) {
   let plan = clone(source);
   const copies = [];
@@ -110,7 +123,7 @@ function designChanges(actions, { state, catalog, floors, walls, plan, locked, w
       check(Number.isSafeInteger(a.uid) && a.uid >= 0);
       const original = state.items.find((it) => it.uid === a.uid);
       check(original && Object.hasOwn(catalog, original.type), 'Eşya bulunamadı.');
-      check(!locked(original), 'Eşya kilitli.');
+      check(a.type === 'recolor' || !locked(original), 'Eşya kilitli.');
       item = edits.get(original) || { ...original };
       edits.set(original, item);
     }

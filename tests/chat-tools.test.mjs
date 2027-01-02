@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyActions, chatContext } from '../src/chat-tools.js';
+import { applyActions, chatContext, previewActions } from '../src/chat-tools.js';
 
 function fixture() {
   const chair = { name: 'Kırmızı sandalye', w: 1, d: 1, h: 1, link: 'private' };
@@ -89,4 +89,30 @@ test('generation accepts only a bounded text request', async () => {
   assert.equal(env.request, undefined);
   assert.match(await applyActions([job], env), /job1/);
   assert.equal(env.request, job.text);
+});
+
+test('opening preview shows the actual positions after earlier steps without modifying the request', async () => {
+  const env = fixture();
+  const actions = [
+    { type: 'wall', a: [0, 0], b: [6, 0] },
+    { type: 'opening', kind: 'W', x: 3, y: 0, w: 2 },
+    { type: 'opening', kind: 'D', x: 3, y: 0, w: 1 },
+  ];
+  const preview = previewActions(actions, env.plan);
+  assert.equal(actions[2].x, 3);
+  assert.equal(env.plan.openings.length, 0);
+  assert.equal(preview[2].x, 4.55);
+  await applyActions(actions, env);
+  assert.deepEqual(preview.slice(1).map(a => [a.x, a.y]), env.result.plan.openings.map(o => o.slice(1, 3)));
+  assert.throws(() => previewActions(actions.slice(1), env.plan), /uygun duvar/);
+});
+
+test('a locked item accepts only color edits', async () => {
+  const env = fixture(), item = env.state.items[0];
+  item.lock = true;
+  const color = { type: 'recolor', uid: 1, color: '#ff9900' };
+  assert.match(await applyActions([color, { type: 'rotate', uid: 1, rot: 45 }], env), /kilitli/);
+  assert.equal(env.result, undefined);
+  assert.match(await applyActions([color], env), /1 işlem/);
+  assert.deepEqual(env.result.edits.get(item), { ...item, color: color.color });
 });
