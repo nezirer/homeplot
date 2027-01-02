@@ -1,3 +1,5 @@
+import { SWING_LIMIT } from './door-geo.js';
+
 // Optional per-opening appearance. Missing fields retain the original Homeplot appearance.
 export const DOOR_STYLES = { default: 'Varsayılan', flat: 'Düz', panel: 'Panelli', glazed: 'Camlı', sliding: 'Sürgülü', pocket: 'Cep sürgülü', double: 'Çift kanat', barn: 'Ahır kapısı' };
 export const WINDOW_STYLES = { default: 'Varsayılan', fixed: 'Sabit', multi: 'Çok bölmeli', tilt: 'Çift açılımlı', sliding: 'Sürgülü' };
@@ -11,7 +13,9 @@ export const HANDLE_HEX = { black: '#202124', silver: '#c3c6c8', brass: '#bb9651
 export function validOpeningStyle(style) {
   if (!style || typeof style !== 'object' || Array.isArray(style)) return false;
   const allowed = { sash: { closed: true, open: true, tilt: true }, door: DOOR_STYLES, window: WINDOW_STYLES, colour: COLOURS, frame: COLOURS, glass: GLASS, handle: HANDLES, hinge: HINGES, swing: SWINGS };
-  return Object.entries(style).every(([key, value]) => Object.hasOwn(allowed, key) && typeof value === 'string' && Object.hasOwn(allowed[key], value));
+  // open: how far a door stands open (degrees for a swinging leaf, percent for a sliding one)
+  return Object.entries(style).every(([key, value]) => (key === 'open' ? Number.isFinite(value) && value >= 0 && value <= SWING_LIMIT
+    : Object.hasOwn(allowed, key) && typeof value === 'string' && Object.hasOwn(allowed[key], value)));
 }
 
 // Reserve space between consecutive openings. Two leaves cannot share a pocket.

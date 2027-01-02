@@ -13,7 +13,7 @@ const $ = (s) => document.querySelector(s);
 // write and the AI API answer 401. Say so once, clearly, instead of failing silently: every same-origin 401 shows it.
 const AUTH_MSG = 'Bu sekme Homeplot\'a bağlı değil: Homeplot\'u başlatıcıdan aç ya da terminaldeki bağlantıyı kullan.';
 function notConnected() {
-  if ($('#authBanner')) return;
+  if ($('#authBanner') || $('#designStatus[data-state="auth"]')) return;
   const b = Object.assign(document.createElement('div'), { id: 'authBanner', role: 'alert' });
   const x = Object.assign(document.createElement('button'), { type: 'button', textContent: '✕', title: 'Kapat', ariaLabel: 'Kapat' });
   x.onclick = () => b.remove();
@@ -146,7 +146,7 @@ async function projectRenders(card, project) {
       index = i;
       image.alt = `${project.name} · Render ${i + 1}`;
       image.src = url(r);
-      $('#projectGalleryInfo').textContent = `${i + 1} / ${list.length} · ${r.w} × ${r.h} px`;
+      $('#projectGalleryInfo').textContent = `${r.ai ? 'AI görseli · ' : ''}${i + 1} / ${list.length} · ${r.w} × ${r.h} px`;
       prev.disabled = i === 0; next.disabled = i === list.length - 1;
       if (document.activeElement?.disabled) close.focus();
     }
@@ -166,7 +166,8 @@ async function projectRenders(card, project) {
   list.slice(0, 4).forEach((r, i) => {
     const b = document.createElement('button'), img = document.createElement('img');
     b.type = 'button'; b.setAttribute('aria-haspopup', 'dialog');
-    b.setAttribute('aria-label', `${project.name} · render ${i + 1} / ${list.length} görüntüle`);
+    b.setAttribute('aria-label', `${project.name} · ${r.ai ? 'AI görseli' : 'render'} ${i + 1} / ${list.length} görüntüle`);
+    if (r.ai) b.dataset.ai = 'AI';
     img.alt = ''; img.loading = 'lazy'; img.onerror = () => {
       if (img.src.startsWith('data:')) img.src = url(r);
       else b.remove();

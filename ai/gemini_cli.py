@@ -35,7 +35,8 @@ def args(exe, model=None):
             '--settings', _SETTINGS] + (['--model', model] if model else [])
 
 
-def run(prompt, cwd, cancelled, log, limit=1800, model=None):
+def run(prompt, cwd, cancelled, log, limit=1800, model=None, event=None):
+    on_event = event
     if not status()['available']:
         raise RuntimeError('Gemini CLI is not installed or does not support the required flags')
     log('agy headless in an isolated work folder (file tools only; no shell, web or MCP)')
@@ -47,6 +48,8 @@ def run(prompt, cwd, cancelled, log, limit=1800, model=None):
             event = json.loads(line)
         except ValueError:
             continue
+        if on_event and isinstance(event, dict):
+            on_event(event)
         if isinstance(event, dict) and event.get('event') == 'result' and isinstance(event.get('result'), dict):
             res = event['result']
             if res.get('status') and res.get('status') != 'SUCCESS':

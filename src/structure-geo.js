@@ -479,7 +479,7 @@ export function setOpening(plan, oi, { kind, sill, w, h, style, start, wallH = p
     }
     o[0] = kind; o.length = 7;
   }
-  if (style != null) o[7] = { ...o[7], ...style };
+  if (style != null) { o[7] = { ...o[7], ...style }; if (o[7].open === undefined) delete o[7].open; }
   if (sill != null) o[3] = sill;
   if (w != null) o[4] = w;
   if (h != null) o[5] = h;

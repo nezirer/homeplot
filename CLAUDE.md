@@ -62,20 +62,23 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
 | `dxf.js` / `dxf-plan.js` / `dxf-ui.js` | DXF import: ASCII DXF reader / wall, opening and room extraction into a plan (both pure, tested in Node) / the start screen's "CAD dosyasından (DXF)" fields (see DXF import) |
 | `usermodels.js` | User-added GLB models: validation/fit math (tested in Node) + server API (`/api/models`, lazy `modelMetadata`/`readModel`) and legacy IndexedDB reader (`legacyModels`) |
 | `photos-db.js` | Project photo server client (`/api/projects/<id>/photos`, `getPhoto`, `putPhoto`, `allPhotos`) and legacy IndexedDB reader (`legacyPhotos`) |
-| `design-storage.js` / `storage-migration.js` / `storage-settings.js` | SQLite design sync (`openDesign`, `saveQueue`, `memoryStore`, recovery journal & import unpacking) / legacy browser/file import (`offerMigration`, `transfer`) / Ayarlar → Veri ve Yedekleme UI |
+| `design-storage.js` / `storage-migration.js` / `storage-settings.js` | SQLite design sync (`openDesign`, `saveQueue`, `memoryStore`, recovery journal & import unpacking; `save-status.js` = the texts of the `#designStatus` strip under the header and the retry delays: a failed design or Yapı plan save is retried by itself, never after a 412 conflict) / legacy browser/file import (`offerMigration`, `transfer`) / Ayarlar → Veri ve Yedekleme UI |
 | `storage.py` / `storage_backup.py` | Unified user data home (`~/.homeplot/` or `HOMEPLOT_HOME`: `homeplot.db`, content-addressed `assets/`, `projects/`, AI `models/`, `jobs/`, `backups/`), sample `ev` seeding, one-time non-destructive legacy migration, and verified single-volume daily/manual/safety snapshots |
 | `reqparse.js` | Pure parser for the catalog-request box (name, `180 × 40 × 50` size, details); tested in Node |
 | `catalog.js` | `CATALOG` (built-in models: primitive builders), primitive kit, GLB loading (`loadModels`) |
 | `state.js` | Save format `VERSION` and `migrate()` steps (pure, tested in Node) |
 | `app.js` | Scene, walls/rooms/items, UI, notes, catalog panel, requests |
 | `products.js`, `shoplist.js` | Item product info (`link`, `price`, `brand`; unset → the CATALOG entry's own `link/price/brand`) and the 📋 Liste shopping list (pure logic in `shoplist.js`): brand, unit price (`parsePrice`: `12.500`, `12.500,50`) and link are edited inline in the list for every item of a row; print = its own `@media print` layout (A4, tick boxes, empty columns dropped; `document.title` = PDF name) |
-| `variants.js` / `variants-ui.js` | Design variants: storage (pure, tested in Node) / header switcher and compare overlay |
-| `app.js` UI chrome | Header (one row from 761 px): 🏠 Projeler, `#brand` = `PLAN.name` (+ the project id chip for any project but `ev`), mode tabs, variants ▾, Geri al / İleri al, Liste, Ayarlar, ⋯ `#fileMenu` (Dışa aktar, İçe aktar, Sıfırla; keyboard menu). Icon+label buttons (`.ib`) drop the label below 1180 px. Overlays in `#view` share one layout: `#edgeTabs` = three tabs on the view's left edge at mid height, `#sideToggle` (sofa icon, "Katalog"), `#structToggle` ("Elemanlar") and `#aiToggle` ("Yapay zekâ"): each opens its own panel (`#tabCat` / `#tabStruct` / `#tabAi`) in the sidebar slot, the open one is dark and a click on it closes the sidebar (`setSide(hide, panel)`, `ev-noside` + `ev-sidetab`); they sit (= the sidebar's right edge when open; same spot when closed, also on the phone), and docked left panels start at 44 px to clear it; `#clearBadge` sits on the left; `#tools` is vertical beside `#mapCtl` on the right (Taşı, Duvar boya, Zemin, Not, Ölç, Yapı; hidden in Gez; Duvar boya in Plan paints the face on the clicked side of the nearest wall, `pickFace` in structure-geo.js, face 4 = right of the centre line, and draws painted faces as strips); `#mapCtl` provides reset view = fit the walls' box into the free area, zoom and labels; panels (`#selPanel`, `#structPanel`, tool popover `#toolOpts` for Duvar boya / Zemin / Ölç) open beside the controls; `#selPanel` moves left (`.left`) when the item is under it; the render studio (`#rpStudio`) is a centred modal with a blurred backdrop; phone (≤ 760 px): panels are a bottom sheet. Hint bar text per mode + tool (`HINTS`, `TOOL_HINTS`); `flash()` returns to it. Gez on a touch screen (`pointer: coarse`, or any non-mouse pointer): one finger drags the view to look (no pointer lock), `#walkPad` (▲ ◀ ▼ ▶, held = WASD keys, so speed and ⚙ collisions apply). The Yapı elemanları panel is built by `struct-tab.js` (see Yapı tool). A catalog card clicked/tapped (not dragged) lands on `freeSpot()` near the view centre. Zemin's floor list opens beside the tools. Phone: Katalog closed = the view takes the full height; Ürün listesi is a card list; Ayarlar tabs wrap. A skip link (`#skipTools`, first Tab) jumps to the view tools. Room labels drop their m² line when they would overlap (`declutterLabels`), light in the evening (`body.eve`). Variant compare (Karşılaştır) has a Plan / 3D / Gez picker for each side's camera |
+| `variants.js` / `variants-ui.js` | Design variants: storage (pure, tested in Node) / header switcher and the Karşılaştır button |
+| `compare.js` / `compare-view.js` / `compare-diff.js` | Karşılaştır overlay (before/after divider or side by side, differences list, image export, Bunu kullan) / its 3D side: a detached scene copy per design (`app.js` `compareHost.scenes`), one shared camera per view mode, drawn with the app's renderer into a 2D canvas per side (AO once the camera rests); the main loop rests meanwhile / what differs between two designs (pure, tested in Node). It never saves; a new group or overlay added to the scene must be in `copyScene`'s `groups` to show in it |
+| `app.js` UI chrome | Header (one row from 761 px): 🏠 Projeler, `#brand` = `PLAN.name` (+ the project id chip for any project but `ev`), mode tabs, variants ▾, Geri al / İleri al, Liste, Ayarlar, ⋯ `#fileMenu` (Dışa aktar, İçe aktar, Sıfırla; keyboard menu). Icon+label buttons (`.ib`) drop the label below 1180 px. Overlays in `#view` share one layout: `#edgeTabs` = three tabs on the view's left edge at mid height, `#sideToggle` (sofa icon, "Katalog"), `#structToggle` ("Elemanlar") and `#aiToggle` ("Yapay zekâ"): each opens its own panel (`#tabCat` / `#tabStruct` / `#tabAi`) in the sidebar slot, the open one is dark and a click on it closes the sidebar (`setSide(hide, panel)`, `ev-noside` + `ev-sidetab`); they sit (= the sidebar's right edge when open; same spot when closed, also on the phone), and docked left panels start at 44 px to clear it; `#clearBadge` sits on the left; `#tools` is vertical beside `#mapCtl` on the right (Taşı, Duvar boya, Zemin, Not, Ölç, Yapı; hidden in Gez; Duvar boya in Plan paints the face on the clicked side of the nearest wall, `pickFace` in structure-geo.js, face 4 = right of the centre line, and draws painted faces as strips); `#mapCtl` provides reset view = fit the walls' box into the free area, zoom and labels; panels (`#selPanel`, `#structPanel`, tool popover `#toolOpts` for Duvar boya / Zemin / Ölç) open beside the controls; `#selPanel` moves left (`.left`) when the item is under it; the render studio (`#rpStudio`) is a centred modal with a blurred backdrop; phone (≤ 760 px): panels are a bottom sheet. Hint bar `#hint`: one line of about four key-cap items for mode + tool + selection (`hints.js`, tested; items that do not fit are dropped from the end) and a `?` button to the full list in Yardım; a `flash()` message wraps in full, is the only thing announced to screen readers, then the items return. On a phone only messages and a 4 s peek after a tool switch show. A new shortcut gets a line in `shortcuts()` (and in `hintItems()` if it belongs on the bar). Gez on a touch screen (`pointer: coarse`, or any non-mouse pointer): one finger drags the view to look (no pointer lock), `#walkPad` (▲ ◀ ▼ ▶, held = WASD keys, so speed and ⚙ collisions apply). Gez height `#eyeCtl` (bottom right, beside `#walkPad` on touch): ▲ ▼ held = keys R / F, the live height, "Normal" (G) = back to `ev-eye`; walking keeps the chosen height, clamped between 0.4 m and 10 cm under the ceiling / lintel / drop above (`eye-height.js`, tested; dips under a low spot and comes back); a height set by a saved view stays exact until the user walks or changes it. The Yapı elemanları panel is built by `struct-tab.js` (see Yapı tool). A catalog card clicked/tapped (not dragged) lands on `freeSpot()` near the view centre. Zemin's floor list opens beside the tools. Phone: Katalog closed = the view takes the full height; Ürün listesi is a card list; Ayarlar tabs wrap. A skip link (`#skipTools`, first Tab) jumps to the view tools. Room labels drop their m² line when they would overlap (`declutterLabels`), light in the evening (`body.eve`). |
+| `doors.js` / `door-geo.js` | Door leaves: open / close (Gez crosshair + click or `O`, tap, 3D click), animation, floor arc / pure geometry (leaf pose, collision, max angle, plan symbol; tested in Node). See Doors |
 | `measure.js` | Ölç tool, wall distances of the selected item, door/passage clearance check (`measure.update()` each frame) |
 | `structure.js` / `structure-geo.js` | Yapı tool (plan mode): drag walls / doors / windows, wall thickness, draw / delete a wall, delete an opening; writes `plan.json` via the project API / pure geometry (moveWall, setThickness, moveOpening, addWall, deleteWall, itemsOnWall, snapToWall, pick; tested in Node) |
 | `rooms-geo.js` / `structure-draw.js` | Rooms from walls (`roomsFromWalls`, `addMissingRooms`, `roomsAfterDraw`) / Duvar çiz state (closing, outer/inner thickness, typed length); both pure, tested in `tests/rooms-geo.test.mjs` |
 | `measure-geo.js` | Pure plan geometry for it (footprints, overlap, zones, snapping, `freeSpot` for a clicked/tapped catalog card: inside one room, clear of walls, items and door zones; tested in Node) |
 | `dialogs.js` | File pickers (`filePickers()`: a `<label>` around a hidden `input[type=file]` gets tabindex 0, role button, Enter/Space = `input.click()`, focus ring `label[data-fp]`; every chosen file is announced in a polite `.sr-only` live region; a new picker = label + hidden input, or a drop zone with its own `tabindex` + Enter/Space handler), modal windows (`modals()`: focus in on open, Tab trapped, focus back to the opener on close, driven by `hidden`), shortcut labels (`MOD`, `kbd()`, `data-kbd` / `data-kbd-title`: ⌘ on Apple, Ctrl elsewhere), Turkish form validation messages (`invalid` events, `data-msg-missing`) |
+| `hints.js` | Hint bar items per context and the full shortcut list (pure, tested in Node) |
 | `help.js` | "Yardım" window: `SECTIONS` = `[title, paragraphs, image?]`, image = `IMG(file, w, h, alt)` from `assets/help/*.webp` (640 px wide, lazy, width/height set, shrinks with the window; three are animated WebP built from CDP screenshots of project `ev`). Static text via `textContent` |
 | `tour.js` | Guided tour (`STEPS`, pure `visibleSteps`; tested in Node): ring + popover (role=dialog, Geri / İleri / Bitir, Esc closes, bottom sheet ≤ 760 px) over real UI, steps whose target is hidden are skipped; never writes the design. `offerTour()` (called by start.js after the editor loads) shows a centred welcome `<dialog>` `#tourPrompt` once (`ev-tour-done`); help.js's "Turu başlat" (editor only) starts it any time |
 | `render.js` | Render gallery panel (📸): path tracer in its own modal, saved viewpoints (`state.views`), lighting (`state.renderLight`) |
@@ -120,14 +123,14 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
 - `Sıfırla` rebuilds from `DEFAULT_ITEMS` but keeps notes and requests. İçe aktar asks first and keeps them when the file has none (`importDesign`).
 - The `notlar.md`/`istekler.md` mirror is written after every save and undo/redo when its text changed; an empty list only
   once that tab knew a non-empty one (a browser without the house's notes never wipes the file).
-- Design variants (`variants.js` store, `variants-ui.js` header ▾ menu + Karşılaştır overlay): index `ev-variants` =
+- Design variants (`variants.js` store, `variants-ui.js` header ▾ menu, `compare.js` Karşılaştır overlay): index `ev-variants` =
   `{ active, prev?, list: [{ id, name }] }`. Variant `main` is the original `ev-tasarim-v1` key; the others live under
   `ev-tasarim-v1:<id>`. No index = only `main`, exactly as before. **Notes and requests belong to the house:** only the
   `ev-tasarim-v1` save holds them; other variants are stored without them and read/write them there. Deleting `main`
   promotes the next variant into `ev-tasarim-v1`. Any other field (views, site, …) is per variant and kept as is.
   Read/write the design through `variants.read()/write()`, never `localStorage` `ev-tasarim-v1` directly.
 - Preferences (⚙ Ayarlar, per browser; `#setModal` sits at body level (the start screen opens it too) and is a two-pane window: `role=tablist` categories Görünüm/Düzenleme/Gez/Render/Genel/Yapay zekâ (the AI pane is server-side config, see below, and handles its own "Varsayılanlara dön", which never removes the key), last one in `ev-settab`; each control has `data-def` = default and a `<small id=…Help>` line wired with `aria-describedby` and the pane's "Varsayılanlara dön" sets it and dispatches `change`, so new settings need `data-def`): `ev-settab`, `ev-quality`, `ev-lowwalls` (also `#lowBtn` "Yarım duvar" above Notlar in 3D, key H), `ev-snap` (grid step, m), `ev-livereload`, `ev-clearance` (Geçiş kontrolü),
-  `ev-labels` (also the map overlay button), `ev-area`, `ev-pins`, `ev-shadows` (Gerçekçi only), `ev-hint`, `ev-tour-done` (set once the guided tour was answered or finished; no UI), `ev-collide` (Gez), `ev-mouse` (low/normal/high), `ev-speed` (Gez walking factor 0.6/1/1.6), `ev-eye` (Gez eye height 1.2-1.8 m; both read at module start into `WALK` in app.js),
+  `ev-labels` (also the map overlay button), `ev-area`, `ev-pins`, `ev-shadows` (Gerçekçi only), `ev-hint`, `ev-tour-done` (set once the guided tour was answered or finished; no UI), `ev-collide` (Gez), `ev-mouse` (low/normal/high), `ev-speed` (Gez walking factor 0.6/1/1.6), `ev-eye` (Gez normal eye height 1.2-1.8 m; both read at module start into `WALK` in app.js; the live height is changed in Gez by `#eyeCtl`, see UI chrome, and is not stored),
   `ev-lang` (UI language, stored only: no translation yet), `ev-fov` (Gez → Görüş açısı), `ev-pt` (Render: max samples, scale, bounces), plus `ev-noside`
   and `ev-sidetab` from the left-edge tabs (`#sideToggle`, `#structToggle`). New app settings go in the ⚙ modal (`#setModal` in index.html).
 
@@ -186,17 +189,36 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
   `applyPlan` rounds every plan number to mm (`roundPlan`); item positions/sizes are rounded to mm too (`mm`, state.js).
 - `tests/fixtures/ev-plan.json` is a frozen copy of the sample `projects/ev/plan.json`; tests get it through `EV_PLAN`.
 
+## Doors (`doors.js`, `door-geo.js`)
+
+- `buildWalls` registers one rig per door (hinged, double, entrance, sliding, barn, pocket, balcony door) in `doorRigs`;
+  leaves are groups that `doors.js` poses, so opening a door never rebuilds walls. Leaf collision is `blocks()` (not in
+  `colliders`) and never traps: a walker a leaf moved onto may always step away; closing onto the walker is refused.
+- **Two states:** how far a door stands open by itself is plan data, `o[7].open` (degrees, or percent for sliding
+  leaves; Yapı panel). Opening / closing it while looking around is per browser tab (`sessionStorage`
+  `ev-doors:<project>`): no save, no undo, forgotten when `open` changes. Without either, a door looks as it always did
+  (hinged 90°, entrance and sliding closed, pocket open, plain balcony door open with no leaf drawn).
+- Plan and printed SVG draw `symbol()` polylines. Passage clearance (`doorSwings`) keeps the full swing (≥ 90°) of
+  interior hinged doors, whatever their current angle.
+
 ## Render (📸, `render.js`)
 
 - The camera button (bottom right, `#viewBR`) offers Anlık görüntü and Render. Render switches Plan to 3D and opens
   the centred studio (`#rpStudio`). It shows a raster camera preview, a gallery, light controls, window views and
   saved camera angles. The studio footer selects output quality and displays the dimensions and sample count.
   The studio suppresses the main view's frame loop and shortcuts until it closes.
-- Framing in the preview (`#rpStage`, pure maths in `frame-geo.js`, tested): drag = orbit (3D) / look (Gez), Shift or
-  right-drag = pan, wheel / pinch = dolly (3D) or field of view (Gez, 30-110), focused stage: arrows nudge 1.5 deg,
-  Shift+arrows pan, `+` `-` zoom, `0` or `#rpReset` (↺ Sıfırla) = back to the pose the studio opened with. It moves the
-  real active camera, so Render al and saved views use it; the main view KEEPS the adjusted camera when the studio
-  closes (same as "Kamerayı ayarla"; undo is ↺ before closing). Touch: one-finger drag, two-finger pinch.
+- Framing in the preview (`#rpStage`, pure maths in `frame-geo.js`, tested): drag = look (Gez, the scene follows the
+  pointer) / orbit (3D), Shift or right-drag = pan, wheel / pinch = walk (Gez) or dolly (3D). `#rpPad` = hold-to-repeat
+  buttons (Gez: walk, turn, height, "Dik çizgileri düzelt" = level the camera; 3D: orbit, closer); focused stage: arrows,
+  `+` `-`, W A S D, Q E, R F / PageUp PageDown, `0` or `#rpReset` = the pose the studio opened with. Gez moves stop at
+  walls and items (`collide` with app.js `blocked`, follows the ⚙ collision setting). It moves the real active camera,
+  so Render al and saved views use it; position and direction stay when the studio closes.
+  The Gez height does not: ✕ / Esc / backdrop put the walk camera back at the height it had when the studio opened;
+  "Kamerayı ayarla" and opening a saved Gez view keep the exact height.
+- Lens (`#rpLens`, presets Geniş 18 / Doğal 24 / Yakın 35 mm): 35 mm equivalent of the longer picture side. The studio
+  applies its own lens (per browser `ev-lens`, default 24) on open and gives the camera's former field of view back on
+  close (⚙ Gez → Görüş açısı is untouched). In 3D a lens change dollies to keep the subject size; Gez keeps the spot.
+  Saved views and "Bu kadrajı kullan" load their stored `fov`.
 - "Render al" opens a progress modal with its own WebGLRenderer and WebGLPathTracer, using a detached camera.
   The output preserves the main view's aspect ratio and uses the selected resolution. It saves automatically at
   the target sample count. "Bitir ve kaydet" saves as soon as at least one full sample is available. Vazgeç / Esc
@@ -211,8 +233,18 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
   navigation between renders.
 - Saved viewpoints: `state.views` (optional, max 24) `{ id, name, mode, pos, target, fov, zoom, thumb }`, thumb = 160 px JPEG
   data URL. Walk views store a point ahead as `target`.
+- Exposure (`exposure.js`, pure, tested): in Gez a daytime render is metered (a room lit through windows is several
+  stops darker than the sky). Preview: its own raster output; path tracer: the linear float buffer at 1, 2, 4 … samples
+  (the tone-mapped canvas would read noise as darkness); both aim at the same level. The stored `exposure` only counts at
+  night (blended by `dayWeight`), `trim` (the Pozlama slider, 0 by default) applies on top of both. Saved designs keep
+  their settings; their old daytime `exposure` is ignored. 3D renders are not metered (fixed `exposure + trim`).
+- Denoising (`denoise.js`): after `setScene` the raster renderer draws albedo, view normal and view position of the same
+  camera (glass hidden); an à-trous filter smooths picture / albedo and multiplies the albedo back, so textures and
+  mouldings stay sharp; a raster sun-shadow mask keeps sun-patch edges (only where the picture has a step too, the shadow
+  map leaks). It runs in `renderToCanvasCallback`, so the live view and the saved file are the denoised
+  picture; `pathTracer.target` (metering, accumulation) stays raw.
 - Lighting (`render-light.js`): `state.renderLight` is optional per variant and stores direct sun direction
-  (degrees clockwise from plan up), elevation, daylight power, exposure, lamp mode, lamp power and colour.
+  (degrees clockwise from plan up), elevation, daylight power, exposure, trim, lamp mode, lamp power and colour.
   Older `state.site` and `state.sky.evening` values drive the scene until the first lighting edit seeds the direct
   controls. In the path tracer the HDRI is rotated to the selected sun direction.
 - Path-tracer colours: `rgbaColors(scene)` (catalog.js) turns RGB vertex-colour attributes (GLB `COLOR_0`, PUFF stripes) into RGBA
@@ -346,6 +378,11 @@ Design: `ARCHITECTURE.md` → AI runners; HTTP: `docs/API.md` → AI jobs.
   one outlined, and disable Oluştur. Row % = `rel` (against the image's smallest m/px), so the largest row % is the warning's %.
   Server: `check_scale` (same rules, 400), `{{SCALE}}` in the prompt, `plan_scale_warnings` after the plan (log only). Footer of `#calib` has a
   fixed height so a tap never resizes the stage under the finger.
+- `photo-from-render` ("AI ile fotoğraf" in the render studio; `ai/photo.py`, `src/ai-photo.js`, pure parts in
+  `ai-ui-logic.js`; test `tests/ai-photo.test.mjs` with `tests/fixtures/ai/fake-image-cli.mjs`): only runners that can
+  generate images (`capability()`, served as `GET /api/ai` `photo`; never Claude Code). The picture lands in
+  `renders/` with `ai: { runner, model, ref }` in its camera sidecar; a reference taken for it has `ref: true` and is
+  hidden from the gallery. Keep those keys when touching sidecars. Never run a real job in tests.
 - Claude Code workflows: `glb` (below) and `plan` (`.claude/workflows/plan.js`: floor-plan images → new project).
 - Never run a real paid job in tests; never save a key into the real config.
 
