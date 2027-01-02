@@ -10,7 +10,7 @@ const polygon = (points, attrs) => `<polygon points="${points.map(pt).join(' ')}
 const line = ([x, y], [u, v], attrs = '') => `<line x1="${x}" y1="${-y}" x2="${u}" y2="${-v}" ${attrs}/>`;
 const label = (text, x, y, extra = '') => `<text x="${x}" y="${-y}" ${extra}>${escapeXml(text)}</text>`;
 
-export function planSheet(plan, items, dimensions = [], swings = []) {
+export function planSheet(plan, items, dimensions = [], doors = []) { // doors: door-geo.js symbol() polylines
   const walls = plan.faceWalls.map(frame), solid = plan.faceWalls.filter((_, i) => walls[i].L > 0);
   // each wall's ends with its joints closed (as in 3D), as distances along its face line
   const ends = new Map(buildWalls({ ...plan, faceWalls: solid }).map((w, i) => {
@@ -24,7 +24,7 @@ export function planSheet(plan, items, dimensions = [], swings = []) {
   const xs = bounds.map(([x]) => x), ys = bounds.map(([, y]) => y);
   const left = Math.min(...xs) - 0.65, top = -Math.max(...ys) - 0.9;
   const width = Math.max(4, Math.max(...xs) - left + 0.65), height = -Math.min(...ys) - top + 0.7;
-  const doors = plan.openings.map((o) => hostWall(plan, o));
+  const hosts = plan.openings.map((o) => hostWall(plan, o));
   const layers = [];
   for (const [ri, [name, , pts]] of plan.rooms.entries()) {
     const poly = Array.from({ length: pts.length / 2 }, (_, i) => pts.slice(i * 2, i * 2 + 2));
@@ -37,7 +37,7 @@ export function planSheet(plan, items, dimensions = [], swings = []) {
     if (!(f.L > 0)) return;
     const at = (a, off) => [f.x1 + f.ux * a + f.nx * off, f.y1 + f.uy * a + f.ny * off];
     const block = (a, b) => { if (b > a) layers.push(polygon([at(a, 0), at(b, 0), at(b, f.t), at(a, f.t)], 'fill="#23282c"')); };
-    const gaps = plan.openings.flatMap((o, i) => doors[i] === wi ? [{ o, a: local(f, o[1], o[2]).along }] : []).sort((x, y) => x.a - y.a);
+    const gaps = plan.openings.flatMap((o, i) => hosts[i] === wi ? [{ o, a: local(f, o[1], o[2]).along }] : []).sort((x, y) => x.a - y.a);
     const [from, to] = ends.get(wi);
     let start = from;
     for (const { o, a } of gaps) {
@@ -51,12 +51,8 @@ export function planSheet(plan, items, dimensions = [], swings = []) {
     const [x, y] = at(f.L / 2, f.t + 0.14);
     layers.push(label(`${Math.round(f.L * 100)} cm`, x, y, 'text-anchor="middle" font-size=".11" fill="#36536a"'));
   });
-  for (const { hx, hy, cx, cy, ox, oy, r } of swings) {
-    const closed = [hx + cx * r, hy + cy * r], open = [hx + ox * r, hy + oy * r];
-    layers.push(line([hx, hy], open, 'stroke="#34444d"'));
-    // SVG y is down, so its sweep sign is the opposite of the plan's.
-    const sweep = cx * oy - cy * ox < 0 ? 1 : 0;
-    layers.push(`<path d="M ${pt(closed)} A ${r} ${r} 0 0 ${sweep} ${pt(open)}" fill="none" stroke="#34444d"/>`);
+  for (const { pts, dash } of doors) {
+    layers.push(`<polyline points="${pts.map(pt).join(' ')}" fill="none" stroke="${dash ? '#c9ced1' : '#34444d'}"${dash ? ' stroke-dasharray=".07 .05"' : ''}/>`);
   }
   for (const item of items) {
     layers.push(polygon(footprint(item), 'fill="#95adbc" fill-opacity=".36" stroke="#557180"'));
