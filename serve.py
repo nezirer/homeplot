@@ -23,10 +23,10 @@ from ai import files as project_files
 if sys.version_info < (3, 9):
     sys.exit('Homeplot needs Python 3.9 or newer (this is %d.%d): https://www.python.org/downloads/' % sys.version_info[:2])
 
-import base64, errno, hashlib, hmac, http.server, json, os, re, secrets, shutil, signal, socketserver, tempfile, time
+import base64, errno, hashlib, hmac, http.server, json, os, re, secrets, shutil, signal, socket, socketserver, tempfile, time
 import urllib.parse, urllib.request, webbrowser
 
-from ai import claude_code as ai_claude, config as ai_config, jobs as ai_jobs, photo as ai_photo, sandbox
+from ai import chat, claude_code as ai_claude, config as ai_config, jobs as ai_jobs, photo as ai_photo, sandbox
 from ai.files import lock_for, project_lock, write_atomic  # shared with ai/jobs.py: one lock per project for every plan write
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -547,7 +547,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if value is None:
                 raise ValueError()
             return value
-        except ValueError:
+        except (ValueError, RecursionError):
             self.send_error(400, 'bad json')
             return None
 
@@ -642,6 +642,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if path == '/__homeplot':  # marker: a second start checks that the port is really Homeplot's
             return self.send_json(200, {'app': 'homeplot'})
+        if path == '/api/chat/scope':
+            try:
+                return self.send_json(200, {'scope': chat.scope(*chat.settings({}))})
+            except ai_jobs.Unavailable as e:
+                return self.send_error(409, str(e))
         if path == '/api/ai':
             return self.send_json(200, self.ai_status())
         if path == '/api/jobs':
@@ -791,9 +796,33 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_response(204)
         self.end_headers()
 
+    def chat_disconnected(self):
+        # The request body has been consumed. Peek for EOF without reading any pipelined request.
+        try:
+            return not self.connection.recv(1, socket.MSG_PEEK | socket.MSG_DONTWAIT)
+        except BlockingIOError:
+            return False
+        except OSError:
+            return True
+
     @storage_routes
     def do_POST(self):
         path = self.path.split('?')[0]
+        if path in ('/api/chat', '/api/chat/image'):
+            body = self.read_json(12 * 1024 * 1024)
+            if body is None:
+                return
+            try:
+                result = chat.request(body, path == '/api/chat/image', self.chat_disconnected)
+            except ai_jobs.BadInput as e:
+                return self.send_error(400, str(e))
+            except ai_jobs.Unavailable as e:
+                return self.send_error(409, str(e))
+            except chat.ChatError as e:
+                if self.chat_disconnected():
+                    return
+                return self.send_error(502, str(e))
+            return self.send_json(200, result)
         if path == '/api/jobs':
             body = self.read_json(JOBS_MAX)
             if body is None:

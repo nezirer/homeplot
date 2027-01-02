@@ -46,7 +46,9 @@ import { footprint, labelPoint, freeSpot, passageZones, pointInPoly } from './me
 import { clampEye, eyeText, EYE_RATE } from './eye-height.js';
 import { initRender } from './render.js';
 import { isActive, requestStatus, runnerStatus, RUNNERS } from './ai-ui-logic.js';
-import { initAI, onInfo, openSettings, cancel as cancelJob, drawRequest, modelRequestJobs, requestRunner, drawingOptions } from './ai-ui.js';
+import { initChat } from './chat-ui.js';
+import { chatContext, tools, applyActions, previewActions } from './chat-tools.js';
+import { initAI, startJob, onInfo, openSettings, cancel as cancelJob, drawRequest, modelRequestJobs, requestRunner, drawingOptions } from './ai-ui.js';
 import { modals, MOD, ask, overlayOpen } from './dialogs.js';
 
 const $ = (s) => document.querySelector(s);
@@ -2753,6 +2755,44 @@ structure.init({ hint: () => updateHint(), scene, renderer, PLAN, PLAN_ETAG, PRO
     syncSel();
     if (!preview) save(false);
   } });
+function applyChatDesign({ edits, added, paint, flooring }) {
+  const changed = [];
+  for (const [original, edit] of edits) changed.push(Object.assign(original, edit));
+  for (const data of added) {
+    const item = newItem(data);
+    state.items.push(item);
+    changed.push(item);
+  }
+  Object.assign(state.paint, paint);
+  for (const [ri, name] of Object.entries(flooring)) {
+    state.floors[ri] = FLOORS[name].k === 'stone' ? stoneSpec(name, 'floorStone') : name;
+  }
+  save();
+  if (Object.keys(paint).length) buildWalls();
+  for (const ri of Object.keys(flooring)) roomMeshes[ri].material = floorTexture(state.floors[ri]);
+  changed.forEach(buildItem);
+  if (changed.length) {
+    if (mode === 3) buildItemColliders();
+    select(changed.at(-1).uid);
+  }
+  invalidate();
+  if (saveProblem) throw new Error(saveProblem);
+}
+
+const chatEnv = () => ({ project: PROJECT, variant: variants.active(), plan: PLAN, walls: WALLS,
+  state, selected, catalog: CATALOG, floors: Object.keys(FLOORS), props, locked: isLocked, wallSnap });
+initChat({
+  tools,
+  context: () => chatContext(chatEnv()),
+  revision: () => JSON.stringify([variants.active(), PLAN, lastSaved]),
+  preview: actions => previewActions(actions, PLAN),
+  async apply(actions) {
+    if (drag || R.on || R.studio || structure.editing()) return 'Önce açık düzenlemeyi bitir.';
+    if (saveProblem || keepKeys.has(variants.key())) return 'Kayıt sorunu nedeniyle uygulanamadı.';
+    return applyActions(actions, { ...chatEnv(), design: applyChatDesign, structure: structure.applyChatPlan,
+      generate: (text) => startJob('model-from-request', { text }, { project: PROJECT, showJobs: false }) });
+  },
+});
 resize();
 fitPlan(); fit3D();
 setMode(1);

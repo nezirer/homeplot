@@ -110,6 +110,39 @@ plan change. The page polls it while live reload is enabled. Without `?p`, every
   scripts) is fine.
 - Then the access token (above): 401 without it.
 
+## Design chat
+
+All chat endpoints require the access token. Both POST endpoints accept JSON up to 12 MiB and run synchronously.
+An optional `image` must be a base64 JPEG, PNG or WebP data URL (7 MiB decoded maximum).
+Homeplot sends the supplied content to the selected runner. Include only the necessary project data.
+Homeplot does not save a transcript or modify projects. CLI tools and providers may retain their own history.
+
+- `GET /api/chat/scope` returns `{scope:string}`, an opaque identifier for the current runner and
+  API settings, valid for the lifetime of this server process. Separate conversation history by scope.
+  Pass the optional `scope` field on both POST endpoints to reject changed destinations before dispatch
+  (409). Per-request model overrides require an unscoped request with independent history.
+- `POST /api/chat` accepts `{messages:[{role,content}],context:{...},tools:string,image?}`
+  and returns `{reply:string,actions:object[]}`. Send 1–100 nonempty text messages with roles
+  `user` or `assistant`, ending with the user. The attachment belongs to that last message.
+  Vision support depends on the selected model. The frontend supplies action instructions and schema
+  as plain text in `tools`. The server checks the JSON envelope and never executes actions or code.
+  Treat results as untrusted. Render replies as text and validate each action against a local allowlist,
+  including argument types, bounds and permissions, before applying it.
+- `POST /api/chat/image` accepts `{prompt:string,image?}` and returns `{image:dataURL}`.
+  Requires the API runner with an OpenAI-compatible Images API. Without an image it calls
+  `/images/generations` with JSON. With an image it calls `/images/edits` with multipart form data.
+  The provider must return `data[0].b64_json` as PNG up to 7 MiB. Remote URLs are never fetched.
+  CLI runners, Anthropic and chat-only endpoints cannot generate or edit images here.
+
+Optional `runner` and `model` fields override settings for one request. Chat uses the configured runner
+or, when unset, the configured API then the first available CLI (`claude-code`, `codex`, `gemini`).
+API chat uses the saved model. CLI chat uses the CLI default unless overridden and runs in a temporary
+directory with command tools disabled. Client disconnects cancel the local CLI process.
+Remote API requests already dispatched may still finish and incur charges. Image requests use a saved `gpt-image-*` model or default to
+`gpt-image-1`. Supply `model` for other compatible image models. No retry on another runner.
+Errors return `{error:string}` with 400 for invalid input, 401/403 for access checks, 409 for unavailable
+configuration, 413 for oversized requests or 502 for runner failures and malformed responses.
+
 ## AI jobs
 
 Design: `ARCHITECTURE.md` → AI runners. Code: `ai/` (`config.py` keys and settings, `providers.py` model APIs,
