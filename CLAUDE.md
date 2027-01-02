@@ -346,6 +346,11 @@ Design: `ARCHITECTURE.md` → AI runners; HTTP: `docs/API.md` → AI jobs.
   one outlined, and disable Oluştur. Row % = `rel` (against the image's smallest m/px), so the largest row % is the warning's %.
   Server: `check_scale` (same rules, 400), `{{SCALE}}` in the prompt, `plan_scale_warnings` after the plan (log only). Footer of `#calib` has a
   fixed height so a tap never resizes the stage under the finger.
+- `photo-from-render` ("AI ile fotoğraf" in the render studio; `ai/photo.py`, `src/ai-photo.js`, pure parts in
+  `ai-ui-logic.js`; test `tests/ai-photo.test.mjs` with `tests/fixtures/ai/fake-image-cli.mjs`): only runners that can
+  generate images (`capability()`, served as `GET /api/ai` `photo`; never Claude Code). The picture lands in
+  `renders/` with `ai: { runner, model, ref }` in its camera sidecar; a reference taken for it has `ref: true` and is
+  hidden from the gallery. Keep those keys when touching sidecars. Never run a real job in tests.
 - Claude Code workflows: `glb` (below) and `plan` (`.claude/workflows/plan.js`: floor-plan images → new project).
 - Never run a real paid job in tests; never save a key into the real config.
 

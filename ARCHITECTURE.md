@@ -109,6 +109,10 @@ written. A job can run on one of four **runners**:
 | `plan-from-image` | floor-plan image(s), project name, optional known measure (e.g. "entrance door 90 cm") | new `projects/<id>/plan.json` (`valid_plan` + geometry check `tools/check-plan.mjs`) | API, Claude Code, Codex, Gemini |
 | `model-from-request` | catalog request id (`notlar/istekler.md`) or text + photos, w × d × h | one source file → built in the node permission sandbox → meta whitelist, scaled to its catalog size → photo review when references exist (0–2 rounds, default 1, headless Chrome render beside the photos, corrected source rebuilt the same way) → the server installs `models/src/<id>.mjs`, `models/<id>.glb`, the `models.json` entry | API, Claude Code, Codex, Gemini (all need Node 22+) |
 | `fix-notes` | the project's open notes (+ photos) | an edited copy of the project's `plan.json` (no code changes: those need an interactive `claude`) | Claude Code, Codex, Gemini |
+| `photo-from-render` | one picture of a camera angle + design facts and wishes (untrusted data in the prompt) | one JPEG/PNG (signature, dimensions, size) added to the render gallery, marked `ai` in its camera file | only runners that can generate images: Codex, Gemini (agy), OpenAI / Gemini image API (`ai/photo.py` `capability`) |
+
+`photo-from-render` uses the same work folder and flags as the other jobs (no extra permissions). The picture is made by
+the CLI's own image tool, which stores it in the CLI's data folder; the server reads that one file by the run's id.
 
 ### Keys and safety
 
