@@ -1296,7 +1296,7 @@ new ResizeObserver(() => { resize(); refit(); }).observe(view);
 // ---------- render studio (render.js): full-screen overlay, path tracer, saved viewpoints, daylight ----------
 const R = initRender({ renderer, scene, sun, noteGroup, labelR, $, flash, getMode: () => mode, setMode, activeCam, activeCtl, walkCam,
   getState: () => state, save, renderFrame, syncSel, CX, CZ, blocked, project: PROJECT, variants, ceilGroup, photoDB: KEYS.photos, invalidate,
-  overlays: () => [selBox, handles, scene.getObjectByName('measure')] });
+  clearDoorMark: () => aimDoor(null), overlays: () => [selBox, handles, scene.getObjectByName('measure')] });
 new MutationObserver(applyWallHeight).observe($('#rpStudio'), { attributes: true, attributeFilter: ['hidden'] });
 
 // ---------- pointer: select / drag / paint ----------
@@ -1845,6 +1845,7 @@ function buildUI() {
   initFileMenu(); initWalkPad();
   $('#skipTools').onclick = (e) => { e.preventDefault(); (mode === 3 ? $('#mapCtl button, .tabs button') : $('#tools button.on') || $('#tools button'))?.focus(); };
   $('#shot').onclick = () => { // render and read back in the same task, so no preserveDrawingBuffer is needed
+    aimDoor(null); // without the floor arc of an aimed door
     renderFrame();
     renderer.domElement.toBlob((b) => downloadBlob(`ev-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.png`, b), 'image/png');
   };

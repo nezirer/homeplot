@@ -517,7 +517,7 @@ export function initRender(ctx) {
   // Closing the studio must not leave Gez at the framing's height: only "Kamerayı ayarla" and a saved Gez view keep it.
   let walkY = 0;
   function openStudio(open, keepHeight) {
-    if (open) walkY = ctx.walkCam.position.y;
+    if (open) { walkY = ctx.walkCam.position.y; ctx.clearDoorMark(); } // the floor arc of an aimed door is not part of the picture
     else if (!keepHeight || getMode() !== 3) ctx.walkCam.position.y = walkY;
     studio.hidden = !open;
     $('#ptBtn').classList.toggle('on', open);
