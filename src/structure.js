@@ -359,14 +359,21 @@ function apply(p) {
   if (sel?.wall >= A.PLAN.faceWalls.length || sel?.opening >= A.OPENINGS.length || sel?.room >= A.PLAN.rooms.length) sel = null;
   refresh();
 }
-function commit(p, items = [], extra = {}) {
+export const editing = () => !!(drag || drawing || roomDraw || placing);
+export function applyChatPlan({ plan: next, copies }) {
+  if (conflicted || editing()) throw new Error('Yapı düzenlemesi şu anda kullanılamıyor.');
+  if (!commit(next, [], {}, copies)) throw new Error('Plan elektrik elemanlarıyla çakışıyor.');
+}
+function commit(p, items = [], extra = {}, copies = []) {
   if (!p) { refresh(); return; }
   if (extra.del == null && !extra.carryMeta && JSON.stringify(p.openings) !== JSON.stringify(plan().openings)
       && !checkFittings(plan(), p, A.electricalPolys())) {
     if (sel?.opening >= A.OPENINGS.length) sel = null;
     refresh(); return;
   }
+  if (copies.length) A.designCopy('floors', copies);
   saveNote = ''; record({ p: snap(), items, ...extra }); apply(p); scheduleSave(); A.syncUndo();
+  return true;
 }
 const UNDO_KEY = (globalThis.navigator && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)) ? '⌘Z' : 'Ctrl+Z';
 let saveNote = ''; // what the last edit did, repeated by the save's flash so "Yapı kaydedildi" does not hide it
@@ -391,8 +398,12 @@ function step(from, to, sign) { // items keep deltas, not positions, so later Ta
     return !m ? false : now?.type === m.type && (!m.electrical || (valid.has(uid) && m.host >= 0 && hostedElectrical(current, m.host, all.active).includes(uid)));
   }).map(([uid]) => uid));
   if (removed) {
-    const found = electricalOn(e.del ?? next.faceWalls.length, current, all);
-    if (found.active.length || found.inactive.length) return wallBlocked(e.del ?? next.faceWalls.length, all);
+    // A single chat edit can append several walls. Undo must check each one.
+    for (let wi = e.del ?? next.faceWalls.length; wi < current.faceWalls.length; wi++) {
+      const found = electricalOn(wi, current, all);
+      if (found.active.length || found.inactive.length) return wallBlocked(wi, all);
+      if (e.del != null) break;
+    }
   } else if (next.faceWalls.length === current.faceWalls.length) {
     const moves = checkFittings(current, next, all);
     if (!moves) return;
