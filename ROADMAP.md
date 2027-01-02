@@ -1,172 +1,199 @@
-# Roadmap
+# Homeplot roadmap
 
-Where Homeplot is and where it is going. When you finish an item, move it to "Done" in the same commit.
+[Available on main](#available-on-main) · [In progress](#in-progress) · [Next](#next-v02) · [Technical risks](#technical-risks) · [Later](#later-v03)
 
-## Done (v0.1)
+Checked against `main` at `be29423` on 2 January 2027. A check mark means the work is in
+`main`. Release packaging, live provider checks and website deployment are tracked separately.
+Move completed tasks here in the same commit as their implementation.
 
-- **Guided tour**: 7-step ring-and-popover walkthrough of the main UI (`src/tour.js`), offered once on the first visit and
+## Available on main
+
+### Documentation and demo
+
+- [x] **Multilingual introduction** — [English](README.md), [Türkçe](README.tr.md),
+  [简体中文](README.zh-CN.md) and [Français](README.fr.md), plus the [technical guide](docs/GUIDE.md).
+- [x] **Product tour** — A [40-second video](docs/img/homeplot-tour.mp4) and animated preview show
+  the design workflow and five matching pairs of 3D views and AI renders. The English labels are for the demo.
+- [x] **Website draft** — The [landing page source](docs/index.html) and illustrations are in the repository.
+
+### AI workflows and local safeguards
+
+- [x] **Background jobs** — Claude Code, Codex, Gemini via Antigravity and model APIs, with local settings,
+  job progress and history. Available actions depend on the selected provider.
+- [x] **Floor plan from an image** — Mark known distances to calibrate the image, check for inconsistent
+  measurements and validate the generated plan before creating the project.
+- [x] **Furniture from a request** — Turn dimensions, photos and a description into a catalog model.
+- [x] **Apply notes** — CLI runners edit a copy of the plan. The server validates changes, keeps the
+  previous plan and supports undo while the saved result is still current.
+- [x] **Local server access** — Host and Origin checks, plus token protection for API access and writes.
+- [x] **Generated model builds** — Node permissions, restricted imports, minimal subprocess environments,
+  timeouts and output limits. See [the architecture](ARCHITECTURE.md) for the scope of these controls.
+
+### Editor and projects
+
+- [x] **Contextual shortcuts** — The hint bar follows the active tool and selection. Help lists the full shortcuts.
+- [x] **Walk height** — Adjust eye level while walking, reset it and duck automatically under low ceilings.
+- [x] **Save feedback** — Show pending and failed saves. Retry transient failures automatically and
+  stop on revision conflicts so users can review their changes.
+- [x] **Guided tour**: 7-step ring-and-popover walkthrough of the main UI (`src/tour.js`), offered once on the first visit and
   restartable from Yardım ("Turu başlat").
-- **Help reference**: every help topic has a short rewritten text and a screenshot; three are animated WebP
+- [x] **Help reference**: every help topic has a short rewritten text and a screenshot; three are animated WebP
   (views, dragging a wall, placing furniture). Images live in `assets/help/` (≤ 30 KB each, 640 px).
-- **Home model**: walls at real thickness, doors with swing that open and close (plan symbol with arc,
+- [x] **Home model**: walls at real thickness, doors with swing that open and close (plan symbol with arc,
   open angle per door), windows, glazed balcony doors, parapets, rooms with floor
   materials, ceilings (coffers, drops, beams), a made-up sample flat as the default project.
-- **Render colours**: GLB / PUFF vertex colours (RGB) are converted to RGBA before path tracing (`rgbaColors`), so light
+- [x] **Render colours**: GLB / PUFF vertex colours (RGB) are converted to RGBA before path tracing (`rgbaColors`), so light
   upholstery no longer renders black panels (three-gpu-pathtracer 0.0.23 mixed colour item sizes in one buffer).
-- **Render framing**: drag, pan, wheel/pinch, keys, on-screen walk / turn / height buttons and reset on the render studio's
+- [x] **Render framing**: drag, pan, wheel/pinch, keys, on-screen walk / turn / height buttons and reset on the render studio's
   preview; a lens control (18-35 mm presets); daytime Gez renders are metered, and the preview matches their brightness; renders are
   denoised (`denoise.js`).
-- **Views**: 2D plan, 3D dollhouse with lowered walls, first-person walk with collisions.
-- **Yapı (structure) tool**: move walls (doors, windows, rooms and furniture follow), change thickness, draw walls
+- [x] **Views**: 2D plan, 3D dollhouse with lowered walls, first-person walk with collisions.
+- [x] **Yapı (structure) tool**: move walls (doors, windows, rooms and furniture follow), change thickness, draw walls
   (splits rooms, with their ceiling options and floor choice), add/remove doors and windows (never overlapping, also
-  when dragged), rename rooms, own undo stack, safe save to disk with a list of rejected close-time saves.
-- **Projects**: several homes, start screen (open, rename, copy, delete), per-project storage.
-- **Draw your own walls**: new project "Duvarları kendin çiz" opens in Yapı → Duvar çiz; outer 25 cm / inner 10 cm walls,
+  when dragged), rename rooms, shared undo history, safe save to disk with a list of rejected close-time saves.
+- [x] **Projects**: several homes, start screen (open, rename, copy, delete), per-project storage.
+- [x] **Draw your own walls**: new project "Duvarları kendin çiz" opens in Yapı → Duvar çiz; outer 25 cm / inner 10 cm walls,
   close a chain by clicking its start, typed segment lengths, rooms from the closed regions ("Odaları duvarlardan oluştur"
   adds missing ones in any project).
-- **Wall drawing controls**: compact wall-type buttons, live or typed segment length and an optional numeric angle,
+- [x] **Wall drawing controls**: compact wall-type buttons, live or typed segment length and an optional numeric angle,
   beside the editing tools on desktop and in the Yapı sheet on phones.
-- **Rooms by hand**: trace and name multiple room polygons in Yapı without requiring closed walls.
-- **Plan glazing**: windows and balcony doors show as wall gaps with glazing lines when unselected.
-- **Desktop design flow**: new rectangles open in Yapı; labelled tools, editable wall lengths, room floor and paint controls,
+- [x] **Rooms by hand**: trace and name multiple room polygons in Yapı without requiring closed walls.
+- [x] **Plan glazing**: windows and balcony doors show as wall gaps with glazing lines when unselected.
+- [x] **Desktop design flow**: new rectangles open in Yapı; labelled tools, editable wall lengths, room floor and paint controls,
   safe starting position in Gez, and a render framing preview.
-- **Openings and editing history**: walls cannot cut through an opening; exact opening offsets, hinge and swing controls;
+- [x] **Openings and editing history**: walls cannot cut through an opening; exact opening offsets, hinge and swing controls;
   structure and design changes undo and redo in chronological order.
-- **Measurements and handoff**: saved dimensions, furniture overlap and front clearance, approximate room-to-room passage checks, measured SVG plans,
+- [x] **Measurements and handoff**: saved dimensions, furniture overlap and front clearance, approximate room-to-room passage checks, measured SVG plans,
   printable plan/product/render presentations, and restorable project bundles with variants, photos and model assets.
-- **Drawing angles**: enter a numeric angle for a wall segment and see its live length.
-- **Furniture**: catalog with search and room filters, drag, resize, rotate, duplicate, lock built-ins; GLB pipeline
+- [x] **Furniture**: catalog with search and room filters, drag, resize, rotate, duplicate, lock built-ins; GLB pipeline
   (`models/`), user-added `.glb` models, model export/import.
-- **Surfaces**: per-face wall paint (plan and 3D), floor per room, CC0 photo textures.
-- **Stone surfaces**: five CC0 stone presets for walls and floors, with slab size, grout, vein orientation and
+- [x] **Surfaces**: per-face wall paint (plan and 3D), floor per room, CC0 photo textures.
+- [x] **Stone surfaces**: five CC0 stone presets for walls and floors, with slab size, grout, vein orientation and
   scale, finish and bookmatching.
-- **Opening appearance**: per-opening door and window styles, colour and frame options, plus handle and glass choices.
-- **Electrical fittings**: wall-face snapping, height, and per-room counts in Liste for sockets, switches and thermostats.
-- **Fitting-aware wall delete**: deleting a wall that hosts fittings is refused with a count per variant; a selected fitting lists the other variants with one at the same spot.
-- **Notes and requests**: pins with photos on plan/3D, catalog requests with sizes and photos, mirrored to `notlar/`
+- [x] **Opening appearance**: per-opening door and window styles, colour and frame options, plus handle and glass choices.
+- [x] **Electrical fittings**: wall-face snapping, height, and per-room counts in Liste for sockets, switches and thermostats.
+- [x] **Fitting-aware wall delete**: deleting a wall that hosts fittings is refused with a count per variant; a selected fitting lists the other variants with one at the same spot.
+- [x] **Notes and requests**: pins with photos on plan/3D, catalog requests with sizes and photos, mirrored to `notlar/`
   for agents.
-- **Render studio**: camera preview, gallery with download/delete and camera reuse, direct lighting and exposure
+- [x] **Render studio**: camera preview, gallery with download/delete and camera reuse, direct lighting and exposure
   controls, independently adjustable interior lamps, window views and path-traced output with quality presets.
-- **AI picture of a camera angle**: "AI ile fotoğraf" in the render studio (Codex, Gemini or an OpenAI / Gemini image
-  API), saved to the gallery with an AI badge and a comparison with its reference. Proven end to end with Gemini (agy) only.
-- **Measuring**: measure tool, distances to walls, door swing and passage clearance warnings.
-- **Shopping list**: link, price, brand per item; totals by room; CSV; print.
-- **Half-height walls**: the lowered-wall cut (one renderer clipping plane) hides trim, windows and fittings above it; the render studio
+- [x] **AI renders from 3D views**: "AI ile fotoğraf" in the render studio (Codex, Gemini or an OpenAI / Gemini image
+  API), saved to the gallery with an AI badge and a comparison with its reference. Each angle uses its own scene reference. Live end-to-end verification covers Gemini (agy) only.
+- [x] **Measuring**: measure tool, distances to walls, door swing and passage clearance warnings.
+- [x] **Shopping list**: link, price, brand per item; totals by room; CSV; print.
+- [x] **Half-height walls**: the lowered-wall cut (one renderer clipping plane) hides trim, windows and fittings above it; the render studio
   now shows full-height walls (its path tracer has no clipping plane) and the cut returns when it closes.
-- **Design variants**: several designs per home; compare explores two of them together (Plan / 3D / Gez, divider or side
+- [x] **Design variants**: several designs per home; compare explores two of them together (Plan / 3D / Gez, divider or side
   by side), lists what differs with the price difference, exports a labelled image.
-- **View controls**: editing tools dock beside the map controls. The compact Yapı panel opens beside them on desktop
+- [x] **View controls**: editing tools dock beside the map controls. The compact Yapı panel opens beside them on desktop
   and as a bottom sheet on phones. The camera menu opens the Render window or downloads a PNG of the current view.
   The Render window uses a blurred backdrop and closes with ✕, Esc or a click outside.
-- **Project and design actions**: in-app naming and confirmation dialogs, with keyboard isolation for nested prompts.
+- [x] **Project and design actions**: in-app naming and confirmation dialogs, with keyboard isolation for nested prompts.
   The start-screen catalog includes filters, product details, and bulk AI drawing. Project requests can also be queued together, and AI models can be redrawn using their stored reference photos.
-- **Browser review**: exercised projects, the new project dialog, Plan / 3D / Gez, Yapı, catalog, Render, Ayarlar,
+- [x] **Browser review**: exercised projects, the new project dialog, Plan / 3D / Gez, Yapı, catalog, Render, Ayarlar,
   Liste and AI jobs at desktop and phone widths. Repaired camera menu keyboard isolation and panel overlap.
-- **AI with Claude Code**: `CLAUDE.md`/`AGENTS.md` rules, `glb` workflow (photos → exact-size 3D model).
-- **Platform**: macOS double-click launcher (`Homeplot.command`, finds or installs Python), local HTTP API, live reload,
-  CI on macOS (Python 3.9 / 3.12) plus a Linux dev check.
+- [x] **AI with Claude Code**: `CLAUDE.md`/`AGENTS.md` rules, `glb` workflow (photos → exact-size 3D model).
+- [x] **Platform**: macOS double-click launcher (`Homeplot.command`, finds or installs Python), local HTTP API, live reload,
+  manually triggered CI on macOS (Python 3.9 / 3.12) plus a Linux dev check.
 
-- **DXF import**: new project "CAD dosyasından (DXF)": ASCII DXF reader (`dxf.js`), deterministic wall / door / window /
+### CAD import
+
+- [x] **DXF import**: new project "CAD dosyasından (DXF)": ASCII DXF reader (`dxf.js`), deterministic wall / door / window /
   room extraction (`dxf-plan.js`), preview with layer roles, AI fallback with the raster's exact scale. Extrusion
   (OCS) handled, extra lines near walls (glass, sills, niches) do not break walls, plans pass `checkPlan` in the
   browser before they are written (`plan-geo.js` keeps the validator free of the user's project).
-- **DXF compatibility**: bare / R12-style files and 3D polylines read; 3DFACE / 3D solids counted and explained (`importNotes`); supported vs unsupported table in `docs/DXF-COMPAT.md`. Still open: real exported samples from each CAD tool.
-- **Single-line DXF walls**: opt in to interpreting a wall layer as centre lines with a chosen uniform thickness.
-- **Straight DXF hatch boundaries**: closed straight polyline and line-edge HATCH boundaries on wall layers feed paired-wall extraction.
+- [x] **DXF compatibility**: bare / R12-style files and 3D polylines read; 3DFACE / 3D solids counted and explained (`importNotes`); supported vs unsupported table in `docs/DXF-COMPAT.md`.
+- [x] **Single-line DXF walls**: opt in to interpreting a wall layer as centre lines with a chosen uniform thickness.
+- [x] **Straight DXF hatch boundaries**: closed straight polyline and line-edge HATCH boundaries on wall layers feed paired-wall extraction.
 
-- **Room geometry** — Shaft outlines cut floors and ceilings. Short gaps at the end of partitions can divide
+### Geometry and interaction
+
+- [x] **Room geometry** — Shaft outlines cut floors and ceilings. Short gaps at the end of partitions can divide
   open plans. Regression tests cover wall intersections, room boundaries and hosted openings.
-- **Openings and fittings** — Plan glazing lines, recessed pocket doors, sliding and tilt-and-turn sash positions,
+- [x] **Openings and fittings** — Plan glazing lines, recessed pocket doors, sliding and tilt-and-turn sash positions,
   cross-variant electrical moves and checks for collisions with openings.
-- **Editor review** — In-app help, shorter labels, compact wall controls, phone length and angle entry,
+- [x] **Editor review** — In-app help, shorter labels, compact wall controls, phone length and angle entry,
   shopping list cards, menu positioning and modal keyboard handling. Checked in desktop and phone Chrome layouts.
-- **DXF layers** — Mixed centre-line and paired layers, concentric arcs, curved HATCH boundaries and SOLID/TRACE outlines.
+- [x] **DXF layers** — Mixed centre-line and paired layers, concentric arcs, curved HATCH boundaries and SOLID/TRACE outlines.
 
-- **AI drawing requests** — Choose the catalog category, runner and model for a request. Saved requests retain
+### Catalog, performance and storage
+
+- [x] **AI drawing requests** — Choose the catalog category, runner and model for a request. Saved requests retain
   these choices. Job history distinguishes empty results from filter misses, and settings group the four runners.
-
-- **Project gallery and catalog** — Preview and browse saved renders from each project card. Catalog sections
+- [x] **Project gallery and catalog** — Preview and browse saved renders from each project card. Catalog sections
   fold individually. The batch dialog supports photo drops, named cards, pasted lists and a queue count.
-- **Keyboard access to file pickers**: every label around a hidden file input (notes/request photos, Model ekle / içe aktar,
+- [x] **Keyboard access to file pickers**: every label around a hidden file input (notes/request photos, Model ekle / içe aktar,
   sky photo) is a focusable button (Enter / Space opens the picker, focus ring); chosen files are announced ("2 fotoğraf seçildi").
-
-- **3D performance** — Large synthetic home profiled (draw calls, triangles, GPU objects, heap), no leaks in rebuild-heavy
+- [x] **3D performance** — Large synthetic home profiled (draw calls, triangles, GPU objects, heap), no leaks in rebuild-heavy
   actions. Built-in items merge meshes per material (-20% draw calls in 3D); the sun shadow box fits big plans.
-- **Model generation time** — A model drawing job has a two-minute limit (`MODEL_DEADLINE`, env
+- [x] **Model generation time** — A model drawing job has a two-minute limit (`MODEL_DEADLINE`, env
   `HOMEPLOT_MODEL_DEADLINE`): reviews start only with a quarter of it left and a timeout there keeps the last good build.
   Two drawings run at once, plan and note jobs do not wait for them, CLI runners read no kit source, and a rejected
   plan or model is corrected once before the job fails.
-- **AI token use** — Furniture photos are sent at 1200 px, review renders are 1200 × 900, review prompts leave out the
+- [x] **AI token use** — Furniture photos are sent at 1200 px, review renders are 1200 × 900, review prompts leave out the
   source and examples the model already has, and the job log shows the tokens of each Claude Code / Codex run.
-
-- **Failed model jobs** — A failed or cancelled model job card shows the request text and reference photos
+- [x] **Failed model jobs** — A failed or cancelled model job card shows the request text and reference photos
   (`GET /api/jobs/<id>/input`).
-
-- **Completed model jobs** — A finished model job card shows the catalog thumbnail of its model; a click opens that
+- [x] **Completed model jobs** — A finished model job card shows the catalog thumbnail of its model; a click opens that
   entry's catalog detail.
-
-- **Usage limits** — The AI panel's usage section lists Codex (when its stream reports `rate_limits`), model-API
+- [x] **Usage limits** — The AI panel's usage section lists Codex (when its stream reports `rate_limits`), model-API
   (response rate-limit headers) and Gemini (says it reports nothing) next to Claude. Nothing is probed for them.
-- **Ready-made catalog research** — Sources and licences compared in `docs/catalog-sources.md`: CC0 (Poly Haven, Kenney,
+- [x] **Ready-made catalog research** — Sources and licences compared in `docs/catalog-sources.md`: CC0 (Poly Haven, Kenney,
   Quaternius) gives about 500-900 models, about 2,000 needs CC-BY (Poly Pizza); ABO is NC, 3D-FRONT/ShapeNet are research-only.
-- **SQLite storage and recovery**. Connected browsers share designs, variants, photos and user models.
+- [x] **SQLite storage and recovery**. Connected browsers share designs, variants, photos and user models.
   Includes confirmed legacy import, conditional saves, local recovery and validated daily, manual and safety backups.
-- **Unified user data home (`~/.homeplot/`)**. All user data (`homeplot.db`, `assets/`, `projects/` with `renders/` and
+- [x] **Unified user data home (`~/.homeplot/`)**. All user data (`homeplot.db`, `assets/`, `projects/` with `renders/` and
   `notlar/`, AI-generated `models/` overlaid over built-in models, `jobs/` and `backups/`) lives in one folder decoupled
-  from the app checkout, so moving or upgrading Homeplot never loses data. Includes single-volume snapshots covering AI
+  from the app checkout, so updates keep project data separate. Includes single-volume snapshots covering AI
   models and automatic non-destructive migration from legacy per-checkout stores.
-
-- **Settings** — Every option in Ayarlar has a one-line explanation linked with `aria-describedby`. Gez gained walking
+- [x] **Settings** — Every option in Ayarlar has a one-line explanation linked with `aria-describedby`. Gez gained walking
   speed and eye height.
-
-- **Project cards and sample project** — Each card shows the latest four render thumbnails; a click opens the viewer at
+- [x] **Project cards and sample project** — Each card shows the latest four render thumbnails; a click opens the viewer at
   that render. "Örnek daire" can be removed from the list (hidden only, nothing deleted) and restored from the start screen.
-- **Structure sidebar**: Yapı elemanları ordered walls, rooms, doors, windows, passages with counts; cards show the
+- [x] **Structure sidebar**: Yapı elemanları ordered walls, rooms, doors, windows, passages with counts; cards show the
   plan symbol, size and a click / drag hint; the card of the running placing / drawing mode stays highlighted until it ends.
-
-- **Dropdowns and overflow** — Every native select shares one style (chevron, focus ring, disabled) and uses
+- [x] **Dropdowns and overflow** — Every native select shares one style (chevron, focus ring, disabled) and uses
   Chrome's customizable picker where `appearance: base-select` exists; the variants and file menus match its panel.
   Panels and dialogs were checked from 1280 to 360 px wide and the clipped ones fixed.
-- Audit cleanup: one Claude limit view, one photo store, shared Codex / Gemini runner with real error reasons, one catalog search rule, Yapı
+- [x] Audit cleanup: one Claude limit view, one photo store, shared Codex / Gemini runner with real error reasons, one catalog search rule, Yapı
   drawing only from the cards, data-loss fixes in import, backup, project ids and variants.
 
 ## In progress
 
-- **AI runners**: jobs API, Claude Code, Codex and Gemini headless runners (subscriptions), model API runner (Anthropic,
-  OpenAI-compatible: OpenAI, OpenRouter, Gemini, Ollama), keys on local disk, "Yapay zekâ" settings tab, jobs panel.
-- **Plan from a photo**: floor-plan image → validated new project (`tools/check-plan.mjs`, `plan` workflow), with an
-  optional scale step: mark known lengths on the image (zoom/pan, touch), consistency check, m/px in the prompt, the
-  plan checked against it.
-- **Model from a request** and **fix my notes** as one-click jobs.
-- **Security**: Host/Origin checks so other web pages cannot write to the local server.
-  AI jobs: model sources build only in Node's permission sandbox, Claude Code runs headless in a throwaway folder
-  (no shell/web/MCP) and the server validates and installs its one output, minimal subprocess environment.
-  The sandboxed child also blocks network, os, process and loader builtins and `process.kill` before the source runs.
+- [ ] **Editor chat** — Review and merge the work on `nezir-ozellik-sohbet`. Verify project and variant
+  isolation, action confirmations and image handling against the current editor.
+- [ ] **README video playback** — Verify the embedded player while signed out on all four published READMEs.
 
 ## Next (v0.2)
 
-- English interface (i18n), switched by Ayarlar → Arayüz dili; then README screenshots (furnished sample flat, 2x:
-  plan, 3D, walk, Yapı drawing, a render, AI settings) and a short demo video.
-- GitHub Pages landing page (`docs/`) and a v0.1 release zip.
-- DXF import gaps (see `docs/DXF-COMPAT.md`) include 3DFACE / 3D solids (SketchUp), unmatched arc spans, HATCH spline edges, open or malformed boundaries, fill strokes,
+- [ ] **English interface** — Connect the saved language preference to translated controls, dialogs,
+  hints and error messages. The current editor is in Turkish.
+- [ ] **Screenshot gallery** — Capture the furnished sample flat at 2× with the translated UI.
+  Include Plan, 3D, Walk, wall drawing, a render and AI settings.
+- [ ] **Website** — Update the draft for the current AI providers, add the tour and publish at
+  [homeplot.nezirer.com](https://homeplot.nezirer.com). Verify video playback and download links.
+- [ ] **First release** — Test a clean macOS install from the v0.1 ZIP and publish the release.
+- [ ] **AI render verification** — Run live image jobs with Codex and the OpenAI and Gemini APIs.
+  Check the saved reference, gallery comparison and framing across camera angles.
+- [ ] DXF import gaps (see `docs/DXF-COMPAT.md`) include 3DFACE / 3D solids (SketchUp), unmatched arc spans, HATCH spline edges, open or malformed boundaries, fill strokes,
   paper space and multi-storey drawings. Convert DWG externally. Centre-line layers share one thickness.
   Keep door swings on a separate layer. Single-line chords under 10 cm are dropped. A line
   running the whole length of a wall within 40 cm of it (shelf, slab edge on the wall layer) is read as part of a
   thicker wall (the same rule keeps insulated sandwich walls whole); a window gap whose only extra line runs past it
   along a face is joined silently (no W). Mirrored (OCS) texts preview rotated, not mirrored.
-- Split `src/app.js` (about 2000 lines: scene, walls, items, catalog UI, notes, settings) into modules by topic, e.g.
+- [ ] Split `src/app.js` (about 2,800 lines: scene, walls, items, catalog UI, notes, settings) into modules by topic, e.g.
   `walls.js`, `items.js`, `catalog-ui.js`, `notes.js`, with `app.js` keeping only setup and wiring; parallel changes
   then stop colliding in one file. Shared state goes through a small context object, as `render.js` and `measure.js`
   already do; needs a browser pass of every mode after each step.
-- **Catalog import pipeline** — Per `docs/catalog-sources.md`: licence and author fields in `meta`, `tools/catalog-import/`
+- [ ] **Catalog import pipeline** — Per `docs/catalog-sources.md`: licence and author fields in `meta`, `tools/catalog-import/`
   scripts (Poly Haven, Kenney, Quaternius CC0 first, then Poly Pizza CC-BY), a downloadable pack outside the main repo,
   an attribution screen, sub-categories.
 
 ### UI review and follow-up
 
-- [ ] **App-wide redesign** — Use the Impeccable skill to redesign the full UI in a distinct, consistent style. (Image 9)
+- [ ] **App-wide redesign** — Unify the editor, project gallery and dialogs across desktop and phone layouts.
 
-## Technical risk TODOs
+## Technical risks
 
 - [ ] **3D performance** — Check GPU frame time on a real GPU (headless swiftshader only gives draw-call, triangle and memory
   counts; see `docs/performance.md`), then decide on merging static wall meshes per material and on the heavy upholstery models.
@@ -180,17 +207,17 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 
 - [ ] **AI room layout** — Give AI room-level tools to rearrange the existing furniture in a selected room.
 - [ ] **AI room concepts** — Furnish an empty room from a style brief using a coordinated set of items and a layout.
-- Inspiration map (ilham haritası): an overview of the home where every photo and idea is a pin at its place on the
+- [ ] Inspiration map (ilham haritası): an overview of the home where every photo and idea is a pin at its place on the
   plan: what was photographed where (own photos of the flat), which reference image or product inspired a corner
   ("bu köşe şu fotoğraftan"), with source link and note. One screen to browse them all: plan with pins, click = the
   photos and notes of that spot, filter by room / kind (own photo, inspiration, product). Builds on note pins and
   catalog requests, which already carry photos and a place; needs a pin kind, a source field and a gallery view.
-- Texture library: own floor/wall textures (name, real size, maps) and textures from photos.
-- Lamps as GLB models, a per-item light switch, window views in the normal 3D view.
-- Windows and Linux builds: the branch `platform/windows-linux` (the state before the macOS MVP: `Homeplot.bat`,
+- [ ] Texture library: own floor/wall textures (name, real size, maps) and textures from photos.
+- [ ] Expand the GLB lamp catalog, expose individual lamp switches in the editor and show window views in normal 3D. Render lighting already recognises lamps.
+- [ ] Windows and Linux builds: the branch `platform/windows-linux` (the state before the macOS MVP: `Homeplot.bat`,
   Windows process/port/file handling, CI on all three), to be ported back after the macOS MVP.
-- Packaged builds that need no Python (a macOS `.app`; later the other platforms).
-- **Duplex / multi-floor homes**: support multiple storeys in one project (floor switcher, stairs and stairwell openings between floors, 3D cutaway per floor, and walking between levels).
+- [ ] Packaged builds that need no Python (a macOS `.app`; later the other platforms).
+- [ ] **Duplex / multi-floor homes**: support multiple storeys in one project (floor switcher, stairs and stairwell openings between floors, 3D cutaway per floor, and walking between levels).
 
 ## Ideas (not planned yet)
 
@@ -201,6 +228,6 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - **Scan import**: iPhone LiDAR / RoomPlan (USDZ) and other room scans as a plan.
 - **Other formats**: Sweet Home 3D import, IFC / glTF export of the whole home.
 - **WebXR**: walk the design in a VR headset or AR on a phone.
-- **Share**: a read-only viewer link or a static export of a design.
+- **Share**: an interactive read-only viewer link or standalone 3D export. Printable presentations are already available.
 - **Checks**: wheelchair turning circles, kitchen work triangle, daylight per room.
 - **Model library**: community GLB catalog with sizes and licences.

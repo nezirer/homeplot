@@ -2,11 +2,11 @@
 
 [English](README.md) · [Türkçe](README.tr.md) · **简体中文** · [Français](README.fr.md)
 
-[homeplot.nezirer.com](https://homeplot.nezirer.com) （即将上线） · [观看 40 秒演示](docs/img/homeplot-tour.mp4)
+[homeplot.nezirer.com](https://homeplot.nezirer.com) （即将上线） · [观看 40 秒演示](#homeplot-tour)
 
 **放下一张 160 厘米宽的床后，房门还能完全打开吗？买之前，先用 Homeplot 试一试。**
 
-[![观看三维卧室视图与 AI 渲染图的对比](docs/img/homeplot-tour.webp)](docs/img/homeplot-tour.mp4)
+[![观看三维卧室视图与 AI 渲染图的对比](docs/img/homeplot-tour.webp)](#homeplot-tour)
 
 Homeplot 是一款在 macOS 浏览器中运行的开源家居设计工具。你可以按实际尺寸绘制户型、摆放家具，再从第一人称视角走进房间。项目保存在自己的 Mac 上。无需注册账号，也可以不用 AI 完成设计。
 
@@ -37,6 +37,14 @@ Homeplot 是一款在 macOS 浏览器中运行的开源家居设计工具。你�
 本地 Python 服务器将项目保存在 `~/.homeplot/` 目录下的 SQLite 数据库和文件中。你可以在 *Ayarlar → Veri ve Yedekleme*（设置 → 数据与备份）中管理备份。恢复备份会替换所有项目。
 
 AI 渲染需要支持图像生成的命令行工具或 API。使用云端服务时，所选服务商会收到任务所需的参考资料。浏览器从 jsDelivr 加载三维图形库。
+
+<a id="homeplot-tour"></a>
+
+## 演示视频
+
+https://github.com/user-attachments/assets/1405913c-5f67-469d-acc3-445669e2fd41
+
+[观看全高清有声版](https://cdn.jsdelivr.net/gh/nezirer/homeplot@be29423/docs/img/homeplot-tour.mp4)
 
 ---
 

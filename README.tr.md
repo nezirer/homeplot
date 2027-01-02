@@ -2,11 +2,11 @@
 
 [English](README.md) · **Türkçe** · [简体中文](README.zh-CN.md) · [Français](README.fr.md)
 
-[homeplot.nezirer.com](https://homeplot.nezirer.com) (yakında) · [40 saniyelik tanıtımı izle](docs/img/homeplot-tour.mp4)
+[homeplot.nezirer.com](https://homeplot.nezirer.com) (yakında) · [40 saniyelik tanıtımı izle](#homeplot-tour)
 
 **160 cm genişliğinde bir yatak koyunca kapı rahatça açılır mı? Satın almadan önce Homeplot’ta deneyin.**
 
-[![3D yatak odasından yapay zekâ render’ına geçişi izleyin](docs/img/homeplot-tour.webp)](docs/img/homeplot-tour.mp4)
+[![3D yatak odasından yapay zekâ render’ına geçişi izleyin](docs/img/homeplot-tour.webp)](#homeplot-tour)
 
 Homeplot, macOS’ta tarayıcınızda çalışan açık kaynaklı bir ev tasarım uygulamasıdır. Evinizi gerçek ölçüleriyle çizebilir, mobilyaları yerleştirebilir ve odaların içinde gezebilirsiniz. Projeleriniz Mac’inizde kalır. Tasarım yapmak için hesap açmanız veya yapay zekâ kullanmanız gerekmez.
 
@@ -37,6 +37,14 @@ Uygulama arayüzü Türkçe, tanıtım videosundaki etiketler İngilizce.
 Yerel Python sunucusu projeleri `~/.homeplot/` altında SQLite veritabanında ve dosyalarda saklar. Yedekleri *Ayarlar → Veri ve Yedekleme* bölümünden yönetebilirsiniz. Geri yükleme tüm projeleri değiştirir.
 
 Yapay zekâ render’ı için görsel üretebilen bir CLI veya API gerekir. Bulut hizmeti kullanırsanız ilgili referanslar seçtiğiniz sağlayıcıya gönderilir. Tarayıcı 3D kütüphanelerini jsDelivr üzerinden yükler.
+
+<a id="homeplot-tour"></a>
+
+## Video
+
+https://github.com/user-attachments/assets/1405913c-5f67-469d-acc3-445669e2fd41
+
+[Sesli ve Full HD izle](https://cdn.jsdelivr.net/gh/nezirer/homeplot@be29423/docs/img/homeplot-tour.mp4)
 
 ---
 

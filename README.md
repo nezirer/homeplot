@@ -2,11 +2,11 @@
 
 **English** · [Türkçe](README.tr.md) · [简体中文](README.zh-CN.md) · [Français](README.fr.md)
 
-[homeplot.nezirer.com](https://homeplot.nezirer.com) (coming soon) · [Watch the 40-second tour](docs/img/homeplot-tour.mp4)
+[homeplot.nezirer.com](https://homeplot.nezirer.com) (coming soon) · [Watch the 40-second tour](#homeplot-tour)
 
 **Will a 160 cm bed fit and still leave room to open the door? Try it in Homeplot before you buy.**
 
-[![Watch a 3D bedroom turn into an AI render](docs/img/homeplot-tour.webp)](docs/img/homeplot-tour.mp4)
+[![Watch a 3D bedroom turn into an AI render](docs/img/homeplot-tour.webp)](#homeplot-tour)
 
 Homeplot is an open-source home design app that runs in your browser on macOS. Draw your rooms to scale, arrange furniture and walk through the result. Your projects stay on your Mac. You can design without an account or AI.
 
@@ -37,6 +37,14 @@ The interface is currently in Turkish. The tour uses English labels.
 A local Python server stores projects in `~/.homeplot/` using SQLite and files. Manage backups under *Ayarlar → Veri ve Yedekleme*. Restoring a backup replaces all projects.
 
 AI rendering requires an image-capable CLI or API. If you use a cloud provider, it receives the references needed for the task. The browser loads 3D libraries from jsDelivr.
+
+<a id="homeplot-tour"></a>
+
+## Video
+
+https://github.com/user-attachments/assets/1405913c-5f67-469d-acc3-445669e2fd41
+
+[Watch in Full HD with sound](https://cdn.jsdelivr.net/gh/nezirer/homeplot@be29423/docs/img/homeplot-tour.mp4)
 
 ---
 

@@ -2,11 +2,11 @@
 
 [English](README.md) · [Türkçe](README.tr.md) · [简体中文](README.zh-CN.md) · **Français**
 
-[homeplot.nezirer.com](https://homeplot.nezirer.com) (bientôt en ligne) · [Voir la démo de 40 secondes](docs/img/homeplot-tour.mp4)
+[homeplot.nezirer.com](https://homeplot.nezirer.com) (bientôt en ligne) · [Voir la démo de 40 secondes](#homeplot-tour)
 
 **Avec un lit de 160 cm de large, pourrez-vous encore ouvrir la porte en grand ? Faites l’essai dans Homeplot avant de passer commande.**
 
-[![Voir la chambre en 3D puis son rendu par IA](docs/img/homeplot-tour.webp)](docs/img/homeplot-tour.mp4)
+[![Voir la chambre en 3D puis son rendu par IA](docs/img/homeplot-tour.webp)](#homeplot-tour)
 
 Homeplot est une application libre d’aménagement intérieur qui fonctionne dans votre navigateur sur macOS. Dessinez votre logement à l’échelle, placez les meubles et promenez-vous dans les pièces. Vos projets restent sur votre Mac. Vous pouvez concevoir votre intérieur sans créer de compte ni utiliser l’IA.
 
@@ -37,6 +37,14 @@ L’interface est actuellement en turc. Les libellés de la vidéo sont en angla
 Un serveur Python local enregistre les projets dans une base SQLite et des fichiers sous `~/.homeplot/`. Gérez les sauvegardes dans *Ayarlar → Veri ve Yedekleme* (Réglages → Données et sauvegardes). La restauration remplace tous les projets.
 
 Le rendu par IA nécessite un outil en ligne de commande ou une API capable de générer des images. Si vous utilisez un service distant, le fournisseur choisi reçoit les références nécessaires à la tâche. Le navigateur charge les bibliothèques 3D depuis jsDelivr.
+
+<a id="homeplot-tour"></a>
+
+## Vidéo
+
+https://github.com/user-attachments/assets/1405913c-5f67-469d-acc3-445669e2fd41
+
+[Voir en Full HD avec le son](https://cdn.jsdelivr.net/gh/nezirer/homeplot@be29423/docs/img/homeplot-tour.mp4)
 
 ---
 
