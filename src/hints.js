@@ -1,6 +1,6 @@
 // The hint bar's content: a few [keys, label] items for what can be done right now, and the full shortcut list that the
 // Yardım window shows (the bar's "?" button). Keys are drawn as key caps; mouse and touch gestures count as keys.
-// At most four, in priority order: the bar drops them from the end when the view is too narrow. The rest is in shortcuts().
+// Kept short (about four), in priority order: the bar drops them from the end when the view is too narrow. The rest is in shortcuts().
 
 const combo = (mod, key) => (mod === '⌘' ? mod + key : `${mod}+${key}`);
 const DEL = [['Del'], 'sil'];

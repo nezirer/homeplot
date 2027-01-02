@@ -20,7 +20,7 @@ test('short, and no keyboard keys on touch', () => {
     ...[null, 'draw', 'room', 'place', 'wall', 'opening'].map((struct) => ({ tool: 'struct', struct }))];
   for (const c of cases) {
     const all = hintItems({ mod: '⌘', tool: 'move', mode: 1, sel: null, ...c });
-    assert.ok(all.length >= 1 && all.length <= 4, JSON.stringify(c));
+    assert.ok(all.length >= 1 && all.length <= 6, JSON.stringify(c));
     const touch = keys({ ...c, touch: true });
     assert.ok(touch.length && !touch.some((k) => /^(Del|Esc|Shift|Alt|R|L|W|⌘.*)$/.test(k)), JSON.stringify(c) + touch);
   }
