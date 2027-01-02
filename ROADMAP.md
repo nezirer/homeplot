@@ -14,6 +14,9 @@ Move completed tasks here in the same commit as their implementation.
   [简体中文](README.zh-CN.md) and [Français](README.fr.md), plus the [technical guide](docs/GUIDE.md).
 - [x] **Product tour** — A [40-second video](docs/img/homeplot-tour.mp4) and animated preview show
   the design workflow and five matching pairs of 3D views and AI renders. The English labels are for the demo.
+- [x] **Narrated intro**: 35-second Turkish and English videos of the real UI embedded in the READMEs as GitHub attachments.
+- [x] **README feature clips**: bed fit check, wall drawing and walk clips plus 3D and shopping list images in all four
+  READMEs (`docs/img/readme-*.webp`).
 - [x] **README video playback** — Verified playback in signed-out Chrome on all four published GitHub READMEs.
 - [x] **Website draft** — The [landing page source](docs/index.html) and illustrations are in the repository.
 
