@@ -1,5 +1,6 @@
 // Synchronous variantStore facade. Only complete snapshots leave the tab.
 import { keys } from './projects.js';
+import { describeSave, retryDelay } from './save-status.js';
 
 function canonical(v) {
   if (Array.isArray(v)) return v.map(canonical);
@@ -20,13 +21,27 @@ export function sameSnapshot(a, b) {
   return JSON.stringify(canonical(norm(a))) === JSON.stringify(canonical(norm(b)));
 }
 
+const pickedDesign = (raw) => (raw.designs[raw.index?.active] ? raw.index.active : raw.designs.main ? 'main' : Object.keys(raw.designs)[0]);
+
+// A recovery file's other variants that differ from the stored ones: İçe aktar adds them, so nothing in the file is lost.
+export function changedDesigns(raw, read) {
+  if (!raw?.designs || raw.format || Array.isArray(raw.items)) return []; // format = a project backup, not a recovery file
+  const picked = pickedDesign(raw);
+  const own = (s) => { const { notes, requests, ...d } = s || {}; return { designs: { main: d } }; }; // notes belong to the house
+  return Object.entries(raw.designs).filter(([id, s]) => {
+    if (id === picked || !Array.isArray(s?.items)) return false;
+    let stored = null;
+    try { stored = read(id); } catch {}
+    return !stored || !sameSnapshot(own(s), own(stored));
+  }).map(([id, state]) => ({ name: raw.index?.list?.find((v) => v.id === id)?.name || id, state }));
+}
+
 // Accepts either a single design export ({ items }) or a recovery snapshot ({ index, designs }).
 export function unpackDesignImport(raw) {
   if (!raw || typeof raw !== 'object') return null;
   if (Array.isArray(raw.items)) return { state: raw, variantName: null };
   if (!raw.designs || typeof raw.designs !== 'object') return null;
-  const activeId = raw.index?.active;
-  const pickedId = (activeId && raw.designs[activeId] ? activeId : raw.designs.main ? 'main' : Object.keys(raw.designs)[0]);
+  const pickedId = pickedDesign(raw);
   const base = pickedId && raw.designs[pickedId];
   if (!base || !Array.isArray(base.items)) return null;
   const state = { ...base };
@@ -69,9 +84,13 @@ export function memoryStore(id, data, changed) {
   return store;
 }
 
+// status(state, httpCode): 'saving' | 'saved' | 'offline' | 'conflict' | 'full' | 'auth' | 'server' | 'nocopy'.
+// A failed save is retried by itself (backoff) until it lands; a conflict (412) never is.
 export function saveQueue(url, etag, journal, status, saved) {
-  let pending, inflight = null, conflict = false, timer;
+  let pending, inflight = null, conflict = false, timer, fails = 0;
   const record = () => journal({ etag, data: pending, time: Date.now() });
+  const later = (ms) => { clearTimeout(timer); timer = setTimeout(flush, ms); };
+  function failed(state, code) { status(state, code); later(retryDelay(++fails)); }
   async function flush() {
     if (!pending || inflight || conflict) return;
     clearTimeout(timer);
@@ -79,20 +98,26 @@ export function saveQueue(url, etag, journal, status, saved) {
     const run = (async () => {
       try {
         const body = JSON.stringify(data);
-        const r = await fetch(url, { method: 'PUT', headers: { 'If-Match': etag }, body, keepalive: new Blob([body]).size < 60000 });
-        if (r.status === 412) { conflict = true; status('Başka bir sekmede değiştirildi', true); return; }
+        let r = await fetch(url, { method: 'PUT', headers: { 'If-Match': etag }, body, keepalive: new Blob([body]).size < 60000 });
+        if (r.status === 412) {
+          // Our own write whose answer was lost (server stopped, or another tab recovered this copy) is not a conflict.
+          const now = await fetch(url);
+          if (!now.ok || !sameSnapshot(await now.json(), data)) { conflict = true; status('conflict'); return; }
+          r = now;
+        }
         if (!r.ok || !r.headers.get('etag')) {
-          status(r.status === 507 ? 'Diskte yeterli alan yok' : r.status === 401 ? 'Oturum bağlı değil' : 'Kaydedilemedi', true);
+          failed(r.status === 507 ? 'full' : r.status === 401 ? 'auth' : 'server', r.status);
           return;
         }
         etag = r.headers.get('etag');
+        fails = 0;
         if (data === pending) {
-          pending = null; journal(null); status('Kaydedildi'); saved?.();
+          pending = null; journal(null); status('saved'); saved?.();
         } else {
           record();
-          clearTimeout(timer); timer = setTimeout(flush, 400);
+          later(400);
         }
-      } catch { status('Bağlantı kesildi', true); }
+      } catch { failed('offline'); }
       finally { inflight = null; }
     })();
     inflight = run;
@@ -112,9 +137,8 @@ export function saveQueue(url, etag, journal, status, saved) {
   function change(data) {
     pending = data;
     const recorded = record();
-    if (conflict) return;
-    status(recorded ? 'Kaydediliyor…' : 'Yerel kurtarma kaydı oluşturulamadı', !recorded);
-    clearTimeout(timer); timer = setTimeout(flush, 400);
+    status(recorded ? 'saving' : 'nocopy');
+    if (!conflict) later(400);
   }
   return { change, flush, drain, current: () => pending };
 }
@@ -141,18 +165,35 @@ export async function openDesign(id, ask, download, saved) {
     } catch { return false; }
   };
   const bar = document.querySelector('#designStatus');
-  function status(label, error = false) {
+  const el = (tag, props) => Object.assign(document.createElement(tag), props);
+  const pill = (textContent) => bar.replaceChildren(el('span', { className: 'pill', textContent }));
+  let problem = null, shown = '', retry = null; // problem: { state, code } while the design cannot be saved
+  function status(state, code) {
     window.evSaving = !!queue.current();
     clearTimeout(hideTimer);
-    bar.replaceChildren(label); bar.classList.toggle('failed', error);
-    if (!error) {
-      if (label === 'Kaydedildi') hideTimer = setTimeout(() => { if (!bar.classList.contains('failed') && !queue.current()) bar.replaceChildren(); }, 2500);
+    if (state === 'saved') {
+      const was = problem;
+      problem = null; shown = ''; bar.classList.remove('failed'); delete bar.dataset.state;
+      pill(!was ? 'Kaydedildi' : was.state === 'offline' ? 'Bağlantı geri geldi: değişikliklerin kaydedildi' : 'Değişikliklerin kaydedildi');
+      hideTimer = setTimeout(() => { if (!problem && !queue.current()) bar.replaceChildren(); }, was ? 6000 : 2500);
       return;
     }
-    function button(textContent, onclick) { bar.append(Object.assign(document.createElement('button'), { textContent, onclick })); }
-    if (label === 'Başka bir sekmede değiştirildi') button('Yeniden yükle', () => location.reload());
-    else button('Tekrar dene', () => { status('Kaydediliyor…'); queue.flush(); });
-    button('Değişiklikleri indir', () => download(queue.current()));
+    if (state === 'saving') { if (!problem) return pill('Kaydediliyor…'); }
+    else if (state !== 'nocopy' || !problem) problem = { state, code };
+    if (problem.state === 'auth') document.querySelector('#authBanner')?.remove(); // this bar says the same, better
+    const text = describeSave(problem.state, protectedCopy, problem.code), key = JSON.stringify(text);
+    if (retry) { retry.textContent = 'Tekrar dene'; retry.disabled = false; }
+    if (key === shown) return; // every automatic retry lands here: don't rebuild (screen readers would repeat it)
+    shown = key; retry = null;
+    bar.classList.add('failed'); bar.dataset.state = problem.state;
+    const actions = el('div', { className: 'btns' });
+    if (text.action === 'reload') actions.append(el('button', { textContent: 'Yeniden yükle', onclick: () => location.reload() }));
+    if (text.action === 'retry') {
+      retry = el('button', { textContent: 'Tekrar dene', onclick: () => { retry.textContent = 'Deneniyor…'; retry.disabled = true; queue.flush(); } });
+      actions.append(retry);
+    }
+    if (text.action) actions.append(el('button', { textContent: 'Değişiklikleri indir', onclick: () => download(queue.current()) }));
+    bar.replaceChildren(el('strong', { textContent: text.title }), ...text.lines.map((textContent) => el('p', { textContent })), actions);
   }
   const queue = saveQueue(url, etag, journal, status, saved);
   let recoveries = [];
@@ -169,26 +210,27 @@ export async function openDesign(id, ask, download, saved) {
     }
     const date = new Date(entry.time).toLocaleString('tr-TR');
     if (entry.etag !== etag) {
-      if (await ask(date + ' tarihli değişiklikler sunucu kaydından farklı. Kopyası indirilsin mi?', { confirmLabel: 'İndir' })) {
+      if (await ask(date + ' tarihli, kaydedilememiş değişiklikler bu tarayıcıda duruyor. Tasarım sonradan başka yerde kaydedildiği için üstüne yazılmadı. Kopyası dosya olarak indirilsin mi? (⋯ → İçe aktar ile geri yüklenir.)', { confirmLabel: 'İndir' })) {
         download(entry.data);
         try { localStorage.removeItem(k); } catch {}
-      } else if (await ask('İndirmeden bu yerel kurtarma kaydı silinsin mi?', { confirmLabel: 'Sil' })) {
+      } else if (await ask('Bu yedek indirilmeden tarayıcıdan silinsin mi? Geri gelmez. (Vazgeç: sonraki açılışta yine sorulur.)', { confirmLabel: 'Sil' })) {
         try { localStorage.removeItem(k); } catch {}
       }
       continue;
     }
-    if (await ask(date + ' tarihli kaydedilmemiş değişiklikler kurtarılsın mı?', { confirmLabel: 'Kurtar' })) {
+    if (await ask(date + ' tarihli değişiklikler sunucuya kaydedilememişti; bu tarayıcıda yedekli. Geri yüklenip kaydedilsin mi?', { confirmLabel: 'Kurtar' })) {
       data = entry.data;
       recovered = { key: k, raw };
       queue.change(data);
       break;
-    } else if (await ask('Bu kaydedilmemiş değişiklikler kalıcı olarak silinsin mi?', { confirmLabel: 'Sil' })) {
+    } else if (await ask('Bu kaydedilmemiş değişiklikler kalıcı olarak silinsin mi? (Vazgeç: sonraki açılışta yine sorulur.)', { confirmLabel: 'Sil' })) {
       try { localStorage.removeItem(k); } catch {}
     }
   }
   addEventListener('online', queue.flush);
+  addEventListener('focus', queue.flush); // back from restarting Homeplot
   addEventListener('pagehide', queue.flush);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) queue.flush(); });
+  document.addEventListener('visibilitychange', queue.flush);
   addEventListener('beforeunload', (e) => { if (queue.current() && !protectedCopy) e.preventDefault(); });
   const store = memoryStore(id, data, queue.change);
   store.flush = queue.drain;

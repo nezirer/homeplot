@@ -159,12 +159,13 @@ test('save queue keeps newer edits during writes and retains recovery after disc
   respond(new Response(null, { headers: { etag: '"1"' } })); await first;
   assert.equal(journal.etag, '"1"'); assert.equal(journal.data.n, 2);
   const second = q.flush(); respond(Promise.reject(new TypeError())); await second;
-  assert.equal(states.at(-1), 'Bağlantı kesildi'); assert.equal(journal.data.n, 2);
+  assert.equal(states.at(-1), 'offline'); assert.equal(journal.data.n, 2);
   const third = q.flush(); respond(new Response(null, { headers: { etag: '"2"' } })); await third;
   assert.equal(journal, null);
   q.change({ n: 3 });
-  const stale = q.flush(); respond(new Response(null, { status: 412 })); await stale;
-  assert.equal(journal.data.n, 3); assert.equal(states.at(-1), 'Başka bir sekmede değiştirildi');
+  const stale = q.flush(); respond(new Response(null, { status: 412 }));
+  await new Promise(setImmediate); respond(Response.json({ designs: { main: { n: 'theirs' } } })); await stale;
+  assert.equal(journal.data.n, 3); assert.equal(states.at(-1), 'conflict');
 });
 
 test('SQLite schema, scope, rollback on disk error and seven daily snapshots', () => {

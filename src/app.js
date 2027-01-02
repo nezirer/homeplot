@@ -21,7 +21,7 @@ import { parseRequest } from './reqparse.js';
 import { createMirror, pickNotes } from './notes-mirror.js';
 import { WALL_H, WALLS, OPENINGS, ROOMS, DEFAULT_ITEMS, PLAN, PLAN_ETAG, PROJECT, applyPlan } from './plan.js';
 import { keys as projectKeys, HOME } from './projects.js';
-import { openDesign, unpackDesignImport } from './design-storage.js';
+import { openDesign, unpackDesignImport, changedDesigns } from './design-storage.js';
 
 import { CATALOG, DETAIL, mat, loadModels, loadGlb, parseGlb, registerUserModel, unregisterUserModel } from './catalog.js';
 import { validateMeta, checkSize, makeId, storeModel, deleteModel, allModels, readPack, PACK } from './usermodels.js';
@@ -1738,13 +1738,18 @@ function buildUI() {
   $('#import').onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
     try {
-      const unpacked = unpackDesignImport(JSON.parse(await f.text()));
+      const raw = JSON.parse(await f.text()), unpacked = unpackDesignImport(raw);
       if (!unpacked) throw new Error('items listesi yok');
       const { state: s, variantName } = unpacked;
       const keep = !Array.isArray(s.notes) && !Array.isArray(s.requests) ? 'Notlar ve katalog istekleri korunur.'
         : `Dosyadaki ${[Array.isArray(s.notes) && 'notlar', Array.isArray(s.requests) && 'katalog istekleri'].filter(Boolean).join(' ve ')} evdekilerin yerine geçer.`;
       const who = variantName ? ` ("${variantName}" varyantı)` : '';
-      if (await ask(`Tasarım "${f.name}"${who} dosyasıyla değiştirilsin mi? ${keep} (Geri al ile dönebilirsin)`)) loadState(s);
+      const others = changedDesigns(raw, (id) => variants.read(id));
+      const more = others.length ? `Dosyadaki farklı ${others.length} tasarım daha yeni varyant olarak eklenir.` : '';
+      if (await ask(`Tasarım "${f.name}"${who} dosyasıyla değiştirilsin mi? ${keep} ${more} (Geri al ile dönebilirsin)`)) {
+        loadState(s);
+        for (const o of others) variants.create(o.name + ' (kurtarılan)', JSON.stringify(o.state));
+      }
     } catch (err) { flash('Dosya okunamadı: ' + err.message); }
     e.target.value = '';
   };
