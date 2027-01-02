@@ -47,8 +47,8 @@ export async function exportPresentation(id, name, sheet, rows) {
   const money = (n) => n == null ? '—' : n.toLocaleString('tr-TR', { style: 'currency', currency: 'TRY' });
   const table = rows.map((r) => `<tr><td>${escape(r.room)}</td><td>${escape(r.name)}</td><td>${r.w} × ${r.d} × ${r.h}</td>
     <td>${r.qty}</td><td>${escape(r.brand)}</td><td>${money(r.price)}</td><td>${isHttpUrl(r.link) ? `<a href="${escape(r.link)}">Ürün</a>` : '—'}</td></tr>`).join('');
-  const gallery = renders.filter(({ data }) => /^data:image\/(jpeg|png);base64,/.test(data)).map(({ file, data }) =>
-    `<figure><img src="${escape(data)}" alt="Ev renderı"><figcaption>${escape(file.split('-').at(-1).split('.')[0])} px</figcaption></figure>`).join('');
+  const gallery = renders.filter(({ cam, data }) => !cam?.ref && /^data:image\/(jpeg|png);base64,/.test(data)).map(({ file, cam, data }) =>
+    `<figure><img src="${escape(data)}" alt="Ev renderı"><figcaption>${cam?.ai ? 'AI görseli (gerçek render değil) · ' : ''}${escape(file.split('-').at(-1).split('.')[0])} px</figcaption></figure>`).join('');
   const html = `<!DOCTYPE html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
     <title>${escape(name)} · Ev sunumu</title>
     <style>body{font:16px system-ui,sans-serif;max-width:1050px;margin:2rem auto;padding:0 1rem;color:#202428}

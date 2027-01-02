@@ -466,6 +466,10 @@ function renderCards(ul, list) {
     if (res?.open) acts.append(btn('Projeyi aç', 'open', () => { location.href = '?p=' + encodeURIComponent(res.open); }, 'on'));
     if (res?.undo) acts.append(btn('Önceki plana dön', 'undo', (c) => undoJob(j, c)));
     if (canRetry(j) && retries.has(j.id) && retryHook) acts.append(btn('Yeniden dene', 'retry', () => { setDockOpen(false, false); renderDock(); retryHook(retries.get(j.id)); }, 'on'));
+    if (j.kind === 'photo-from-render' && (j.state === 'failed' || j.state === 'cancelled')) acts.append(btn('Yeniden dene', 'retry', (c) => {
+      c.disabled = true;
+      startJob(j.kind, { retryOf: j.id }, { project: j.project, runner: j.runner, showJobs: false }).catch((e) => { c.disabled = false; flash(e.message); });
+    }, 'on'));
     li.append(acts);
     return li;
   });
@@ -491,6 +495,7 @@ export function modelRequestJobs() {
 // Running or queued plan-from-image jobs, for the start screen's ghost cards.
 export const planJobs = () => [...jobs.values()].filter((j) => j.kind === 'plan-from-image' && isActive(j)).map((j) => ({ id: j.id, title: jobTitle(j), state: j.state }));
 export const openDock = () => { setDockOpen(true); renderDock(); };
+export const photoJobs = (pid) => [...jobs.values()].filter((j) => j.kind === 'photo-from-render' && j.project === pid);
 // start.js: "Yeniden dene" on a failed plan job reopens the dialog with what was sent.
 export const onRetry = (f) => { retryHook = f; renderDock(); };
 // fix-notes: POST /api/jobs/<id>/undo puts the plan before the job back (only while the plan is still the job's result).

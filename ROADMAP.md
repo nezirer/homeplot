@@ -45,6 +45,8 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   for agents.
 - **Render studio**: camera preview, gallery with download/delete and camera reuse, direct lighting and exposure
   controls, independently adjustable interior lamps, window views and path-traced output with quality presets.
+- **AI picture of a camera angle**: "AI ile fotoğraf" in the render studio (Codex, Gemini or an OpenAI / Gemini image
+  API), saved to the gallery with an AI badge and a comparison with its reference. Proven end to end with Gemini (agy) only.
 - **Measuring**: measure tool, distances to walls, door swing and passage clearance warnings.
 - **Shopping list**: link, price, brand per item; totals by room; CSV; print.
 - **Half-height walls**: the lowered-wall cut (one renderer clipping plane) hides trim, windows and fittings above it; the render studio

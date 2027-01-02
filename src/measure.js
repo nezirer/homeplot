@@ -9,6 +9,7 @@ import { bounds, intersects, footprint, itemAxes, swingPoly, wallRects, edgesOf,
 let A; // deps from app.js
 const root = new THREE.Group(), measG = new THREE.Group(), selG = new THREE.Group(), clrG = new THREE.Group(), routeG = new THREE.Group();
 root.add(measG, selG, clrG, routeG);
+root.name = 'measure'; // hidden for the AI picture's reference (render.js)
 const lineMat = (color, opacity = 1) => new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthTest: false });
 const MEAS = lineMat('#e0782f'), SEL = lineMat('#2d7ff9'), TIGHT = lineMat('#9e461d'), RED_LINE = lineMat('#d93b30', 0.7);
 const ROUTE = lineMat('#128155');
