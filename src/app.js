@@ -38,6 +38,7 @@ import * as measure from './measure.js';
 import * as structure from './structure.js';
 import { initStructTab } from './struct-tab.js';
 import { footprint, labelPoint, freeSpot, passageZones, pointInPoly } from './measure-geo.js';
+import { clampEye, eyeText, EYE_RATE } from './eye-height.js';
 import { initRender } from './render.js';
 import { isActive, requestStatus, runnerStatus, RUNNERS } from './ai-ui-logic.js';
 import { initAI, onInfo, openSettings, cancel as cancelJob, drawRequest, modelRequestJobs, requestRunner, drawingOptions } from './ai-ui.js';
@@ -1077,7 +1078,8 @@ function setMode(m) {
   syncSel();
   $('#crosshair').hidden = m !== 3;
   $('#walkPad').hidden = m !== 3 || !COARSE.matches;
-  if (m !== 3) $('#walkPad').querySelectorAll('button').forEach((b) => { keys[b.dataset.k] = false; b.classList.remove('on'); });
+  $('#eyeCtl').hidden = m !== 3;
+  if (m !== 3) document.querySelectorAll('#walkPad button, #eyeCtl [data-k]').forEach((b) => { keys[b.dataset.k] = false; b.classList.remove('on'); });
   if (m === 3 && COARSE.matches) flash(WALK_TOUCH); else showHint();
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', +b.dataset.mode === m));
   document.body.dataset.mode = m;
@@ -1399,7 +1401,9 @@ const keys = {};
 // typing into a field (note, request, panel inputs…) must never trigger a shortcut
 const typing = (e) => e.target instanceof Element && !!e.target.closest('input, select, textarea, [contenteditable]:not([contenteditable="false"])');
 addEventListener('keydown', (e) => {
-  if (e.defaultPrevented || typing(e) || overlayOpen(e) || e.target.closest?.('#cameraMenu, #ptBtn')) return; // defaultPrevented: a menu already used this key
+  if (e.defaultPrevented || typing(e) || overlayOpen(e) || e.target.closest?.('#cameraMenu')) return; // defaultPrevented: a menu already used this key
+  // closing the render studio leaves the focus on the camera button: in Gez its letters (walk, height) still work
+  if (e.target.closest?.('#ptBtn') && !(mode === 3 && e.code.startsWith('Key'))) return;
   const mod = e.metaKey || e.ctrlKey;
   if (!mod) keys[e.code] = true; // macOS sends no keyup for a letter released while ⌘ is held
   if (!mod && ['Digit1', 'Digit2', 'Digit3'].includes(e.code)) return setMode(+e.code.slice(5));
@@ -1408,6 +1412,7 @@ addEventListener('keydown', (e) => {
   if (mod && e.code === 'KeyD' && selected && mode !== 3) { e.preventDefault(); return dupSel(); }
   if (mod || e.altKey) return; // ⌘R, ⌥← … belong to the browser
   if (e.code === 'KeyH' && mode === 2) return toggleLow();
+  if (mode === 3 && e.code === 'KeyG') return setEye(WALK.eye);
   if (mode === 3 || !selected) return;
   const step = e.shiftKey ? 0.01 : 0.05;
   const act = {
@@ -1511,11 +1516,40 @@ function updateWalk(dt) {
   if (keys.KeyD || keys.ArrowRight) { mx -= fwd.z; mz += fwd.x; }
   if (keys.KeyA || keys.ArrowLeft) { mx += fwd.z; mz -= fwd.x; }
   const len = Math.hypot(mx, mz);
-  if (!len) return;
-  const sp = ((keys.ShiftLeft || keys.ShiftRight) ? 3.2 : 1.5) * WALK.speed * dt / len;
-  const p = walkCam.position;
-  if (!blocked(p.x + mx * sp, p.z)) p.x += mx * sp;
-  if (!blocked(p.x, p.z + mz * sp)) p.z += mz * sp;
+  const p = walkCam.position, lift = (keys.KeyR ? 1 : 0) - (keys.KeyF ? 1 : 0);
+  if (len) {
+    const sp = ((keys.ShiftLeft || keys.ShiftRight) ? 3.2 : 1.5) * WALK.speed * dt / len;
+    if (!blocked(p.x + mx * sp, p.z)) p.x += mx * sp;
+    if (!blocked(p.x, p.z + mz * sp)) p.z += mz * sp;
+  }
+  // a height set elsewhere (saved view, studio, preset) stays exact until the user walks or changes it
+  if (len || lift) setEye(lift ? p.y + lift * EYE_RATE * dt : null);
+}
+// eyeWant = the height the user chose; the camera dips below it under a lintel or a lowered ceiling and comes back
+let eyeWant = WALK.eye, eyeSet = null, eyeShown = '';
+const upRay = new THREE.Raycaster(), upFrom = new THREE.Vector3();
+function ceilingAt(x, z) {
+  let low = WALL_H;
+  for (const [dx, dz] of [[0, 0], [0.1, 0], [-0.1, 0], [0, 0.1], [0, -0.1]]) {
+    upRay.set(upFrom.set(x + dx, 1, z + dz), UP); // from 1 m: above sills, below every lintel
+    const hit = upRay.intersectObjects([ceilGroup, wallGroup]).find((h) => h.object.isMesh && h.object.visible);
+    if (hit) low = Math.min(low, hit.point.y);
+  }
+  return low;
+}
+function setEye(y = null) { // null = keep the chosen height, only re-apply the limits at this spot
+  const p = walkCam.position, ceil = ceilingAt(p.x, p.z);
+  if (y != null) eyeWant = clampEye(y, ceil);
+  else if (p.y !== eyeSet) eyeWant = p.y;
+  p.y = eyeSet = clampEye(eyeWant, ceil);
+}
+function syncEye() {
+  const text = eyeText(walkCam.position.y), normal = Math.abs(walkCam.position.y - WALK.eye) < 0.005;
+  if (text + normal + WALK.eye === eyeShown) return;
+  eyeShown = text + normal + WALK.eye;
+  $('#eyeVal').textContent = text;
+  $('#eyeReset').disabled = normal;
+  $('#eyeReset').title = `Normal göz yüksekliğine dön: ${eyeText(WALK.eye)} (G)`;
 }
 
 // Touch (no pointer lock on phones/tablets): one finger dragging the view turns the camera; the #walkPad buttons hold
@@ -1536,9 +1570,11 @@ renderer.domElement.addEventListener('pointermove', (e) => {
 });
 for (const t of ['pointerup', 'pointercancel']) renderer.domElement.addEventListener(t, (e) => { if (e.pointerId === look.id) look.id = null; });
 function initWalkPad() {
-  const pad = $('#walkPad');
   const set = (b, on) => { keys[b.dataset.k] = on; b.classList.toggle('on', on); };
-  pad.querySelectorAll('button').forEach((b) => {
+  $('#eyeReset').onclick = () => setEye(WALK.eye);
+  // Enter / Space on a focused height button (no pointer events): one 5 cm step, key repeat = continuous
+  $('#eyeCtl').addEventListener('click', (e) => { const k = e.target.closest('[data-k]')?.dataset.k; if (k && !e.detail) setEye(walkCam.position.y + (k === 'KeyR' ? 0.05 : -0.05)); });
+  document.querySelectorAll('#walkPad button, #eyeCtl [data-k]').forEach((b) => {
     b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); set(b, true); });
     for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, () => set(b, false));
     b.addEventListener('contextmenu', (e) => e.preventDefault()); // long press must not open a menu
@@ -2596,7 +2632,7 @@ function camMoved(cam) { // camera pose or projection differs from the last draw
 }
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
-  if (mode === 3) updateWalk(dt);
+  if (mode === 3) { updateWalk(dt); syncEye(); }
   activeCtl()?.update();
   const changed = measure.update(), now = performance.now(), cv = renderer.domElement;
   const moved = camMoved(activeCam()), sized = cv.width !== lastDraw.w || cv.height !== lastDraw.h;
