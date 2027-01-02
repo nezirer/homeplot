@@ -5,7 +5,7 @@
 # permission sandbox (sandbox.build_model); every subprocess gets a minimal environment (no API keys).
 import base64, binascii, hashlib, json, math, os, queue, re, secrets, shutil, string, struct, subprocess, tempfile, threading, time
 
-from . import claude_code, codex_cli, config, gemini_cli, providers, render, sandbox, usage
+from . import claude_code, codex_cli, config, gemini_cli, photo, providers, render, sandbox, usage
 from .files import lock_for, project_lock, stored_ids, write_atomic  # the same per-project lock serve.py takes for a plan PUT
 
 KEEP = 50
@@ -13,7 +13,7 @@ JOB_ID = re.compile(r'^[a-z0-9-]{6,40}$')
 PID = re.compile(r'^[a-z0-9-]{2,40}$')
 MODEL_ID = re.compile(r'^[a-z0-9-]{1,64}$')
 REFERENCE_FILE = re.compile(r'^(?:photo|request)-[1-8]\.(?:jpg|png|webp)$')
-KINDS = ('plan-from-image', 'model-from-request', 'fix-notes')
+KINDS = ('plan-from-image', 'model-from-request', 'fix-notes', photo.KIND)
 NOTES_MAX, NOTE_PHOTOS = 50000, 12  # fix-notes input: the notes text and photos the browser sends
 NOTE_PHOTO = re.compile(r'^n\d+-[A-Za-z0-9_-]{0,80}\.jpg$')
 MODEL_WORKERS = 2  # model drawings at the same time; every other kind runs one at a time
@@ -442,7 +442,9 @@ class Manager:
         files, clean = getattr(self, 'check_' + kind.replace('-', '_'))(project, inp)
         c = config.load()
         runner = body.get('runner') or c.get('runner')
-        if kind == 'fix-notes':
+        if kind == photo.KIND:  # only runners that can make pictures (ai/photo.py capability)
+            runner = photo.choose(c, body.get('runner'))
+        elif kind == 'fix-notes':
             if body.get('runner') == 'api':
                 raise BadInput('fix-notes runs on Claude Code, Codex or Gemini only')
             if runner == 'api':
@@ -499,6 +501,8 @@ class Manager:
     def title(self, kind, project, clean):
         if kind == 'plan-from-image':
             return clean['name']
+        if kind == photo.KIND:
+            return clean['facts'].get('room')
         if kind == 'model-from-request':
             return re.sub(r'\s+', ' ', (clean.get('text') or clean.get('requestText') or '').split('\n')[0]).strip()[:80] or None
         try:
@@ -682,6 +686,13 @@ class Manager:
                 if m:
                     clean.update(w=float(m[1]) / 100, d=float(m[2]) / 100, h=float(m[3]) / 100)
         return files, clean
+
+    def check_photo_from_render(self, project, inp):
+        return photo.check(self, project, inp)
+
+    def run_photo_from_render(self, j, priv):
+        self._current.id = j['id']
+        photo.run(self, j, priv)
 
     def check_fix_notes(self, project, inp):
         if project is None:

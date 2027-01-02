@@ -26,7 +26,7 @@ if sys.version_info < (3, 9):
 import base64, errno, hashlib, hmac, http.server, json, os, re, secrets, shutil, signal, socketserver, tempfile, time
 import urllib.parse, urllib.request, webbrowser
 
-from ai import claude_code as ai_claude, config as ai_config, jobs as ai_jobs, sandbox
+from ai import claude_code as ai_claude, config as ai_config, jobs as ai_jobs, photo as ai_photo, sandbox
 from ai.files import lock_for, project_lock, write_atomic  # shared with ai/jobs.py: one lock per project for every plan write
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -305,7 +305,7 @@ def render_list(pid, cards=False):
             r = {'file': e.name, 'ts': int(m[3]), 'variant': m[4], 'w': int(m[5]), 'h': int(m[6])}
             out.append(r)
     out.sort(key=lambda r: -r['ts'])
-    for r in out[:4] if cards else out:
+    for r in out:
         try:
             with open(cam_path(pid, r['file']), encoding='utf-8-sig') as f:
                 cam = json.load(f)
@@ -316,9 +316,11 @@ def render_list(pid, cards=False):
                         r['preview'] = preview
                 else:
                     r['cam'] = cam
+                if cards:  # the start screen: badge AI pictures, and a reference taken only for one is not a render
+                    r.update({k: True for k in ('ai', 'ref') if cam.get(k)})
         except (OSError, ValueError):
             pass
-    return out
+    return [r for r in out if not r.get('ref')]  # `ref` is set in cards mode only; other callers see every file
 
 
 DESIGN = re.compile(r'/api/projects/([a-z0-9-]{2,40})/(design|migrate)')
@@ -551,7 +553,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def ai_status(self):
         runners, c = JOBS.runners()
-        return {'runners': runners, 'config': ai_config.public(c)}
+        return {'runners': runners, 'config': ai_config.public(c), 'photo': ai_photo.capability(c)}
 
     def asset(self, pid, key):
         kind = 'photos' if pid else 'models'
