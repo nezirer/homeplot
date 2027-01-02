@@ -10,6 +10,7 @@ import { lampPoints } from './lamps.js';
 import { ROOMS, WALL_H } from './plan.js';
 import { CATALOG, rgbaColors } from './catalog.js';
 import { downloadBlob } from './project-backup.js';
+import { createDenoiser } from './denoise.js';
 import { getPhoto, putPhoto } from './photos-db.js';
 
 const DEG = Math.PI / 180;
@@ -113,6 +114,7 @@ export function initRender(ctx) {
   const PT_LONG = 1600; // image width at Çözünürlük 100 %
   let ptSky = null, ptBg = null; // the sky choice and background texture a running render was started with
   let requestId = 0;
+  let denoiser = null;
   let pathTracer = null, r2 = null, ptLib = null, ptOn = false, ptShown = '', t0 = 0, tEnd = 0, raf = 0, finishing = false, busy = false, ptPose = null;
   const modal = $('#rpModal');
   // shortcut: three-gpu-pathtracer 0.0.23 indexes materials per mesh, so multi-material meshes (walls) shift every later
@@ -164,6 +166,7 @@ export function initRender(ctx) {
       syncSel();
     }
     try { pathTracer?.dispose?.(); } catch {}
+    denoiser?.dispose(); denoiser = null;
     pathTracer = null;
     if (ptBg?.userData.photo) ptBg.dispose(); // the photo sky is built per render; HDRIs stay cached
     ptBg = null;
@@ -219,7 +222,20 @@ export function initRender(ctx) {
       labelR.domElement.style.display = 'none';
       syncSel();
       splitMultiMaterial(); rgbaColors(scene);
-      pathTracer.setScene(scene, snapCam(W, H)); ptPose = pose(); // the live camera may move during the render
+      const camera = snapCam(W, H);
+      pathTracer.setScene(scene, camera); ptPose = pose(); // the live camera may move during the render
+      denoiser = createDenoiser(r2, scene, camera, sun, W, H);
+      // The live view, the saved file and the end result are all the denoised picture.
+      let clean = null, cleanAt = 0;
+      pathTracer.renderToCanvasCallback = (target, renderer, quad) => {
+        const n = Math.floor(pathTracer.samples);
+        if (!clean || (n !== cleanAt && (n <= 32 || n - cleanAt >= 8 || n >= PT.max))) { clean = denoiser.run(target.texture, n); cleanAt = n; }
+        quad.material.map = clean;
+        const autoClear = renderer.autoClear;
+        renderer.autoClear = false;
+        quad.render(renderer);
+        renderer.autoClear = autoClear;
+      };
       $('#rpRunTitle').textContent = 'Render alınıyor';
       $('#rpBar').value = 0;
       r2.domElement.addEventListener('webglcontextlost', () => {
