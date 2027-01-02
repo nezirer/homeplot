@@ -592,6 +592,12 @@
   #clearBadge { position: absolute; top: 12px; left: 12px; z-index: 2; background: var(--panel); color: var(--danger); border: 1px solid var(--danger-border); padding: 4px 8px; border-radius: 8px; box-shadow: 0 2px 8px var(--shadow-soft); cursor: pointer; }
   #clearBadge[hidden] { display: none; }
   #crosshair { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -4px; border-radius: 50%; background: var(--floating-light); box-shadow: 0 0 0 1px var(--shadow-crosshair); pointer-events: none; }
+  #doorPrompt { position: absolute; left: 50%; top: calc(50% + 22px); transform: translateX(-50%); z-index: 3; display: flex; align-items: center; gap: 8px; white-space: nowrap; padding: 6px 12px; border-radius: 999px; background: var(--walk-control-bg); box-shadow: 0 2px 8px var(--shadow-controls); }
+  #doorPrompt[hidden] { display: none; }
+  #doorPrompt kbd { font: inherit; font-size: 12px; line-height: 1; padding: 3px 6px; border: 1px solid currentColor; border-radius: 5px; opacity: .75; }
+  #doorPrompt kbd[hidden] { display: none; }
+  @media (pointer: coarse) { #doorPrompt { min-height: 44px; top: calc(50% - 68px); } /* above the crosshair: clear of the walk pad */ #doorPrompt kbd { display: none; } }
+  .door-angle { padding: 2px 7px; border-radius: 999px; background: #2f6fde; color: #fff; font-size: 12px; font-weight: 600; pointer-events: none; white-space: nowrap; }
   .ask-dialog { max-width: min(440px, calc(100vw - 32px)); border: 0; border-radius: 12px; padding: 20px; background: var(--panel); color: var(--ink); box-shadow: 0 8px 20px var(--shadow-dialog); }
   .ask-dialog::backdrop { background: var(--ask-backdrop); } .ask-dialog p { margin: 0 0 16px; white-space: pre-wrap; } .ask-dialog input { width: 100%; margin-bottom: 16px; } .ask-dialog .row { justify-content: flex-end; }
   .migration-dialog { width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; }
@@ -1313,7 +1319,7 @@
       </div>
     </div>
     <div id="lightbox" hidden title="Kapatmak için tıkla"></div>
-<div id="crosshair" hidden></div><div id="hint"></div>
+<div id="crosshair" hidden></div><button type="button" id="doorPrompt" aria-live="polite" hidden><span></span><kbd>O</kbd></button><div id="hint"></div>
     <div id="walkPad" role="group" aria-label="Yürü" hidden><button type="button" data-k="KeyW" aria-label="İleri"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" style="vertical-align:middle"><polygon points="12 5 5 17 19 17" fill="currentColor"/></svg></button><button type="button" data-k="KeyA" aria-label="Sola kay"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" style="vertical-align:middle"><polygon points="5 12 17 5 17 19" fill="currentColor"/></svg></button><button type="button" data-k="KeyS" aria-label="Geri"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" style="vertical-align:middle"><polygon points="5 7 12 19 19 7" fill="currentColor"/></svg></button><button type="button" data-k="KeyD" aria-label="Sağa kay"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" style="vertical-align:middle"><polygon points="7 5 19 12 7 19" fill="currentColor"/></svg></button></div></div>
 </main>
 <div id="setModal" hidden><div id="setBox" role="dialog" aria-label="Ayarlar"><header><h2>Ayarlar</h2><button class="x" aria-label="Kapat">✕</button></header>
