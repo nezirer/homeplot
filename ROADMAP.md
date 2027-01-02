@@ -8,7 +8,8 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   restartable from Yardım ("Turu başlat").
 - **Help reference**: every help topic has a short rewritten text and a screenshot; three are animated WebP
   (views, dragging a wall, placing furniture). Images live in `assets/help/` (≤ 30 KB each, 640 px).
-- **Home model**: walls at real thickness, doors with swing, windows, glazed balcony doors, parapets, rooms with floor
+- **Home model**: walls at real thickness, doors with swing that open and close (plan symbol with arc,
+  open angle per door), windows, glazed balcony doors, parapets, rooms with floor
   materials, ceilings (coffers, drops, beams), a made-up sample flat as the default project.
 - **Render colours**: GLB / PUFF vertex colours (RGB) are converted to RGBA before path tracing (`rgbaColors`), so light
   upholstery no longer renders black panels (three-gpu-pathtracer 0.0.23 mixed colour item sizes in one buffer).

@@ -12,6 +12,7 @@ const SECTIONS = [
   ['Plan, 3D Dekor ve Gez', [
     '1 ile Plan’a, 2 ile 3D Dekor’a geç. Tekerlekle yakınlaş, sağ tuşla sürükleyerek kaydır. 3D’de boş alanda sürükleyip evi döndür. H ile duvarları alçalt ve odaların içine bak.',
     '3 ile Gez’i aç. Sahneye tıkla, fareyle bak, W, A, S, D ile yürü. Q ve E ile dön, Shift ile hızlan. Esc fareyi serbest bırakır. Dokunmatik ekranda parmağınla bak, sağ alttaki oklarla yürü.',
+    'Kapıyı açıp kapatmak için Gez’de ona bakıp tıkla ya da O’ya bas (dokunmatikte dokun). 3D Dekor’da kapıya tıklamak yeter. Ne kadar açık durduğunu Yapı’da kapıyı seçip ayarlarsın.',
   ], IMG('gorunumler', 640, 488, 'Aynı daire sırayla Plan, 3D Dekor ve Gez görünümünde')],
   ['Duvar çizme ve düzenleme', [
     'Sağdaki Yapı aracını aç, soldaki Elemanlar’dan Dış duvar (25 cm) ya da İç duvar (10 cm) kartını seç. İlk köşeye, sonra sırayla diğer köşelere tıkla. İlk köşeye dönünce oda oluşur. Bitir ile çizimden çık.',
