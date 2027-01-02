@@ -48,7 +48,8 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
 - **Shopping list**: link, price, brand per item; totals by room; CSV; print.
 - **Half-height walls**: the lowered-wall cut (one renderer clipping plane) hides trim, windows and fittings above it; the render studio
   now shows full-height walls (its path tracer has no clipping plane) and the cut returns when it closes.
-- **Design variants**: several designs per home, side-by-side compare.
+- **Design variants**: several designs per home; compare explores two of them together (Plan / 3D / Gez, divider or side
+  by side), lists what differs with the price difference, exports a labelled image.
 - **View controls**: editing tools dock beside the map controls. The compact Yapı panel opens beside them on desktop
   and as a bottom sheet on phones. The camera menu opens the Render window or downloads a PNG of the current view.
   The Render window uses a blurred backdrop and closes with ✕, Esc or a click outside.
@@ -181,7 +182,6 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   catalog requests, which already carry photos and a place; needs a pin kind, a source field and a gallery view.
 - Texture library: own floor/wall textures (name, real size, maps) and textures from photos.
 - Lamps as GLB models, a per-item light switch, window views in the normal 3D view.
-- Live side-by-side variant compare.
 - Windows and Linux builds: the branch `platform/windows-linux` (the state before the macOS MVP: `Homeplot.bat`,
   Windows process/port/file handling, CI on all three), to be ported back after the macOS MVP.
 - Packaged builds that need no Python (a macOS `.app`; later the other platforms).
