@@ -26,7 +26,7 @@ if sys.version_info < (3, 9):
 import base64, errno, hashlib, hmac, http.server, json, os, re, secrets, shutil, signal, socketserver, tempfile, time
 import urllib.parse, urllib.request, webbrowser
 
-from ai import claude_code as ai_claude, config as ai_config, jobs as ai_jobs, sandbox
+from ai import chat, claude_code as ai_claude, config as ai_config, jobs as ai_jobs, sandbox
 from ai.files import lock_for, project_lock, write_atomic  # shared with ai/jobs.py: one lock per project for every plan write
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -545,7 +545,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if value is None:
                 raise ValueError()
             return value
-        except ValueError:
+        except (ValueError, RecursionError):
             self.send_error(400, 'bad json')
             return None
 
@@ -792,6 +792,19 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     @storage_routes
     def do_POST(self):
         path = self.path.split('?')[0]
+        if path in ('/api/chat', '/api/chat/image'):
+            body = self.read_json(12 * 1024 * 1024)
+            if body is None:
+                return
+            try:
+                result = chat.request(body, path == '/api/chat/image')
+            except ai_jobs.BadInput as e:
+                return self.send_error(400, str(e))
+            except ai_jobs.Unavailable as e:
+                return self.send_error(409, str(e))
+            except chat.ChatError as e:
+                return self.send_error(502, str(e))
+            return self.send_json(200, result)
         if path == '/api/jobs':
             body = self.read_json(JOBS_MAX)
             if body is None:

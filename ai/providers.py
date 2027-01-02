@@ -46,7 +46,7 @@ def fake_reply(fixture):
 
 
 def post(url, headers, body):
-    req = urllib.request.Request(url, data=json.dumps(body).encode(), method='POST',
+    req = urllib.request.Request(url, data=body if isinstance(body, bytes) else json.dumps(body).encode(), method='POST',
                                  headers={'Content-Type': 'application/json', 'User-Agent': 'homeplot', **headers})
     host = urlparse(url).hostname
     try:

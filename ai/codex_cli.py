@@ -32,11 +32,15 @@ def args(exe, images, model=None):
     return [*command, '-']
 
 
-def run(prompt, cwd, cancelled, log, images=(), limit=1800, model=None):
+def run(prompt, cwd, cancelled, log, images=(), limit=1800, model=None, chat=False):
     if not status()['available']:
         raise RuntimeError('Codex CLI is not installed or does not support the required flags')
     log('codex exec in an isolated work folder')
-    code, out, err = cli.run('Codex', args(executable(), images, model), prompt, cwd, _ENV, cancelled, limit)
+    command = args(executable(), images, model)
+    if chat:
+        for feature in ('shell_tool', 'unified_exec', 'js_repl', 'apps', 'multi_agent'):
+            command[-1:-1] = ['--disable', feature]
+    code, out, err = cli.run('Codex', command, prompt, cwd, _ENV, cancelled, limit)
     summary, reason = '', ''
     for line in out.splitlines():
         try:
