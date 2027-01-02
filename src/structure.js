@@ -12,6 +12,7 @@ import { roomsAfterDraw, addMissingRooms, addManualRoom } from './rooms-geo.js';
 import * as D from './structure-draw.js';
 import { electricalThicknessMoves, fittingChanges, eligibleElectrical, hostedElectrical, fittingsByVariant, blockedText } from './electrical.js';
 import { DOOR_STYLES, WINDOW_STYLES, COLOURS, GLASS, HANDLES, HINGES, SWINGS } from './opening-style.js';
+import { retryDelay, planProblem } from './save-status.js';
 
 let A; // deps from app.js
 const G = new THREE.Group(), panel = document.querySelector('#structPanel');
@@ -52,6 +53,7 @@ function mark(group, s, m) {
 }
 function markOpening(group, o, wi, m) { const f = frame(A.PLAN.faceWalls[wi]); box(group, o[1], o[2], o[4], f.t + 0.1, Math.atan2(f.uy, f.ux), m); }
 function draw() {
+  A.editDoor(A.active() && sel?.opening != null ? A.OPENINGS[sel.opening] : null);
   G.traverse((o) => { o.geometry?.dispose(); o.element?.remove(); }); G.clear();
   if (!A.active()) return;
   if (roomDraw) {
@@ -299,7 +301,7 @@ function openingPanel(o) {
       const input = document.createElement('select');
       for (const [value, title] of Object.entries(choices)) input.add(new Option(title, value));
       input.value = Object.hasOwn(choices, style[key]) ? style[key] : fallback;
-      input.onchange = () => commit(setOpening(plan(), sel.opening, { style: { [key]: input.value } }));
+      input.onchange = () => commit(setOpening(plan(), sel.opening, { style: { [key]: input.value, ...((key === 'door' || key === 'sash') && { open: undefined }) } })); // another model: its own default
       field.append(input); panel.append(field);
     };
     select(window ? 'window' : 'door', 'Model', window ? WINDOW_STYLES : DOOR_STYLES);
@@ -319,6 +321,7 @@ function openingPanel(o) {
       }
     }
   }
+  doorControls(o);
   const wi = hostWall(plan(), o);
   if (wi >= 0) {
     const f = frame(plan().faceWalls[wi]), start = local(f, o[1], o[2]).along - o[4] / 2;
@@ -337,10 +340,33 @@ function openingPanel(o) {
     if (next) commit(next); else { A.flash(f === 'w' && ok ? 'Bu genişlik duvara sığmıyor' : 'Geçersiz ölçü (parapet + yükseklik ≤ duvar yüksekliği)'); showPanel(); }
   }; });
 }
+// How far the selected door stands open: degrees for a swinging leaf (up to where it meets a wall), percent for a slider.
+function doorControls(o) {
+  const door = A.doorInfo(o); if (!door) return;
+  const box = Object.assign(document.createElement('label'), { textContent: door.slide ? 'Açıklık ' : 'Açılma açısı ' });
+  const field = (type) => Object.assign(document.createElement('input'), { type, min: 0, max: door.max, step: 1, value: door.value });
+  const range = field('range'), number = field('number');
+  range.dataset.open = 'range'; number.dataset.open = 'number';
+  range.setAttribute('aria-label', door.slide ? 'Açıklık (yüzde)' : 'Açılma açısı (derece)');
+  number.setAttribute('aria-label', range.getAttribute('aria-label'));
+  range.style.width = '110px';
+  box.append(range, number, door.slide ? ' %' : '°');
+  panel.append(box);
+  const apply = (input) => {
+    const v = Math.max(0, Math.min(door.max, Math.round(+input.value)));
+    if (input.value === '' || !Number.isFinite(v)) return showPanel();
+    commit(setOpening(plan(), sel.opening, { style: { open: v } }));
+    panel.querySelector(`[data-open=${input.dataset.open}]`)?.focus(); // the panel was rebuilt: keep the keyboard here
+  };
+  range.oninput = () => { number.value = range.value; A.previewDoor(A.OPENINGS[sel.opening], +range.value); };
+  range.onchange = () => apply(range);
+  number.onchange = () => apply(number);
+}
 function placeAt(p) { const r = addOpening(plan(), placing.kind, p[0], p[1], placing.dims); return r && { o: r.plan.openings[r.index], wall: r.wall, r }; }
 let busyFn = null, wasBusy = false;
 export const onBusy = (fn) => { busyFn = fn; }; // the sidebar card highlight follows placing / drawing mode
-const refresh = () => { draw(); showPanel(); const b = !!(placing || drawing || roomDraw); if (b !== wasBusy) { wasBusy = b; busyFn?.(b); } };
+const refresh = () => { draw(); showPanel(); const b = !!(placing || drawing || roomDraw); if (b !== wasBusy) { wasBusy = b; busyFn?.(b); } A.hint?.(); };
+export const hintState = () => (drawing ? 'draw' : roomDraw ? 'room' : placing ? 'place' : sel?.wall != null ? 'wall' : sel?.opening != null ? 'opening' : null);
 
 // A drag step changes the data at once but redraws the scene at most once per frame (rebuild = all walls and rooms).
 let rebuildRaf = 0, openingOnly = false;
@@ -430,8 +456,9 @@ function dropRemoved(next) {
   return Object.keys(cut).length ? cut : null;
 }
 
+let planFails = 0;
 function scheduleSave() { dirty = true; clearTimeout(saveTimer); saveTimer = setTimeout(save, 400); }
-async function save(keepalive = false) {
+async function save(keepalive = false, isRetry = false) {
   flushRebuild();
   clearTimeout(saveTimer); saveTimer = null;
   if (saving) return; // the in-flight save will pick up a newer edit
@@ -440,6 +467,7 @@ async function save(keepalive = false) {
   window.evHold = true; // no live reload from our own write
   try {
     revision = await put(body, revision, keepalive);
+    planFails = 0;
     base = planHash(body);
     dirty = body !== JSON.stringify(A.PLAN);
     if (dirty) {
@@ -452,7 +480,8 @@ async function save(keepalive = false) {
   } catch (err) {
     rememberPending();
     if (conflicted && A.active()) showPanel();
-    A.flash('Yapı kaydedilemedi: ' + err.message);
+    if (!isRetry) A.flash('Yapı kaydedilemedi: ' + planProblem(err));
+    if (!conflicted && !keepalive) saveTimer = setTimeout(() => save(false, true), retryDelay(++planFails)); // until it lands
   } finally {
     saving = false;
     window.evHold = false;

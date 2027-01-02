@@ -47,7 +47,8 @@ def cli_reply(runner, model, system, messages, attachment, cancelled):
     with tempfile.TemporaryDirectory(prefix='homeplot-chat-') as folder:
         options = {}
         if runner == 'codex':
-            options['chat'] = True
+            options['extra'] = ('--disable', 'shell_tool', '--disable', 'unified_exec', '--disable', 'js_repl',
+                                '--disable', 'apps', '--disable', 'multi_agent')
         if attachment:
             kind, data = attachment
             name = 'attachment.' + jobs.EXT[kind]

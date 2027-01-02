@@ -6,6 +6,8 @@ import { planSheet } from './plan-sheet.js';
 import { listRows } from './shoplist.js';
 import { snapElectrical } from './electrical.js';
 import { COLOUR_HEX, HANDLE_HEX, pocketLayout, sashLayout } from './opening-style.js';
+import { SWING_LIMIT, leafPose, maxSwing, slideTravel } from './door-geo.js';
+import { doorRigs, initDoors, syncDoors, tickDoors, doorBlocks, doorSymbols, toggleDoor, pickDoor, hoverDoor, aimDoor, aimedDoor, editDoor, doorInfo, previewDoor } from './doors.js';
 import { thumb, disposeModel } from './catalog-thumbs.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -21,7 +23,7 @@ import { parseRequest } from './reqparse.js';
 import { createMirror, pickNotes } from './notes-mirror.js';
 import { WALL_H, WALLS, OPENINGS, ROOMS, DEFAULT_ITEMS, PLAN, PLAN_ETAG, PROJECT, applyPlan } from './plan.js';
 import { keys as projectKeys, HOME } from './projects.js';
-import { openDesign, unpackDesignImport } from './design-storage.js';
+import { openDesign, unpackDesignImport, changedDesigns } from './design-storage.js';
 
 import { CATALOG, DETAIL, mat, loadModels, loadGlb, parseGlb, registerUserModel, unregisterUserModel } from './catalog.js';
 import { validateMeta, checkSize, makeId, storeModel, deleteModel, allModels, readPack, PACK } from './usermodels.js';
@@ -34,10 +36,14 @@ import { initProducts, renderProductFields } from './products.js';
 import { renumberPaint, cutIndexed, copyIndexed, pickFace, roomWallFaces, polyArea } from './structure-geo.js';
 import { variantStore, VariantConflict } from './variants.js';
 import { initVariants } from './variants-ui.js';
+import { copyScene } from './compare-view.js';
 import * as measure from './measure.js';
+import { hintItems, hintNode } from './hints.js';
+import { openHelp } from './help.js';
 import * as structure from './structure.js';
 import { initStructTab } from './struct-tab.js';
 import { footprint, labelPoint, freeSpot, passageZones, pointInPoly } from './measure-geo.js';
+import { clampEye, eyeText, EYE_RATE } from './eye-height.js';
 import { initRender } from './render.js';
 import { isActive, requestStatus, runnerStatus, RUNNERS } from './ai-ui-logic.js';
 import { initChat } from './chat-ui.js';
@@ -352,7 +358,7 @@ const TOP_MAT = new THREE.MeshStandardMaterial({ color: '#4a4a4a' });
 const GLASS_MAT = new THREE.MeshStandardMaterial({ color: '#bcd8e6', transparent: true, opacity: 0.3, roughness: 0.05, depthWrite: false });
 const DOOR_MAT = new THREE.MeshStandardMaterial({ color: '#f4f3ef', roughness: 0.4 }); // 1.6 white steel entrance door
 let colliders = []; // [x0, z0, x1, z1] in three coords
-const doorSwings = []; // drawn door leaves, plan coords: hinge, open/closed leaf directions, radius (clearance check)
+const doorSwings = []; // hinged interior doors, plan coords: hinge, open/closed leaf directions, radius (clearance check)
 
 function boxAlongWall(w, depth, s, e, y0, y1, mats) {
   const [x1, y1p, x2, y2p] = w, L = Math.hypot(x2 - x1, y2p - y1p), ux = (x2 - x1) / L, uy = (y2p - y1p) / L;
@@ -385,7 +391,7 @@ function appearanceMat(colour, fallback, glass = false) {
     : { color: colour, roughness: 0.45 });
 }
 function glazing(w, t, s, e, y0, y1, half, style = {}) {
-  const f = 0.06, fd = Math.min(t, 0.08), out = [], glass = [];
+  const f = 0.06, fd = Math.min(t, 0.08), out = [], glass = [], moving = [];
   const frameMat = appearanceMat(COLOUR_HEX[style.frame], FRAME_MAT), glassMat = appearanceMat(style.glass === 'clear' ? null : style.glass, GLASS_MAT, true);
   const fr = (a, b, c, d, dep = fd) => out.push(boxAlongWall(w, dep, a, b, c, d, frameMat));
   const gl = (a, b, c, d) => { const g = boxAlongWall(w, 0.012, a, b, c, d, glassMat); g.castShadow = false; out.push(g); glass.push(g); };
@@ -422,6 +428,7 @@ function glazing(w, t, s, e, y0, y1, half, style = {}) {
           }
           planHide(part);
         }
+        if (pane.handle) moving.push({ ...pane, depth, inside, parts: out.slice(start) });
       }
     } else {
       gl(s + f, e - f, y0 + f, y1 - f);
@@ -450,7 +457,7 @@ function glazing(w, t, s, e, y0, y1, half, style = {}) {
       gl(s + f + 0.05, e - f - 0.05, tr + 0.085, y1 - f - 0.05);
     }
   }
-  return { meshes: out, glass };
+  return { meshes: out, glass, moving };
 }
 const RAIL_GLASS = new THREE.MeshStandardMaterial({ color: '#5d6a70', transparent: true, opacity: 0.45, roughness: 0.1, depthWrite: false });
 
@@ -467,6 +474,7 @@ function freeGroup(g) {
 // Only an opening drag guarantees unchanged rooms, wall finishes and wall layout.
 let wallParts = [];
 function buildWalls(openingOnly = false) {
+  if (doorRigs.length) aimDoor(null);
   const previous = openingOnly && builtLow === isLow() ? wallParts : [];
   const discarded = new Set(wallGroup.children);
   wallParts = [];
@@ -474,7 +482,7 @@ function buildWalls(openingOnly = false) {
   invalidateShadow();
   builtLow = isLow();
   const cut = builtLow ? LOW_H : Infinity;
-  colliders = []; doorSwings.length = 0;
+  colliders = []; doorSwings.length = 0; doorRigs.length = 0;
   const base = wallMat(state.wallColor);
   WALLS.forEach((w, wi) => {
     const [x1, y1, x2, y2, t, wallH = WALL_H] = w, len = Math.hypot(x2 - x1, y2 - y1);
@@ -484,7 +492,7 @@ function buildWalls(openingOnly = false) {
     for (const [kind, ox, oy, sill, ow, oh, rot, style] of OPENINGS) {
       const along = (ox - x1) * ux + (oy - y1) * uy, perp = Math.abs(-(ox - x1) * uy + (oy - y1) * ux);
       if (perp > t / 2 + 0.12 || (Math.abs(Math.cos(rot * DEG)) > 0.5) !== wallAlongX || along < -0.05 || along > len + 0.05) continue;
-      cuts.push({ kind, s: Math.max(0, along - ow / 2), e: Math.min(len, along + ow / 2), z0: sill, z1: Math.min(wallH, sill + oh), style: style || {} });
+      cuts.push({ kind, at: `${ox},${oy}`, s: Math.max(0, along - ow / 2), e: Math.min(len, along + ow / 2), z0: sill, z1: Math.min(wallH, sill + oh), style: style || {} });
     }
     cuts.sort((a, b) => a.s - b.s);
     const signature = JSON.stringify(cuts), cached = previous[wi];
@@ -495,13 +503,14 @@ function buildWalls(openingOnly = false) {
       }
       colliders.push(...cached.colliders);
       doorSwings.push(...cached.swings);
+      doorRigs.push(...cached.doors);
       wallParts[wi] = cached;
       return;
     }
-    const start = wallGroup.children.length, rectStart = colliders.length, swingStart = doorSwings.length;
+    const start = wallGroup.children.length, rectStart = colliders.length, swingStart = doorSwings.length, rigStart = doorRigs.length;
     const mats = [base, base, TOP_MAT, base, wallMat(state.paint[`${wi}:4`] || state.wallColor), wallMat(state.paint[`${wi}:5`] || state.wallColor)];
     const pockets = pocketLayout(cuts, len, t);
-    cuts.forEach((c, i) => { c.pocket = pockets[i]; });
+    cuts.forEach((c, i) => { c.pocket = pockets[i]; c.slide = slideTravel(cuts, i, len); });
     const pieces = [];
     const addAll = (list) => list.forEach((m) => wallGroup.add(m));
     let cur = 0;
@@ -521,9 +530,7 @@ function buildWalls(openingOnly = false) {
         addAll(glazing(w, t, c.s, c.e, c.z0, c.z1, false, c.style).meshes);
         addWindowSill(w, t, c);
       } else if (c.kind === 'G') {
-        const gz = glazing(w, t, c.s, c.e, 0, c.z1, true, c.style);
-        addAll(gz.meshes);
-        gz.glass.forEach((g) => colliders.push(rectOf(g)));
+        addBalconyDoor(w, wi, t, c);
       } else {
         const fd = t + 0.03, f = 0.05, casing = appearanceMat(COLOUR_HEX[c.style.frame], DOORFRAME_MAT); // door casing
         for (const side of [-1, 1]) {
@@ -532,13 +539,13 @@ function buildWalls(openingOnly = false) {
             const strip = (fd - pocket.depth) / 2;
             for (const sign of [-1, 1]) {
               const jamb = boxAlongWall(w, strip, a, a + f, 0, c.z1 - f, casing);
-              offsetNormal(jamb, w, sign * (fd - strip) / 2); wallGroup.add(jamb);
+              offsetNormal(jamb, w, sign * (fd - strip) / 2); wallGroup.add(jamb); jamb.userData.door = c.at;
             }
-          } else wallGroup.add(boxAlongWall(w, fd, a, a + f, 0, c.z1 - f, casing));
+          } else { const jamb = boxAlongWall(w, fd, a, a + f, 0, c.z1 - f, casing); jamb.userData.door = c.at; wallGroup.add(jamb); }
         }
         wallGroup.add(planHide(boxAlongWall(w, fd, c.s, c.e, c.z1 - f, c.z1, casing)));
-        if (c.kind === 'E' && (!c.style.door || c.style.door === 'default') && [c.style.hinge, c.style.swing].every((v) => !v || v === 'default')) { const d = boxAlongWall(w, 0.06, c.s + f, c.e - f, 0, c.z1 - f, appearanceMat(COLOUR_HEX[c.style.colour], DOOR_MAT)); wallGroup.add(d); colliders.push(rectOf(d)); addEntrancePanels(w, c, f); }
-        else if (c.kind === 'D' || c.kind === 'E') addDoorLeaf(w, t, c, f);
+        if (c.kind === 'E' && (!c.style.door || c.style.door === 'default') && [c.style.hinge, c.style.swing].every((v) => !v || v === 'default')) addEntranceDoor(w, wi, t, c, f);
+        else if (c.kind === 'D' || c.kind === 'E') addDoorLeaf(w, wi, t, c, f);
       }
       if (c.kind === 'W' || c.kind === 'G') {
         // Draw the glazing above all 3D geometry so it remains legible in the overhead view.
@@ -577,16 +584,17 @@ function buildWalls(openingOnly = false) {
     }
     wallParts[wi] = {
       signature, meshes: wallGroup.children.slice(start),
-      colliders: colliders.slice(rectStart), swings: doorSwings.slice(swingStart)
+      colliders: colliders.slice(rectStart), swings: doorSwings.slice(swingStart), doors: doorRigs.slice(rigStart)
     };
   });
   for (const mesh of discarded) freeGroup(mesh);
   buildTrim();
+  syncDoors();
   applyWallHeight();
   paintMarks(); // undo, variant switch, Tümüne
 }
 
-// Interior doors: white two-panel leaf with black lever, standing open at 90° into the room side
+// Interior doors: white two-panel leaf with black lever, by default standing open at 90° into the room side
 // (rooms win over the hall; between two rooms the smaller one, e.g. the en-suite bathroom).
 // 2.4 grey marble sill on the room side: 3 cm slab from the frame to 3 cm past the wall face, 2 cm wider each side
 function addWindowSill(w, t, c) {
@@ -603,56 +611,84 @@ const HANDLE_MAT = new THREE.MeshStandardMaterial({ color: '#1a1a1a', roughness:
 const PANEL_MAT = new THREE.MeshStandardMaterial({ color: '#fbfbf9', roughness: 0.45 });
 // plan view = a cut below the lintels, so door openings read as gaps (setMode toggles userData.plan objects)
 const planHide = (o) => { o.userData.plan = 'hide'; o.visible = mode !== 1; return o; };
-const SWING_MAT = new THREE.LineBasicMaterial({ color: '#4a4a48' });
-function addDoorLeaf(w, t, c, f) {
-  const [x1, y1, x2, y2] = w, L = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1) / L, uy = (y2 - y1) / L;
-  const mid = (c.s + c.e) / 2, cx = x1 + ux * mid, cy = y1 + uy * mid;
+// ---------- doors: fixed casing above, moving leaves here, each registered as a rig with doors.js ----------
+const wallFrame = (w) => { const [x1, y1, x2, y2] = w, L = Math.hypot(x2 - x1, y2 - y1); return { x1, y1, ux: (x2 - x1) / L, uy: (y2 - y1) / L }; };
+const roomSide = (w, t, c, pick) => { // unit normal of the wall towards the room the door belongs to
+  const { x1, y1, ux, uy } = wallFrame(w), mid = (c.s + c.e) / 2, cx = x1 + ux * mid, cy = y1 + uy * mid;
   let best = null;
   for (const sgn of [1, -1]) {
     const nx = -uy * sgn, ny = ux * sgn, px = cx + nx * (t / 2 + 0.4), py = cy + ny * (t / 2 + 0.4);
     const room = ROOMS.find(([, , pts]) => pointInPoly(px, py, pts));
     if (!room) continue;
-    const score = (room[0].includes('Hol') ? 1000 : 0) + polyArea(room[2]);
+    const score = pick(room);
     if (!best || score < best.score) best = { score, nx, ny };
   }
+  if (c.style.swing === 'left') return { nx: -uy, ny: ux };
+  if (c.style.swing === 'right') return { nx: uy, ny: -ux };
+  return best || { nx: -uy, ny: ux };
+};
+// A swing leaf hinged `along` the wall, `face` out from its centre line, closing towards `dir` (±1 along the wall).
+function swingLeaf(w, along, face, n, dir, r, th) {
+  const { x1, y1, ux, uy } = wallFrame(w);
+  return { hx: x1 + ux * along + n.nx * face, hy: y1 + uy * along + n.ny * face, cx: dir * ux, cy: dir * uy, ox: n.nx, oy: n.ny, r, th };
+}
+function swingDoor(wi, c, leaves, def) {
+  const gap = [wi, c.s, c.e];
+  const max = Math.max(1, Math.min(SWING_LIMIT, ...leaves.map((l) => maxSwing(l, WALLS, gap))));
+  const open = c.style.open, value = open == null ? def : Math.min(open, max);
+  return { type: 'swing', leaves, max, def: value, openTo: value || Math.min(90, max) };
+}
+function slideDoor(w, c, a, b, th, move, pop, def, extra) { // a, b: distances of the closed panel along the wall
+  const { x1, y1, ux, uy } = wallFrame(w), at = (d) => [x1 + ux * d, y1 + uy * d];
+  return { type: 'slide', a: at(a), b: at(b), th, move: [ux * move, uy * move], pop, def: c.style.open == null ? def : Math.min(c.style.open, 100),
+    openTo: c.style.open || 100, max: 100, ...extra };
+}
+// parts: one group per leaf (a swing leaf's meshes are local to it; a slider's are built closed, in place).
+function addDoor(w, c, door, parts) {
+  const lines = new THREE.Group();
+  lines.userData.plan = 'only'; lines.visible = mode === 1;
+  const hit = boxAlongWall(w, 0.06, c.s, c.e, 0, c.z1, GLASS_MAT); hit.updateMatrixWorld(true); // never drawn: aiming only
+  for (const g of parts) { g.traverse((o) => { o.userData.door = c.at; }); wallGroup.add(g); }
+  wallGroup.add(lines);
+  doorRigs.push({ at: c.at, open: c.style.open, door, parts, lines, hit, y: c.z1 + 0.05, shown: door.def });
+}
+const leafGroup = (meshes) => { const g = new THREE.Group(); if (meshes.length) g.add(...meshes); return g; };
+function addDoorLeaf(w, wi, t, c, f) {
   const W = c.e - c.s - 2 * f, H = c.z1 - f - 0.01, T = 0.04;
-  const style = c.style || {}, doorMat = appearanceMat(COLOUR_HEX[style.colour], DOOR_MAT), handleMat = appearanceMat(HANDLE_HEX[style.handle], HANDLE_MAT);
-  if (style.door === 'pocket') {
-    const { start, end, depth } = c.pocket;
-    const leaf = boxAlongWall(w, Math.min(T, depth * 0.8), start, end, 0.01, H, doorMat);
-    wallGroup.add(leaf); colliders.push(rectOf(leaf));
+  const style = c.style, doorMat = appearanceMat(COLOUR_HEX[style.colour], DOOR_MAT), handleMat = appearanceMat(HANDLE_HEX[style.handle], HANDLE_MAT);
+  const best = roomSide(w, t, c, (room) => (room[0].includes('Hol') ? 1000 : 0) + polyArea(room[2]));
+  const { x1, y1, ux, uy } = wallFrame(w);
+  if (style.door === 'pocket') { // shown open (in its pocket) by default, as before
+    const { start, end, depth, side } = c.pocket, closed = c.s + 0.05, travel = side * (start - closed);
+    const th = Math.min(T, depth * 0.8), leaf = boxAlongWall(w, th, closed, closed + end - start, 0.01, H, doorMat);
+    addDoor(w, c, slideDoor(w, c, closed, closed + end - start, th, side * travel, [0, 0], 100, { pocket: true, wall: t }), [leafGroup([leaf])]);
     return;
   }
-  if (style.door === 'sliding' || style.door === 'barn') {
-    const leaf = boxAlongWall(w, T, c.s + f, c.e - f, 0, H, doorMat);
-    wallGroup.add(leaf); colliders.push(rectOf(leaf));
+  if (style.door === 'sliding' || style.door === 'barn') { // closed by default; opens along the room face of the wall
+    const parts = [boxAlongWall(w, T, c.s + f, c.e - f, 0, H, doorMat)];
     for (const side of [-1, 1]) {
       const h = boxAlongWall(w, 0.02, c.e - f - 0.15, c.e - f - 0.05, Math.min(1, H * 0.5), Math.min(1, H * 0.5) + 0.025, handleMat);
-      offsetNormal(h, w, side * (T / 2 + 0.015)); wallGroup.add(h);
+      offsetNormal(h, w, side * (T / 2 + 0.015)); parts.push(h);
     }
     if (style.door === 'barn') wallGroup.add(boxAlongWall(w, 0.05, c.s, c.e, H + 0.04, H + 0.09, handleMat));
+    const { side, travel } = c.slide, out = t / 2 + T / 2 + 0.035;
+    addDoor(w, c, slideDoor(w, c, c.s + f, c.e - f, T, side * travel, [best.nx * out, best.ny * out], 0, { wall: t }), [leafGroup(parts)]);
     return;
   }
-  if (style.swing === 'left') best = { nx: -uy, ny: ux };
-  if (style.swing === 'right') best = { nx: uy, ny: -ux };
-  if (!best) best = { nx: -uy, ny: ux };
   if (style.door === 'double') {
-    const leafWidth = W / 2;
+    const leafWidth = W / 2, leaves = [], parts = [];
     for (const [hs, dir] of [[c.s + f, 1], [c.e - f, -1]]) {
-      const hx = x1 + ux * hs + best.nx * t / 2, hy = y1 + uy * hs + best.ny * t / 2;
       const g = new THREE.Group();
       const leaf = new THREE.Mesh(new THREE.BoxGeometry(leafWidth, H, T), doorMat);
       leaf.position.set(leafWidth / 2, H / 2, 0); leaf.castShadow = leaf.receiveShadow = true; g.add(leaf);
-      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.02, 0.025), handleMat);
-      handle.position.set(leafWidth - 0.09, Math.min(1, H * 0.5), T / 2 + 0.02); g.add(handle);
-      g.position.set(hx + dir * ux * T / 2, 0, -(hy + dir * uy * T / 2));
-      g.rotation.y = Math.atan2(best.ny, best.nx); wallGroup.add(g); g.updateMatrixWorld(true); colliders.push(rectOf(g));
-      doorSwings.push({ hx, hy, ox: best.nx, oy: best.ny, cx: dir * ux, cy: dir * uy, r: leafWidth });
-      const a0 = Math.atan2(dir * uy, dir * ux), da = Math.atan2(best.ny, best.nx) - a0, step = Math.atan2(Math.sin(da), Math.cos(da)) / 24;
-      const arc = new THREE.Line(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 25 }, (_, i) =>
-        new THREE.Vector3(hx + leafWidth * Math.cos(a0 + i * step), 0.02, -(hy + leafWidth * Math.sin(a0 + i * step))))), SWING_MAT);
-      arc.userData.plan = 'only'; arc.visible = mode === 1; wallGroup.add(arc);
+      for (const sz of [1, -1]) {
+        const handle = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.02, 0.025), handleMat);
+        handle.position.set(leafWidth - 0.09, Math.min(1, H * 0.5), sz * (T / 2 + 0.02)); g.add(handle);
+      }
+      leaves.push(swingLeaf(w, hs, t / 2, best, dir, leafWidth, T)); parts.push(g);
     }
+    addClearance(c, leaves);
+    addDoor(w, c, swingDoor(wi, c, leaves, 90), parts);
     return;
   }
   // hinge on the end whose open leaf clears the furniture (e.g. Ebv. banyo leaf landed on the vanity)
@@ -664,8 +700,6 @@ function addDoorLeaf(w, t, c, f) {
     return along > -r && along < W + r && Math.abs(side) < r + 0.03;
   }).length;
   const flip = style.hinge === 'end' || (style.hinge !== 'start' && hits(c.e - f) < hits(c.s + f));
-  const hs = flip ? c.e - f : c.s + f, dir = flip ? -1 : 1;
-  const hx = x1 + ux * hs + best.nx * (t / 2), hy = y1 + uy * hs + best.ny * (t / 2);
   const g = new THREE.Group();
   const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; g.add(m); return m; };
   if (style.door === 'glazed') {
@@ -681,30 +715,75 @@ function addDoorLeaf(w, t, c, f) {
     add(new THREE.BoxGeometry(0.13, 0.02, 0.02), handleMat, W - 0.12, 1.0, sz * (T / 2 + 0.05));
     add(new THREE.BoxGeometry(0.02, 0.02, 0.05), handleMat, W - 0.06, 1.0, sz * (T / 2 + 0.025));
   }
-  // leaf lies along the room normal, hugging the wall on the hinge side
-  g.position.set(hx + dir * ux * (T / 2), 0, -(hy + dir * uy * (T / 2)));
-  g.rotation.y = Math.atan2(best.ny, best.nx);
-  wallGroup.add(g);
-  doorSwings.push({ hx, hy, ox: best.nx, oy: best.ny, cx: dir * ux, cy: dir * uy, r: W });
-  // plan symbol: quarter arc from the closed leaf's tip to the open leaf's tip (plan mode only, see setMode)
-  const a0 = Math.atan2(dir * uy, dir * ux), da = Math.atan2(best.ny, best.nx) - a0, step = Math.atan2(Math.sin(da), Math.cos(da)) / 24;
-  const arc = new THREE.Line(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 25 }, (_, i) =>
-    new THREE.Vector3(hx + W * Math.cos(a0 + i * step), 0.02, -(hy + W * Math.sin(a0 + i * step))))), SWING_MAT);
-  arc.userData.plan = 'only'; arc.visible = mode === 1;
-  wallGroup.add(arc);
-  g.updateMatrixWorld(true);
-  colliders.push(rectOf(g));
+  const leaf = swingLeaf(w, flip ? c.e - f : c.s + f, t / 2, best, flip ? -1 : 1, W, T);
+  addClearance(c, [leaf]);
+  addDoor(w, c, swingDoor(wi, c, [leaf], 90), [g]);
 }
-function addEntrancePanels(w, c, f) { // three raised panels + horizontal bar handle
+// Passage clearance uses the whole swing (90°, or more if the door is set to), never the current angle.
+function addClearance(c, leaves) {
+  for (const { hx, hy, cx, cy, ox, oy, r } of leaves) doorSwings.push({ hx, hy, ox, oy, cx, cy, r, ...(c.style.open > 90 && { a: c.style.open * DEG }) });
+}
+// Steel entrance door: closed in the middle of the wall by default, opens into the home.
+function addEntranceDoor(w, wi, t, c, f) {
+  const best = roomSide(w, t, c, (room) => -polyArea(room[2])), parts = [];
+  const slab = boxAlongWall(w, 0.06, c.s + f, c.e - f, 0, c.z1 - f, appearanceMat(COLOUR_HEX[c.style.colour], DOOR_MAT));
   const W = c.e - c.s - 2 * f;
-  for (const off of [0.035, -0.035]) {
+  parts.push(slab);
+  for (const off of [0.035, -0.035]) { // three raised panels + horizontal bar handle
     for (const [p0, p1] of [[0.2, 0.75], [0.9, 1.25], [1.4, c.z1 - f - 0.2]]) {
       const m = boxAlongWall(w, 0.006, c.s + f + 0.12, c.e - f - 0.12, p0, p1, PANEL_MAT);
-      offsetNormal(m, w, off); wallGroup.add(m);
+      offsetNormal(m, w, off); parts.push(m);
     }
     const hnd = boxAlongWall(w, 0.02, c.s + f + W * 0.25, c.s + f + W * 0.6, 1.02, 1.04, appearanceMat(HANDLE_HEX[c.style.handle], LEVER_MAT));
-    offsetNormal(hnd, w, off * 1.8); wallGroup.add(hnd);
+    offsetNormal(hnd, w, off * 1.8); parts.push(hnd);
   }
+  const leaf = swingLeaf(w, c.e - f, 0.03, best, -1, W, 0.06); // the handle sits near the other jamb
+  addDoor(w, c, swingDoor(wi, c, [leaf], 0), [hingedGroup(leaf, parts)]);
+}
+// Meshes built closed, in place, re-expressed in the leaf's own frame so doors.js can swing them.
+function hingedGroup(leaf, meshes) {
+  const g = new THREE.Group(), p = leafPose(leaf, 0);
+  g.position.set(p.x, 0, -p.y); g.rotation.y = p.rot; g.updateMatrixWorld(true);
+  for (const m of meshes) { m.updateMatrixWorld(true); g.attach(m); }
+  return g;
+}
+// Balcony door. Plain: the right half is open and has no leaf until somebody closes it. Sliding / tilt-turn models:
+// their moving sash opens and closes.
+function addBalconyDoor(w, wi, t, c) {
+  const style = c.style, sashed = style.window === 'tilt' && style.sash !== 'tilt' || style.window === 'sliding';
+  const gz = glazing(w, t, c.s, c.e, 0, c.z1, true, sashed ? { ...style, sash: 'closed' } : style);
+  const moving = new Set(sashed ? gz.moving.flatMap((p) => p.parts) : []);
+  for (const m of gz.meshes) if (!moving.has(m)) wallGroup.add(m);
+  for (const g of gz.glass) if (!moving.has(g)) colliders.push(rectOf(g));
+  const f = 0.06, fd = Math.min(t, 0.08), pane = sashed && gz.moving[0];
+  if (pane?.track && style.window === 'sliding') { // two tracks: the inner sash slides over the fixed one
+    const half = (c.e - c.s - 2 * f) / 2, off = pane.inside * pane.track * fd * 0.25, { ux, uy } = wallFrame(w);
+    const door = slideDoor(w, c, pane.a, pane.b, pane.depth, Math.min(0.02, half / 5) - half, [0, 0], style.sash === 'open' ? 100 : 0, { wall: t });
+    door.a = [door.a[0] - uy * off, door.a[1] + ux * off]; door.b = [door.b[0] - uy * off, door.b[1] + ux * off];
+    for (const m of moving) m.visible = true;
+    addDoor(w, c, door, [leafGroup([...moving])]);
+    return;
+  }
+  if (sashed && pane) { // turn sash hinged on its left stile
+    const leaf = swingLeaf(w, pane.a, pane.depth / 2, { nx: -wallFrame(w).uy * pane.inside, ny: wallFrame(w).ux * pane.inside }, 1, pane.b - pane.a, pane.depth);
+    leaf.hx -= leaf.ox * pane.depth / 2; leaf.hy -= leaf.oy * pane.depth / 2;
+    const door = swingDoor(wi, c, [leaf], style.sash === 'open' ? 75 : 0);
+    door.openTo = door.def || Math.min(75, door.max);
+    addDoor(w, c, door, [hingedGroup(leaf, [...moving])]);
+    return;
+  }
+  if (style.window && style.window !== 'default') return;
+  const mid = (c.s + c.e) / 2, a = mid + 0.02, b = c.e - f, y1 = c.z1 - f, k = 0.05;
+  const frameMat = appearanceMat(COLOUR_HEX[style.frame], FRAME_MAT), dep = fd - 0.01;
+  const parts = [[a, a + k, 0, y1], [b - k, b, 0, y1], [a + k, b - k, 0, k], [a + k, b - k, y1 - k, y1]]
+    .map(([s, e, lo, hi]) => boxAlongWall(w, dep, s, e, lo, hi, frameMat));
+  const pane2 = boxAlongWall(w, 0.012, a + k, b - k, k, y1 - k, appearanceMat(style.glass === 'clear' ? null : style.glass, GLASS_MAT, true));
+  pane2.castShadow = false;
+  parts.push(pane2, boxAlongWall(w, dep + 0.07, a + 0.02, a + 0.044, y1 / 2 - 0.07, y1 / 2 + 0.07, LEVER_MAT));
+  const n = roomSide(w, t, c, (room) => (/balkon|teras/i.test(room[0]) ? 1000 : 0) - polyArea(room[2]));
+  const leaf = swingLeaf(w, b, dep / 2, n, -1, b - a, dep);
+  leaf.hx -= leaf.ox * dep / 2; leaf.hy -= leaf.oy * dep / 2;
+  addDoor(w, c, swingDoor(wi, c, [leaf], null), [hingedGroup(leaf, parts)]);
 }
 function offsetNormal(m, w, d) {
   const [x1, y1, x2, y2] = w, L = Math.hypot(x2 - x1, y2 - y1), nx = -(y2 - y1) / L, ny = (x2 - x1) / L;
@@ -1043,33 +1122,49 @@ const WALK = { eye: walkPref('ev-eye', ['1.2', '1.5', '1.6', '1.7', '1.8'], 1.6)
 walkCam.position.set(...(PLAN.walk ? [PLAN.walk[0], WALK.eye, -PLAN.walk[1]] : [CX, WALK.eye, CZ])); // plan.json "walk": start point in plan coords
 const plc = new PointerLockControls(walkCam, renderer.domElement);
 const OPT = { shadows: true, collide: true }; // ⚙ Ayarlar toggles read by the render/walk code
-plc.addEventListener('lock', () => $('#hint').classList.add('dim'));
-plc.addEventListener('unlock', () => $('#hint').classList.remove('dim'));
+plc.addEventListener('lock', () => { $('#hint').classList.add('dim'); updateHint(); });
+plc.addEventListener('unlock', () => { $('#hint').classList.remove('dim'); updateHint(); });
 
 let mode = 1;
 const activeCam = () => (mode === 1 ? ortho : mode === 2 ? persp : walkCam);
 const activeCtl = () => (mode === 1 ? planCtl : mode === 2 ? orbit : null);
-const HINTS = { // the Taşı tool per mode; other tools: TOOL_HINTS (Gez has no tools)
-  1: `Plan: sürükle = taşı (duvara yaslanır, Alt = serbest) · sağ tık = kaydır · tekerlek = yakınlaş · R döndür · ${MOD}+D kopyala · Del sil · köşe + Shift = oranlı büyüt`,
-  2: '3D: boşlukta sürükle = döndür · mobilyayı sürükle = taşı (Alt = duvara yapışmasın) · sağ tık = kaydır · R döndür · Del sil',
-  3: 'Gez: tıkla → fare ile bak · WASD yürü · Q/E dön · Shift koş · ESC fareyi bırak · 1/2 ile çık',
-};
-const TOOL_HINTS = {
-  paint: 'Duvar boya: renk seç, duvarın bir yüzüne tıkla (planda: boyanacak yüzün tarafına yakın) · "Tüm duvarlar" hepsini boyar',
-  floor: 'Zemin: kaplama seç, odaya tıkla',
-  note: `Not: plana ya da 3D sahnede duvara / eşyaya / zemine tıkla, yaz · ${MOD}+Enter kaydeder`,
-  measure: 'Ölç: iki noktaya tıkla (duvar ve eşya köşelerine yapışır) · Esc iptal',
-  struct: `Yapı: duvarı sürükle (Shift = yalnız bu duvar, Alt = serbest) · kapı / pencereyi duvarda kaydır · Del sil · ${MOD}+Z geri al · Duvar çiz: başlangıca tıkla = kapat, odalar oluşur`,
-};
-const WALK_TOUCH = 'Gez: parmakla sürükle = bak · sağ alttaki oklarla yürü · 1 / 2 sekmeleriyle çık';
-const hintText = () => (mode !== 3 && TOOL_HINTS[tool]) || (mode === 3 && COARSE.matches ? WALK_TOUCH : HINTS[mode]);
-function showHint() { clearTimeout(flashTimer); const h = $('#hint'); h.textContent = saveProblem || hintText(); h.classList.toggle('flash', !!saveProblem); }
+// Hint bar (#hint): a few key-cap items for the current mode, tool and selection (hints.js), or a flash() message.
+// Only messages are announced to screen readers; the items change on every selection and stay quiet.
+let flashTimer, hintBusy = false, hintSig = '';
+const hintSay = Object.assign(document.createElement('div'), { className: 'sr-only' });
+hintSay.setAttribute('role', 'status'); document.body.append(hintSay);
+const hintKeys = Object.assign(document.createElement('button'), { type: 'button', className: 'hi-all', textContent: '?', title: 'Tüm kısayollar', onclick: () => openHelp('keys') });
+hintKeys.setAttribute('aria-label', 'Tüm kısayollar');
+function hintText(msg, shown) { // a message wraps in full; it is never cut off
+  const h = $('#hint');
+  hintSig = ''; h.replaceChildren(msg); h.classList.add('msg'); h.classList.toggle('flash', shown);
+}
+function fitHint() { // one line: drop the least important items that do not fit
+  const h = $('#hint'), items = [...h.querySelectorAll('.hi')];
+  items.forEach((n) => { n.hidden = false; });
+  for (let i = items.length - 1; i > 0 && h.scrollWidth > h.clientWidth; i--) items[i].hidden = true;
+}
+function updateHint() { // selection / tool state changed: never cuts a message short
+  if (hintBusy) return;
+  if (saveProblem) return hintText(saveProblem, true);
+  const items = hintItems({ mode, tool, touch: COARSE.matches, mod: MOD, locked: plc.isLocked,
+    sel: selected && { locked: isLocked(selected), electrical: !!CATALOG[selected.type]?.electrical }, struct: tool === 'struct' ? structure.hintState() : null });
+  const sig = JSON.stringify(items), h = $('#hint');
+  if (sig === hintSig) return;
+  hintSig = sig; h.classList.remove('msg');
+  h.replaceChildren(...items.map(hintNode), hintKeys);
+  fitHint();
+}
+function showHint() { clearTimeout(flashTimer); hintBusy = false; hintSig = ''; $('#hint').classList.remove('flash'); updateHint(); }
+// after a tool switch: show the items even with the hint bar off or on a phone, then fall back to the setting
+function peekHint() { showHint(); $('#hint').classList.add('flash'); fitHint(); flashTimer = setTimeout(() => { $('#hint').classList.remove('flash'); }, 4000); }
 let enteredWalk = false;
 function setMode(m) {
   const was = mode;
   mode = m;
   if (m !== 1 && tool === 'struct') $('#tools [data-tool=move]').click();
   if (m !== 3 && plc.isLocked) plc.unlock();
+  aimDoor(null);
   planCtl.enabled = m === 1; orbit.enabled = m === 2;
   invalidateShadow();
   ceilGroup.visible = m === 3;
@@ -1079,10 +1174,11 @@ function setMode(m) {
   syncSel();
   $('#crosshair').hidden = m !== 3;
   $('#walkPad').hidden = m !== 3 || !COARSE.matches;
-  if (m !== 3) $('#walkPad').querySelectorAll('button').forEach((b) => { keys[b.dataset.k] = false; b.classList.remove('on'); });
-  if (m === 3 && COARSE.matches) flash(WALK_TOUCH); else showHint();
+  $('#eyeCtl').hidden = m !== 3;
+  if (m !== 3) document.querySelectorAll('#walkPad button, #eyeCtl [data-k]').forEach((b) => { keys[b.dataset.k] = false; b.classList.remove('on'); });
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', +b.dataset.mode === m));
   document.body.dataset.mode = m;
+  if (m === 3 && COARSE.matches) peekHint(); else showHint();
   if (m === 3) {
     buildItemColliders(); select(null);
     if (was !== 3 && (!enteredWalk || blocked(walkCam.position.x, walkCam.position.z))) {
@@ -1134,7 +1230,7 @@ gtao.blendIntensity = 0.55; // full strength left black smudges in every corner
 const baseOverride = gtao.overrideVisibility.bind(gtao);
 gtao.overrideVisibility = () => { // glass must not occlude what is behind it
   baseOverride();
-  scene.traverse((o) => { if (o.isMesh && o.material?.transparent) o.visible = false; });
+  gtao.scene.traverse((o) => { if (o.isMesh && o.material?.transparent) o.visible = false; }); // gtao.scene: Karşılaştır draws its copies
 };
 composer.addPass(renderPass); composer.addPass(gtao); composer.addPass(new OutputPass());
 function resize() {
@@ -1201,7 +1297,8 @@ new ResizeObserver(() => { resize(); refit(); }).observe(view);
 
 // ---------- render studio (render.js): full-screen overlay, path tracer, saved viewpoints, daylight ----------
 const R = initRender({ renderer, scene, sun, noteGroup, labelR, $, flash, getMode: () => mode, setMode, activeCam, activeCtl, walkCam,
-  getState: () => state, save, renderFrame, syncSel, CX, CZ, project: PROJECT, variants, ceilGroup, photoDB: KEYS.photos, invalidate });
+  getState: () => state, save, renderFrame, syncSel, CX, CZ, blocked, project: PROJECT, variants, ceilGroup, photoDB: KEYS.photos, invalidate,
+  clearDoorMark: () => aimDoor(null), overlays: () => [selBox, handles, scene.getObjectByName('measure')] });
 new MutationObserver(applyWallHeight).observe($('#rpStudio'), { attributes: true, attributeFilter: ['hidden'] });
 
 // ---------- pointer: select / drag / paint ----------
@@ -1221,7 +1318,16 @@ function setRay(e) {
 function uidOf(o) { while (o && o.userData.uid == null) o = o.parent; return o?.userData.uid; }
 
 renderer.domElement.addEventListener('pointerdown', (e) => {
-  if (mode === 3) { if (e.pointerType !== 'mouse') lookStart(e); else if (!plc.isLocked) plc.lock(); return; } // touch/pen: drag to look
+  doorDown = e.button === 0 ? { x: e.clientX, y: e.clientY } : null;
+  if (mode === 3) {
+    if (e.pointerType !== 'mouse') lookStart(e); // touch/pen: drag to look, a tap opens a door
+    else if (plc.isLocked) { if (e.button === 0 && aimedDoor()) toggleDoor(aimedDoor(), walkCam.position); }
+    else {
+      const rig = e.button === 0 && doorUnder(e); // a click on a door works it, anywhere else locks the mouse
+      if (rig) toggleDoor(rig, walkCam.position); else plc.lock();
+    }
+    return;
+  }
   if (e.button !== 0) return;
   setRay(e);
   if (tool !== 'move') { drag = {}; activeCtl().enabled = false; renderer.domElement.setPointerCapture(e.pointerId); } // a click with a slight slip must not spin the 3D camera
@@ -1270,6 +1376,21 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
   activeCtl().enabled = false;
   renderer.domElement.setPointerCapture(e.pointerId);
 }, { capture: true });
+
+// A press that does not move is a click on whatever door is under it (3D, and a tap in Gez). Items and walls in front
+// win, so selecting, dragging and orbiting work as before.
+let doorDown = null;
+const doorSolids = () => [wallGroup, roomGroup, itemGroup];
+function doorUnder(e, opts = {}) {
+  setRay(e);
+  return pickDoor(ray, doorSolids(), { maxY: builtLow ? LOW_H : Infinity, reach: mode === 2 ? Infinity : 3.5, ...opts });
+}
+renderer.domElement.addEventListener('pointerup', (e) => {
+  const down = doorDown; doorDown = null;
+  if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) return;
+  if (mode === 2 && tool === 'move') { const rig = doorUnder(e); if (rig) toggleDoor(rig); hoverDoor(rig); } // a tap elsewhere drops the arc
+  else if (mode === 3 && e.pointerType !== 'mouse') { const rig = doorUnder(e, { doorway: true }); if (rig) toggleDoor(rig, walkCam.position); }
+});
 
 let hoverPending = false;
 renderer.domElement.addEventListener('pointermove', (e) => {
@@ -1340,7 +1461,7 @@ function paintMarks(hov = null) {
   for (const [k, c] of Object.entries(state.paint)) { const [wi, f] = k.split(':').map(Number); strip(wi, f, paintCss(c), 0.06); }
   if (hov) { strip(hov.wall, hov.face, '#2f6fde', 0.14, 0.01); strip(hov.wall, hov.face, paintCss(pickedPaint()), 0.08, 0.02); } // blue frame, picked colour inside
 }
-renderer.domElement.addEventListener('pointerleave', () => { if (tool === 'paint') paintMarks(); });
+renderer.domElement.addEventListener('pointerleave', (e) => { if (tool === 'paint') paintMarks(); if (mode === 2 && e.pointerType === 'mouse') hoverDoor(null); });
 function hover(e) { // grab cursor over furniture (pointer over locked built-ins)
   if (mode === 1 && tool === 'paint' && !hoverPending) {
     hoverPending = true;
@@ -1354,7 +1475,9 @@ function hover(e) { // grab cursor over furniture (pointer over locked built-ins
     setRay(e);
     if (handles.visible && ray.intersectObject(handles, true).some((x) => x.object.visible)) { renderer.domElement.style.cursor = 'nwse-resize'; return; }
     const uid = uidOf(ray.intersectObject(itemGroup, true)[0]?.object);
-    renderer.domElement.style.cursor = uid == null ? '' : isLocked(findItem(uid)) ? 'pointer' : 'grab';
+    const door = mode === 2 && uid == null ? doorUnder(e) : null;
+    if (mode === 2) hoverDoor(door);
+    renderer.domElement.style.cursor = door ? 'pointer' : uid == null ? '' : isLocked(findItem(uid)) ? 'pointer' : 'grab';
   });
 }
 function placeObj(it) { invalidateShadow(); const o = itemObjs.get(it.uid); o.position.x = it.x; o.position.z = it.z; o.rotation.y = (it.rot || 0) * DEG; }
@@ -1401,7 +1524,9 @@ const keys = {};
 // typing into a field (note, request, panel inputs…) must never trigger a shortcut
 const typing = (e) => e.target instanceof Element && !!e.target.closest('input, select, textarea, [contenteditable]:not([contenteditable="false"])');
 addEventListener('keydown', (e) => {
-  if (e.defaultPrevented || typing(e) || overlayOpen(e) || e.target.closest?.('#cameraMenu, #ptBtn')) return; // defaultPrevented: a menu already used this key
+  if (e.defaultPrevented || typing(e) || overlayOpen(e) || e.target.closest?.('#cameraMenu')) return; // defaultPrevented: a menu already used this key
+  // closing the render studio leaves the focus on the camera button: in Gez its letters (walk, height) still work
+  if (e.target.closest?.('#ptBtn') && !(mode === 3 && e.code.startsWith('Key'))) return;
   const mod = e.metaKey || e.ctrlKey;
   if (!mod) keys[e.code] = true; // macOS sends no keyup for a letter released while ⌘ is held
   if (!mod && ['Digit1', 'Digit2', 'Digit3'].includes(e.code)) return setMode(+e.code.slice(5));
@@ -1410,6 +1535,8 @@ addEventListener('keydown', (e) => {
   if (mod && e.code === 'KeyD' && selected && mode !== 3) { e.preventDefault(); return dupSel(); }
   if (mod || e.altKey) return; // ⌘R, ⌥← … belong to the browser
   if (e.code === 'KeyH' && mode === 2) return toggleLow();
+  if (mode === 3 && e.code === 'KeyG') return setEye(WALK.eye);
+  if (e.code === 'KeyO' && mode === 3) { if (aimedDoor() && !e.repeat) toggleDoor(aimedDoor(), walkCam.position); return; }
   if (mode === 3 || !selected) return;
   const step = e.shiftKey ? 0.01 : 0.05;
   const act = {
@@ -1495,12 +1622,12 @@ function rebuildStructure(openingOnly = false) {
 
 // ---------- walk ----------
 const fwd = new THREE.Vector3();
-function blocked(x, z) {
+function blocked(x, z, from) { // from = where the walker stands, so a door that moved onto them never traps them
   if (!OPT.collide) return false;
   const r = 0.22;
   for (const [x0, z0, x1, z1] of colliders) if (x > x0 - r && x < x1 + r && z > z0 - r && z < z1 + r) return true;
   for (const [x0, z0, x1, z1] of itemColliders) if (x > x0 - r && x < x1 + r && z > z0 - r && z < z1 + r) return true;
-  return false;
+  return doorBlocks(x, z, from);
 }
 const UP = new THREE.Vector3(0, 1, 0);
 function updateWalk(dt) {
@@ -1513,11 +1640,40 @@ function updateWalk(dt) {
   if (keys.KeyD || keys.ArrowRight) { mx -= fwd.z; mz += fwd.x; }
   if (keys.KeyA || keys.ArrowLeft) { mx += fwd.z; mz -= fwd.x; }
   const len = Math.hypot(mx, mz);
-  if (!len) return;
-  const sp = ((keys.ShiftLeft || keys.ShiftRight) ? 3.2 : 1.5) * WALK.speed * dt / len;
-  const p = walkCam.position;
-  if (!blocked(p.x + mx * sp, p.z)) p.x += mx * sp;
-  if (!blocked(p.x, p.z + mz * sp)) p.z += mz * sp;
+  const p = walkCam.position, lift = (keys.KeyR ? 1 : 0) - (keys.KeyF ? 1 : 0);
+  if (len) {
+    const sp = ((keys.ShiftLeft || keys.ShiftRight) ? 3.2 : 1.5) * WALK.speed * dt / len;
+    if (!blocked(p.x + mx * sp, p.z, p)) p.x += mx * sp;
+    if (!blocked(p.x, p.z + mz * sp, p)) p.z += mz * sp;
+  }
+  // a height set elsewhere (saved view, studio, preset) stays exact until the user walks or changes it
+  if (len || lift) setEye(lift ? p.y + lift * EYE_RATE * dt : null);
+}
+// eyeWant = the height the user chose; the camera dips below it under a lintel or a lowered ceiling and comes back
+let eyeWant = WALK.eye, eyeSet = null, eyeShown = '';
+const upRay = new THREE.Raycaster(), upFrom = new THREE.Vector3();
+function ceilingAt(x, z) {
+  let low = WALL_H;
+  for (const [dx, dz] of [[0, 0], [0.1, 0], [-0.1, 0], [0, 0.1], [0, -0.1]]) {
+    upRay.set(upFrom.set(x + dx, 1, z + dz), UP); // from 1 m: above sills, below every lintel
+    const hit = upRay.intersectObjects([ceilGroup, wallGroup]).find((h) => h.object.isMesh && h.object.visible);
+    if (hit) low = Math.min(low, hit.point.y);
+  }
+  return low;
+}
+function setEye(y = null) { // null = keep the chosen height, only re-apply the limits at this spot
+  const p = walkCam.position, ceil = ceilingAt(p.x, p.z);
+  if (y != null) eyeWant = clampEye(y, ceil);
+  else if (p.y !== eyeSet) eyeWant = p.y;
+  p.y = eyeSet = clampEye(eyeWant, ceil);
+}
+function syncEye() {
+  const text = eyeText(walkCam.position.y), normal = Math.abs(walkCam.position.y - WALK.eye) < 0.005;
+  if (text + normal + WALK.eye === eyeShown) return;
+  eyeShown = text + normal + WALK.eye;
+  $('#eyeVal').textContent = text;
+  $('#eyeReset').disabled = normal;
+  $('#eyeReset').title = `Normal göz yüksekliğine dön: ${eyeText(WALK.eye)} (G)`;
 }
 
 // Touch (no pointer lock on phones/tablets): one finger dragging the view turns the camera; the #walkPad buttons hold
@@ -1538,9 +1694,11 @@ renderer.domElement.addEventListener('pointermove', (e) => {
 });
 for (const t of ['pointerup', 'pointercancel']) renderer.domElement.addEventListener(t, (e) => { if (e.pointerId === look.id) look.id = null; });
 function initWalkPad() {
-  const pad = $('#walkPad');
   const set = (b, on) => { keys[b.dataset.k] = on; b.classList.toggle('on', on); };
-  pad.querySelectorAll('button').forEach((b) => {
+  $('#eyeReset').onclick = () => setEye(WALK.eye);
+  // Enter / Space on a focused height button (no pointer events): one 5 cm step, key repeat = continuous
+  $('#eyeCtl').addEventListener('click', (e) => { const k = e.target.closest('[data-k]')?.dataset.k; if (k && !e.detail) setEye(walkCam.position.y + (k === 'KeyR' ? 0.05 : -0.05)); });
+  document.querySelectorAll('#walkPad button, #eyeCtl [data-k]').forEach((b) => {
     b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); set(b, true); });
     for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, () => set(b, false));
     b.addEventListener('contextmenu', (e) => e.preventDefault()); // long press must not open a menu
@@ -1561,7 +1719,7 @@ function buildUI() {
     if (tool === 'struct') { if (mode !== 1) setMode(1); openStructTab(); } // Yapı works on the plan only; its cards are in the sidebar
     structure.sync(); syncUndo(); paintMarks();
     if (mode === 1 && matchMedia('(min-width: 761px)').matches) refit();
-    if (tool === 'move') showHint(); else flash(hintText()); // flash: shown even with the hint bar off or on a phone; then it stays as the tool's hint
+    if (tool === 'move') showHint(); else peekHint();
   }));
   // map overlay: reset / zoom / labels
   const zoom = (k) => { // k > 1 zooms in; walk mode has no overlay
@@ -1689,6 +1847,7 @@ function buildUI() {
   initFileMenu(); initWalkPad();
   $('#skipTools').onclick = (e) => { e.preventDefault(); (mode === 3 ? $('#mapCtl button, .tabs button') : $('#tools button.on') || $('#tools button'))?.focus(); };
   $('#shot').onclick = () => { // render and read back in the same task, so no preserveDrawingBuffer is needed
+    aimDoor(null); // without the floor arc of an aimed door
     renderFrame();
     renderer.domElement.toBlob((b) => downloadBlob(`ev-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.png`, b), 'image/png');
   };
@@ -1720,7 +1879,7 @@ function buildUI() {
   $('#undo').onclick = undo;
   const shopping = () => listRows(state.items, CATALOG, ROOMS);
   const sheet = () => planSheet(PLAN, state.items.filter((it) => CATALOG[it.type]).map((it) =>
-    ({ ...props(it), x: it.x, z: it.z, rot: it.rot || 0, name: CATALOG[it.type].name })), state.dimensions, doorSwings);
+    ({ ...props(it), x: it.x, z: it.z, rot: it.rot || 0, name: CATALOG[it.type].name })), state.dimensions, doorSymbols());
   $('#planExport').onclick = () => downloadBlob(`${PROJECT}-plan.svg`, new Blob([sheet()], { type: 'image/svg+xml' }));
   $('#presentationExport').onclick = async () => {
     try { await exportPresentation(PROJECT, PLAN.name, sheet(), shopping()); }
@@ -1740,13 +1899,18 @@ function buildUI() {
   $('#import').onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
     try {
-      const unpacked = unpackDesignImport(JSON.parse(await f.text()));
+      const raw = JSON.parse(await f.text()), unpacked = unpackDesignImport(raw);
       if (!unpacked) throw new Error('items listesi yok');
       const { state: s, variantName } = unpacked;
       const keep = !Array.isArray(s.notes) && !Array.isArray(s.requests) ? 'Notlar ve katalog istekleri korunur.'
         : `Dosyadaki ${[Array.isArray(s.notes) && 'notlar', Array.isArray(s.requests) && 'katalog istekleri'].filter(Boolean).join(' ve ')} evdekilerin yerine geçer.`;
       const who = variantName ? ` ("${variantName}" varyantı)` : '';
-      if (await ask(`Tasarım "${f.name}"${who} dosyasıyla değiştirilsin mi? ${keep} (Geri al ile dönebilirsin)`)) loadState(s);
+      const others = changedDesigns(raw, (id) => variants.read(id));
+      const more = others.length ? `Dosyadaki farklı ${others.length} tasarım daha yeni varyant olarak eklenir.` : '';
+      if (await ask(`Tasarım "${f.name}"${who} dosyasıyla değiştirilsin mi? ${keep} ${more} (Geri al ile dönebilirsin)`)) {
+        loadState(s);
+        for (const o of others) variants.create(o.name + ' (kurtarılan)', JSON.stringify(o.state));
+      }
     } catch (err) { flash('Dosya okunamadı: ' + err.message); }
     e.target.value = '';
   };
@@ -1799,8 +1963,7 @@ function stoneSpec(name, prefix) {
     finish: val('finish'), bookmatch: document.getElementById(`${prefix}-bookmatch`).checked };
 }
 
-let flashTimer;
-function flash(msg) { const h = $('#hint'); h.textContent = msg; h.classList.add('flash'); clearTimeout(flashTimer); flashTimer = setTimeout(showHint, 3000); }
+function flash(msg) { hintBusy = true; hintText(msg, true); hintSay.textContent = msg; clearTimeout(flashTimer); flashTimer = setTimeout(showHint, Math.max(3000, msg.length * 60)); }
 
 function addItem(type) {
   const t = activeCtl()?.target.clone() || new THREE.Vector3(CX, 0, CZ);
@@ -1836,6 +1999,7 @@ function sameElsewhere(it) {
 function renderSelPanel() {
   const p = $('#selPanel');
   p.hidden = !selected;
+  updateHint();
   if (!selected) return;
   const d = CATALOG[selected.type], pr = props(selected);
   $('#selName').textContent = d.name;
@@ -2471,20 +2635,35 @@ function switchVariant(id, saveFirst = true) { // save the current design, load 
   history.length = future.length = 0; shiftPend.clear();
   select(null); applyAll(); syncUndo();
 }
-// Renders each variant once from the current camera and mode, then puts the active design back without saving.
-async function captureVariants(ids, viewMode = mode) {
-  select(null);
+// Karşılaştır (compare.js): builds each variant into the live scene once, keeps a detached copy, then puts the active
+// design back. Nothing is saved. `mode` is set only for what the build reads (3D wall cut, plan lines): no camera moves.
+async function variantScenes(ids, viewMode) {
   const keep = state, keepActive = variants.active(), list = ids.map((id) => (id === keepActive ? state : load(id) || blankState()));
   const glbs = new Set(list.flatMap((s) => s.items.map((i) => CATALOG[i.type]?.glb).filter(Boolean)));
   const failed = [];
   await Promise.all([...glbs].map((u) => loadGlb(u).catch(() => failed.push(u.split('/').pop())))); // GLBs must be cached to show in the same frame
   if (state !== keep || variants.active() !== keepActive) throw new Error('Varyant değişti, görüntü iptal edildi'); // never put a stale state back
-  const keepMode = mode; if (viewMode !== mode) setMode(viewMode); // each mode keeps its own camera
-  const urls = [];
-  try { for (const s of list) { state = s; applyAll(); renderFrame(); urls.push(renderer.domElement.toDataURL('image/jpeg', 0.92)); } }
-  finally { state = keep; if (mode !== keepMode) setMode(keepMode); applyAll(); }
-  return { urls, w: renderer.domElement.width, h: renderer.domElement.height, failed };
+  const keepMode = mode, keepSelected = selected?.uid, sides = [];
+  select(null);
+  mode = viewMode;
+  try {
+    for (const s of list) {
+      state = s; applyAll();
+      sides.push({ state: s, clip: renderer.clippingPlanes, walls: colliders.slice(), scene: copyScene(scene, {
+        groups: [ground, wallGroup, roomGroup, ceilGroup, itemGroup], ceil: ceilGroup, showCeil: viewMode === 3, shadows: OPT.shadows && DETAIL.hq && viewMode !== 1 }) });
+    }
+  } finally { state = keep; mode = keepMode; applyAll(); select(keepSelected ?? null); }
+  return { sides, failed };
 }
+const compareHost = {
+  renderer, composer, renderPass, gtao, catalog: CATALOG, rooms: ROOMS, walls: WALLS, box: BOX, wallColor: WALL_COLOR, wallH: WALL_H,
+  scenes: variantScenes,
+  view: () => ({ mode, ortho, persp, walkCam, targetPlan: planCtl.target, target3: orbit.target, width: view.clientWidth, height: view.clientHeight, span: VIEW,
+    fitted: { 1: fitted.plan === pose(ortho, planCtl.target), 2: fitted.d3 === pose(persp, orbit.target) }, collide: OPT.collide, speed: WALK.speed }),
+  hq: () => DETAIL.hq,
+  roomCentre: (x, z) => { const r = ROOMS.find(([, , pts]) => pointInPoly(x, -z, pts)); if (!r) return null; const [px, py] = labelPoint(r[2]); return [px, -py]; },
+  restore: () => { resize(); invalidate(); },
+};
 
 // Hook for Claude-in-Chrome: window.ev.load({...}) applies a full design.
 window.ev = { photo: photoData, get notes() { return notesText(); }, get state() { return JSON.parse(JSON.stringify(state)); }, load: loadState, catalog: CATALOG, rooms: ROOMS, setMode, setQuality, walkCam, persp, orbit, ortho, planCtl };
@@ -2509,12 +2688,14 @@ initAI({ page: 'app', project: PROJECT, flash, notesInput: async () => { // the 
   b.textContent = name; b.title = `Açık proje: ${name} (${PROJECT})`; document.title = `${name} · Homeplot`;
   if (PROJECT !== HOME) b.append(Object.assign(document.createElement('small'), { className: 'pid', textContent: PROJECT, title: 'Proje kimliği: bu bir kopya ya da ayrı bir proje' }));
 }
-initVariants({ store: variants, save: () => save(false), design: () => JSON.stringify(state), fresh: () => JSON.stringify(freshState()), switchTo: switchVariant, capture: captureVariants, mode: () => mode, flash });
+initVariants({ store: variants, save: () => save(false), design: () => JSON.stringify(state), fresh: () => JSON.stringify(freshState()), switchTo: switchVariant, compare: compareHost, flash });
 onSaved = () => { R.lamps(); syncUndo(); };
 // ev's istekler.md is taken as current at start (only changes are written); a copied project gets its istekler.md at once
 if (PROJECT === HOME && reqs().length) mirrorQ.seed('istekler.md', reqText());
 syncPhotosToFolder();
 if (!window.evSaving) { syncNotesFile(); syncReqFile(); }
+initDoors({ project: PROJECT, scene, invalidate, shadows: invalidateShadow, prompt: $('#doorPrompt'), reducedMotion: matchMedia('(prefers-reduced-motion: reduce)') });
+$('#doorPrompt').onclick = () => { if (aimedDoor()) toggleDoor(aimedDoor(), walkCam.position); };
 buildWalls();
 buildRooms();
 rebuildItems();
@@ -2523,7 +2704,8 @@ measure.init({ scene, renderer, view, WALLS, OPENINGS, ROOMS, doorSwings, catalo
   plan: () => PLAN, flash, invalidate,
   dimensions: () => state.dimensions || [], saveDimensions: (dimensions) => { state.dimensions = dimensions; save(); },
   mode: () => mode, tool: () => tool, ptOn: () => R.on, version: () => lastSaved, floorPoint: (e) => { setRay(e); return ray.ray.intersectPlane(floorPlane, hitP); } });
-structure.init({ scene, renderer, PLAN, PLAN_ETAG, PROJECT, WALLS, OPENINGS, WALL_H, applyPlan, rebuild: rebuildStructure, active: () => tool === 'struct' && mode === 1,
+structure.init({ hint: () => updateHint(), scene, renderer, PLAN, PLAN_ETAG, PROJECT, WALLS, OPENINGS, WALL_H, applyPlan, rebuild: rebuildStructure, active: () => tool === 'struct' && mode === 1,
+  editDoor, doorInfo, previewDoor,
   floorPoint: (e) => { setRay(e); return ray.ray.intersectPlane(floorPlane, hitP); }, step: () => SNAP.step, flash, syncUndo,
   roomColour: (ri) => {
     const field = roomWallFaces(WALLS, ROOMS, ri)[0], colour = state.paint[field] || state.wallColor;
@@ -2617,6 +2799,8 @@ setMode(1);
 setQuality((() => { try { return localStorage.getItem('ev-quality'); } catch { return null; } })() || 'hq');
 syncUndo();
 uiUp = true;
+new ResizeObserver(fitHint).observe($('#view'));
+showHint();
 if (loadError) flash(loadError);
 function renderFrame() {
   if (R.on) return; // the render runs in its own modal; the main view rests
@@ -2634,13 +2818,19 @@ function camMoved(cam) { // camera pose or projection differs from the last draw
   lastDraw.cam = cam;
   return moved;
 }
+let aimedAt = 0;
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
-  if (mode === 3) updateWalk(dt);
+  if (mode === 3) { updateWalk(dt); syncEye(); }
   activeCtl()?.update();
   const changed = measure.update(), now = performance.now(), cv = renderer.domElement;
+  if (tickDoors(now)) invalidate();
+  if (mode === 3 && !R.studio && now - aimedAt > 120) { // what the crosshair is on
+    aimedAt = now; ray.setFromCamera(ndc.set(0, 0), walkCam);
+    aimDoor(pickDoor(ray, doorSolids(), { doorway: true }));
+  }
   const moved = camMoved(activeCam()), sized = cv.width !== lastDraw.w || cv.height !== lastDraw.h;
-  if (R.studio || !(moved || sized || changed || now < drawUntil || now - lastDraw.t >= (mode === 3 ? DRAW_BEAT_WALK : DRAW_BEAT))) return; // studio open: the view is covered
+  if (R.studio || !$('#cmp').hidden || !(moved || sized || changed || now < drawUntil || now - lastDraw.t >= (mode === 3 ? DRAW_BEAT_WALK : DRAW_BEAT))) return; // studio or Karşılaştır open: the view is covered
   lastDraw.w = cv.width; lastDraw.h = cv.height;
   renderFrame();
   if (!R.on) { labelR.render(scene, activeCam()); declutterLabels(); }

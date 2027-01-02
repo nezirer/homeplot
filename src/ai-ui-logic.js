@@ -1,6 +1,7 @@
 // Pure helpers for the AI UI (ai-ui.js): runner choice, job texts, image fit. No DOM, so it runs in Node (tests/ai-ui.test.mjs).
+import { pointInPoly as inPoly } from './measure-geo.js';
 
-export const KINDS = { 'plan-from-image': 'Kat planından proje', 'model-from-request': 'Model çizimi', 'fix-notes': 'Notları uygula' };
+export const KINDS = { 'plan-from-image': 'Kat planından proje', 'model-from-request': 'Model çizimi', 'fix-notes': 'Notları uygula', 'photo-from-render': 'AI görseli' };
 export const STATES = { queued: 'Sırada', running: 'Çalışıyor', done: 'Bitti', failed: 'Başarısız', cancelled: 'İptal edildi' };
 export const RUNNERS = { 'claude-code': 'Claude Code (abonelik)', codex: 'Codex (abonelik)', gemini: 'Gemini (abonelik)', api: 'API anahtarı' };
 // Address placeholders per provider (empty field = the provider's default address on the server).
@@ -46,6 +47,10 @@ const ERRORS = [
   [/provider error \(5\d\d\)|no answer within|could not reach|not JSON$/i, 'Sağlayıcıya ulaşılamadı ya da sağlayıcı hata verdi; biraz sonra yeniden dene.'],
   [/not set up \(no API key\)/i, 'API anahtarı yok: Ayarlar → Yapay zekâ bölümünden ekle.'],
   [/claude.*(not installed|not found|does not start)|too old to run jobs/i, 'Claude Code bulunamadı ya da çok eski: kur ya da güncelle (claude update), sonra Homeplot\'u yeniden başlat.'],
+  [/cannot generate images|no runner that can generate/i, 'Seçili yapay zekâ görsel üretemiyor (Claude Code görsel üretemez). Ayarlar → Yapay zekâ bölümünden Codex, Gemini ya da OpenAI / Gemini API anahtarı seç.'],
+  [/usage limit|resource.?exhausted|quota|rate.?limit/i, 'Kullanım sınırı doldu; sınır sıfırlanınca yeniden dene ya da başka bir yapay zekâ seç.'],
+  [/moderation|safety system|content.?policy|no (usable )?image.*(can.?t|cannot|unable|won.?t|policy|safety)/i, 'Sağlayıcı bu görseli üretmeyi reddetti. İsteklerini sadeleştir ya da başka bir açı dene.'],
+  [/no (usable )?image/i, 'Görsel gelmedi. Yeniden dene; sürerse oturumunu ve kotanı kontrol et ya da başka bir yapay zekâ seç.'],
   [/Codex CLI failed/i, 'Codex işi başlatamadı ya da tamamlayamadı. Terminalde codex login ile oturumunu kontrol et.'],
   [/Codex CLI is not installed/i, 'Codex CLI kullanılamıyor. Codex CLI’yi kur ya da güncelle.'],
   [/Gemini CLI failed/i, 'Gemini işi başlatamadı ya da tamamlayamadı. Terminalde agy login ile oturumunu kontrol et.'],
@@ -76,7 +81,7 @@ export function jobLine(job) {
 // The progress of a running job for the dock (the server's job.progress, docs/API.md): a step line, the current Claude
 // tool call, the elapsed time and the bar ({ done, cur } in %: the finished steps and the step running now).
 const STAGES = { draw: 'Model çiziliyor', build: 'Derleniyor, ölçüler kontrol ediliyor', render: 'Kıyas {r}/{n}: render alınıyor',
-  review: 'Kıyas {r}/{n}: fotoğrafla karşılaştırılıyor', install: 'Kataloğa ekleniyor' };
+  review: 'Kıyas {r}/{n}: fotoğrafla karşılaştırılıyor', install: 'Kataloğa ekleniyor', generate: 'Görsel üretiliyor', save: 'Galeriye kaydediliyor' };
 const TOOLS = { Read: 'okuyor', Write: 'yazıyor', Edit: 'düzenliyor', Glob: 'dosya arıyor', Grep: 'dosyada arıyor' };
 const clock = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 export function jobProgress(job, now = Date.now()) {
@@ -96,6 +101,7 @@ export function jobResult(job) {
   if (job.state !== 'done' || !job.result) return null;
   if (job.kind === 'plan-from-image' && job.result.project) return { open: job.result.project, text: `Proje hazır: ${job.title || job.result.project}` };
   if (job.kind === 'model-from-request' && job.result.model) return { text: `Model kataloğa eklendi: ${job.title || job.result.model} (sayfa kendini yeniler)` };
+  if (job.kind === 'photo-from-render') return { text: 'AI görseli render galerisine eklendi.' };
   if (job.kind === 'fix-notes') {
     const text = job.result.summary ? String(job.result.summary) : 'Notlar uygulandı; değişiklikler sayfaya yansır.';
     return { text: job.undone ? 'Önceki plana dönüldü.' : text, undo: !!job.result.plan && !job.undone };
@@ -308,4 +314,40 @@ export function otherUsage(runners, now = Date.now()) {
     out.push({ name: 'API', text: parts.length ? `${parts.join(' · ')}${u.host ? ` (${u.host})` : ''}` : 'Sağlayıcı sınırı, ilk istekten sonra görünür (bazı sağlayıcılar vermez).', used: null, warn: low });
   }
   return out;
+}
+
+// ---------- AI picture of a camera angle (ai-photo.js) ----------
+// Who can make one comes from the server (GET /api/ai `photo`, ai/photo.py capability).
+export function photoRunners(info) {
+  if (!info?.photo) return { runners: [], preferred: null, note: 'Yapay zekâ için sunucuyu yeniden başlat.' };
+  const name = (id, model) => id === 'codex' ? ['Codex (abonelik) · yerleşik görsel aracı', 'OpenAI’ye (Codex)']
+    : id === 'gemini' ? ['Gemini / Antigravity (abonelik) · görsel aracı', 'Google’a (Antigravity)']
+    : [`API anahtarı · ${model}`, String(model).startsWith('gemini') ? 'Google’a (Gemini API)' : 'OpenAI’ye (API)'];
+  const runners = ['codex', 'gemini', 'api'].filter((id) => info.photo[id]?.available)
+    .map((id) => { const [label, company] = name(id, info.photo[id].model); return { id, label, company }; });
+  const chosen = info.config?.runner, preferred = runners.find((r) => r.id === chosen)?.id || runners[0]?.id || null;
+  const why = !chosen || chosen === 'claude-code' ? 'Claude Code görsel üretemez' : `${RUNNERS[chosen]} şu an görsel üretemiyor`;
+  const note = !runners.length ? `${why}: Codex CLI ya da Antigravity (agy) kurup giriş yap ya da Ayarlar → Yapay zekâ bölümüne OpenAI veya Gemini API anahtarı ekle.`
+    : chosen && chosen !== preferred ? `${why}; görsel için yukarıda seçili olan kullanılacak.` : '';
+  return { runners, preferred, note };
+}
+
+// What the camera sees, told to the model so a blocky shape is read as the right thing. `at` = where the camera stands
+// (walk) or looks (3D), in world coordinates (plan y = -z); visible(x, y, z) = inside the camera's view.
+export function designFacts({ mode, at, rooms, catalog, state, night, window, visible }) {
+  const index = rooms.findIndex(([, , pts]) => inPoly(at[0], -at[2], pts));
+  const items = (state.items || []).flatMap((it) => {
+    const def = catalog[it.type];
+    if (!def) return [];
+    const [w, d, h] = ['w', 'd', 'h'].map((k) => it[k] ?? def[k]);
+    if (!visible(it.x, (it.y ?? def.y ?? 0) + h / 2, it.z)) return [];
+    return [{ name: def.name, color: it.color ?? def.color, w: Math.round(w * 100), d: Math.round(d * 100), h: Math.round(h * 100), far: Math.hypot(it.x - at[0], it.z - at[2]) }];
+  }).sort((a, b) => a.far - b.far).slice(0, 40).map(({ far, ...it }) => it);
+  return {
+    view: mode === 3 ? 'eye-level interior view' : 'cutaway view from above (ceilings hidden)',
+    light: night ? 'evening, indoor lamps' : 'daylight',
+    ...(window ? { window } : {}),
+    ...(index >= 0 ? { room: rooms[index][0], floor: state.floors?.[index] || rooms[index][1] } : {}),
+    items,
+  };
 }

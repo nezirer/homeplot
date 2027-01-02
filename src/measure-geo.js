@@ -41,10 +41,10 @@ export function overlapDepth(a, b) {
   return depth;
 }
 
-// Quarter-circle swing of a door leaf as a convex polygon: hinge, then the arc from the closed to the open leaf.
-export function swingPoly({ hx, hy, ox, oy, cx, cy, r }, n = 12) {
+// Swing (a quarter circle, or `a` radians) of a door leaf as a convex polygon: hinge, then the arc from the closed to the open leaf.
+export function swingPoly({ hx, hy, ox, oy, cx, cy, r, a: sweep = Math.PI / 2 }, n = 12) {
   const pts = [[hx, hy]];
-  for (let k = 0; k <= n; k++) { const t = (k / n) * Math.PI / 2, a = Math.cos(t), b = Math.sin(t); pts.push([hx + r * (a * cx + b * ox), hy + r * (a * cy + b * oy)]); }
+  for (let k = 0; k <= n; k++) { const t = (k / n) * sweep, a = Math.cos(t), b = Math.sin(t); pts.push([hx + r * (a * cx + b * ox), hy + r * (a * cy + b * oy)]); }
   return pts;
 }
 
