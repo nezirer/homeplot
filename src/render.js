@@ -460,7 +460,11 @@ export function initRender(ctx) {
     $('#rpFrameInfo').textContent = `${getMode() === 3 ? 'Gez' : '3D Dekor'} · Ekran önizlemesi`;
     syncPT();
   }
-  function openStudio(open) {
+  // Closing the studio must not leave Gez at the framing's height: only "Kamerayı ayarla" and a saved Gez view keep it.
+  let walkY = 0;
+  function openStudio(open, keepHeight) {
+    if (open) walkY = ctx.walkCam.position.y;
+    else if (!keepHeight || getMode() !== 3) ctx.walkCam.position.y = walkY;
     studio.hidden = !open;
     $('#ptBtn').classList.toggle('on', open);
     if (open) {
@@ -504,7 +508,7 @@ export function initRender(ctx) {
   });
   studio.addEventListener('click', (e) => { if (e.target === studio) openStudio(false); });
   $('#rsClose').onclick = () => openStudio(false);
-  $('#rpAdjust').onclick = () => { openStudio(false); pageFlash('Kamerayı ayarla, ardından Kamera → Render ile kadrajı kontrol et.'); };
+  $('#rpAdjust').onclick = () => { openStudio(false, true); pageFlash('Kamerayı ayarla, ardından Kamera → Render ile kadrajı kontrol et.'); };
   $('#rpStart').onclick = startPT;
   $('#rpStop').onclick = requestClose;
   $('#rpFinish').onclick = () => { if (pathTracer?.samples >= 1) finishing = true; else flash('Önce birkaç örnek birikmeli.'); };
@@ -614,7 +618,7 @@ export function initRender(ctx) {
       const card = document.createElement('div'); card.className = 'vw';
       const img = document.createElement('img'); img.src = v.thumb || ''; img.alt = '';
       const goBtn = document.createElement('button'); goBtn.type = 'button'; goBtn.className = 'vw-go'; goBtn.title = 'Bu açıya git (stüdyo kapanır)'; goBtn.setAttribute('aria-label', `${v.name} açısına git`);
-      goBtn.onclick = () => { goView(v); openStudio(false); }; goBtn.append(img);
+      goBtn.onclick = () => { goView(v); openStudio(false, true); }; goBtn.append(img);
       const name = document.createElement('input'); name.value = v.name; name.setAttribute('aria-label', 'Görünüm adı');
       name.onchange = () => { v.name = name.value.trim() || `Görünüm ${v.id}`; save(); };
       const sub = document.createElement('small'); sub.textContent = ['', 'Plan', '3D Dekor', 'Gez'][v.mode];
