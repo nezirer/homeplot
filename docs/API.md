@@ -108,11 +108,15 @@ plan change. The page polls it while live reload is enabled. Without `?p`, every
 
 ## Design chat
 
-Both endpoints require the access token and accept JSON up to 12 MiB. They run synchronously.
+All chat endpoints require the access token. Both POST endpoints accept JSON up to 12 MiB and run synchronously.
 An optional `image` must be a base64 JPEG, PNG or WebP data URL (7 MiB decoded maximum).
 Homeplot sends the supplied content to the selected runner. Include only the necessary project data.
 Homeplot does not save a transcript or modify projects. CLI tools and providers may retain their own history.
 
+- `GET /api/chat/scope` returns `{scope:string}`, an opaque identifier for the current runner and
+  API settings, valid for the lifetime of this server process. Separate conversation history by scope.
+  Pass the optional `scope` field on both POST endpoints to reject changed destinations before dispatch
+  (409). Per-request model overrides require an unscoped request with independent history.
 - `POST /api/chat` accepts `{messages:[{role,content}],context:{...},tools:string,image?}`
   and returns `{reply:string,actions:object[]}`. Send 1–100 nonempty text messages with roles
   `user` or `assistant`, ending with the user. The attachment belongs to that last message.
@@ -129,7 +133,8 @@ Homeplot does not save a transcript or modify projects. CLI tools and providers 
 Optional `runner` and `model` fields override settings for one request. Chat uses the configured runner
 or, when unset, the configured API then the first available CLI (`claude-code`, `codex`, `gemini`).
 API chat uses the saved model. CLI chat uses the CLI default unless overridden and runs in a temporary
-directory with command tools disabled. Image requests use a saved `gpt-image-*` model or default to
+directory with command tools disabled. Client disconnects cancel the local CLI process.
+Remote API requests already dispatched may still finish and incur charges. Image requests use a saved `gpt-image-*` model or default to
 `gpt-image-1`. Supply `model` for other compatible image models. No retry on another runner.
 Errors return `{error:string}` with 400 for invalid input, 401/403 for access checks, 409 for unavailable
 configuration, 413 for oversized requests or 502 for runner failures and malformed responses.
