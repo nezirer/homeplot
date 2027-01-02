@@ -41,7 +41,7 @@ import { footprint, labelPoint, freeSpot, passageZones, pointInPoly } from './me
 import { initRender } from './render.js';
 import { isActive, requestStatus, runnerStatus, RUNNERS } from './ai-ui-logic.js';
 import { initChat } from './chat-ui.js';
-import { chatContext, tools, applyActions } from './chat-tools.js';
+import { chatContext, tools, applyActions, previewActions } from './chat-tools.js';
 import { initAI, startJob, onInfo, openSettings, cancel as cancelJob, drawRequest, modelRequestJobs, requestRunner, drawingOptions } from './ai-ui.js';
 import { modals, MOD, ask, overlayOpen } from './dialogs.js';
 
@@ -2599,17 +2599,12 @@ function applyChatDesign({ edits, added, paint, flooring }) {
 
 const chatEnv = () => ({ project: PROJECT, variant: variants.active(), plan: PLAN, walls: WALLS,
   state, selected, catalog: CATALOG, floors: Object.keys(FLOORS), props, locked: isLocked, wallSnap });
-let chatSnapshot;
 initChat({
   tools,
-  context() {
-    const env = chatEnv();
-    chatSnapshot = { variant: env.variant, walls: PLAN.faceWalls, design: lastSaved };
-    return chatContext(env);
-  },
+  context: () => chatContext(chatEnv()),
+  revision: () => JSON.stringify([variants.active(), PLAN, lastSaved]),
+  preview: actions => previewActions(actions, PLAN),
   async apply(actions) {
-    if (chatSnapshot?.variant !== variants.active() || chatSnapshot.walls !== PLAN.faceWalls || chatSnapshot.design !== lastSaved)
-      return 'Tasarım değişti. İsteği yeniden gönder.';
     if (drag || R.on || R.studio || structure.editing()) return 'Önce açık düzenlemeyi bitir.';
     if (saveProblem || keepKeys.has(variants.key())) return 'Kayıt sorunu nedeniyle uygulanamadı.';
     return applyActions(actions, { ...chatEnv(), design: applyChatDesign, structure: structure.applyChatPlan,

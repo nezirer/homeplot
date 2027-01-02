@@ -53,7 +53,14 @@ async function post(path, body, signal) {
   return data;
 }
 
-export function initChat({ context, tools, apply }) {
+async function providerScope(signal) {
+  const response = await fetch('/api/chat/scope', { signal, cache: 'no-store' });
+  const data = await response.json();
+  if (!response.ok || !data.scope) throw new Error(data.error || 'Model ayarları doğrulanamadı.');
+  return data.scope;
+}
+
+export function initChat({ context, tools, apply, revision = () => null, preview = actions => actions }) {
   const $ = id => document.getElementById('chat' + id);
   const panel = $('Panel'), toggle = $('Toggle'), input = $('Text'), log = $('Log'), scroll = $('Scroll');
   const threads = new Map();
@@ -65,7 +72,8 @@ export function initChat({ context, tools, apply }) {
     $('Intro').hidden = !!thread.nodes.length;
     $('Status').textContent = status || '';
     $('Send').disabled = !!(busy || proposal || (!input.value.trim() && !image));
-    $('Attach').disabled = $('Remove').disabled = !!busy;
+    $('Attach').disabled = $('Remove').disabled = !!(busy || proposal);
+    for (const button of log.querySelectorAll('.chat-reuse')) button.disabled = !!(busy || proposal);
     $('Preview').hidden = !image;
     const preview = $('Preview').querySelector('img');
     if (!image) preview.removeAttribute('src');
@@ -79,16 +87,26 @@ export function initChat({ context, tools, apply }) {
     if (thread?.key === key) return true;
     if (thread) {
       thread.draft = input.value;
-      thread.controller?.abort();
+      if (!thread.generating) thread.controller?.abort();
       if (thread.proposal) dismiss(thread, 'Varyant değişti. Öneri iptal edildi.');
     }
     if (!threads.has(key)) threads.set(key, { key, nodes: [], messages: [] });
     thread = threads.get(key);
+    threads.delete(key);
+    threads.set(key, thread);
+    trimThreads();
     input.value = thread.draft || '';
     log.replaceChildren(...thread.nodes);
     update();
     bottom();
     return false;
+  }
+
+  function trimThreads() {
+    for (const [key, t] of threads) {
+      if (threads.size <= 6) break;
+      if (t !== thread && !t.busy) threads.delete(key);
+    }
   }
 
   function show(open) {
@@ -114,6 +132,14 @@ export function initChat({ context, tools, apply }) {
   panel.onkeydown = e => {
     e.stopPropagation();
     if (e.isComposing) return;
+    if (e.key === 'Tab' && matchMedia('(max-width: 760px), (max-height: 510px)').matches) {
+      const stops = [...panel.querySelectorAll('button:enabled, textarea, a[href], [tabindex="0"]')]
+        .filter(node => node.getClientRects().length);
+      if (e.target === (e.shiftKey ? stops[0] : stops.at(-1))) {
+        e.preventDefault();
+        (e.shiftKey ? stops.at(-1) : stops[0]).focus();
+      }
+    }
     if (e.key === 'Escape') show(false);
     if (e.target === input && e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
@@ -129,7 +155,7 @@ export function initChat({ context, tools, apply }) {
   };
 
   function attach(t, image) {
-    if (!sync() || thread !== t || t.busy) return;
+    if (!sync() || thread !== t || t.busy || t.proposal) return;
     t.image = image;
     t.status = '';
     update();
@@ -140,9 +166,9 @@ export function initChat({ context, tools, apply }) {
   $('File').onchange = e => {
     const file = e.target.files[0], t = thread;
     e.target.value = '';
-    if (!file || !sync() || t.busy) return;
+    if (!file || !sync() || t.busy || t.proposal) return;
     run(t, 'Görsel okunuyor…', async signal => {
-      if (file.size > 8 * 1024 * 1024) throw new Error('En fazla 8 MB boyutunda görsel ekle.');
+      if (file.size > 7 * 1024 * 1024) throw new Error('En fazla 7 MB boyutunda görsel ekle.');
       const reader = new FileReader();
       const image = await new Promise((resolve, reject) => {
         reader.onload = () => resolve(reader.result);
@@ -158,6 +184,7 @@ export function initChat({ context, tools, apply }) {
     const row = el('div', text, 'chat-' + kind);
     if (kind === 'user' || kind === 'assistant') row.prepend(el('span', kind === 'user' ? 'Sen: ' : 'Homeplot: ', 'sr-only'));
     t.nodes.push(row);
+    if (t.nodes.length > 60) t.nodes.shift().remove();
     if (thread === t) { log.append(row); update(); bottom(); }
     return row;
   }
@@ -165,9 +192,11 @@ export function initChat({ context, tools, apply }) {
     const img = Object.assign(el('img', ''), { src: image, alt });
     img.onload = () => { if (thread === t) bottom(); };
     const link = Object.assign(el('a', 'İndir'), { href: image, download: 'homeplot.' + image.split(/[\/;]/)[1] });
-    const reuse = el('button', 'Yeniden kullan');
+    const reuse = el('button', 'Yeniden kullan', 'chat-reuse');
     reuse.onclick = () => attach(t, image);
     row.append(img, link, reuse);
+    const pictures = t.nodes.filter(node => node.querySelector('.chat-reuse'));
+    if (pictures.length > 3) pictures[0].replaceChildren('Önceki görsel bellekten kaldırıldı.');
   }
 
   async function run(t, status, task) {
@@ -182,7 +211,10 @@ export function initChat({ context, tools, apply }) {
         err instanceof TypeError ? 'Bağlantı kurulamadı. Tekrar dene.' : err.message;
       line(t, 'error', message).setAttribute('role', 'alert');
     } finally {
+      t.generating = false;
+      t.messages = t.messages.slice(-30);
       t.busy = false;
+      trimThreads();
       t.status = '';
       t.controller = null;
       if (thread === t) { update(); bottom(); }
@@ -191,7 +223,7 @@ export function initChat({ context, tools, apply }) {
 
   function check(t, snapshot, signal) {
     const now = context();
-    if (!sync(now) || signal.aborted || t !== thread || JSON.stringify(now) !== snapshot)
+    if (!sync(now) || signal.aborted || t !== thread || JSON.stringify(now) !== snapshot.summary || revision() !== snapshot.revision)
       throw new Error('Tasarım değişti. Güncel tasarımla tekrar dene.');
   }
 
@@ -203,9 +235,9 @@ export function initChat({ context, tools, apply }) {
   }
 
   async function ask(t, ctx, image, signal, autoSearches = 0) {
-    const snapshot = JSON.stringify(ctx);
+    const snapshot = { summary: JSON.stringify(ctx), revision: revision() };
     const { reply, actions = [] } = await post('/api/chat', {
-      messages: t.messages.slice(-30), context: ctx, tools: tools + imageTool, image: image || undefined,
+      scope: t.provider, messages: t.messages.slice(-30), context: ctx, tools: tools + imageTool, image: image || undefined,
     }, signal);
     check(t, snapshot, signal);
     if (typeof reply !== 'string' || !Array.isArray(actions) || (!actions.length && !reply.trim()) ||
@@ -227,10 +259,12 @@ export function initChat({ context, tools, apply }) {
       t.messages.push({ role: 'user', content: 'Katalog sonucu: ' + result });
       return ask(t, ctx, image, signal, autoSearches + 1);
     }
+    const displayed = preview(actions);
     const box = t.proposal = line(t, 'tool', 'Onayını bekliyor');
     if (actions.some(a => ['wall', 'room', 'opening'].includes(a.type)))
       box.append(el('p', 'Bu plan değişikliği tüm tasarımları etkiler.'));
-    for (const action of actions) describe(box, action, ctx);
+    if (hasImage && image) box.append(Object.assign(el('img', ''), { src: image, alt: 'Kullanılacak görsel' }));
+    for (const action of displayed) describe(box, action, ctx);
     const buttons = el('div', '', 'chat-row');
     const accept = el('button', hasImage ? 'Görsel oluştur' : 'Onayla ve uygula', 'chat-accept');
     const cancel = el('button', 'Vazgeç');
@@ -242,15 +276,18 @@ export function initChat({ context, tools, apply }) {
       t.proposal = null;
       buttons.remove();
       box.firstChild.textContent = 'Onay verildi';
+      box.querySelector('img')?.remove();
       input.focus();
       run(t, 'İşleniyor…', async nextSignal => {
+        if (await providerScope(nextSignal) !== t.provider) throw new Error('Model değişti. İsteğini yeniden gönder.');
         check(t, snapshot, nextSignal);
         if (hasImage) {
           const { prompt } = actions[0];
           t.status = 'Görsel oluşturuluyor…';
           update();
-          const data = await post('/api/chat/image', { prompt, image: image || undefined }, nextSignal);
-          check(t, snapshot, nextSignal);
+          // Keep the paid result in its originating thread even after a variant switch.
+          t.generating = true;
+          const data = await post('/api/chat/image', { scope: t.provider, prompt, image: image || undefined }, nextSignal);
           if (!validImage(data.image)) throw new Error('Geçerli bir görsel alınamadı.');
           picture(t, line(t, 'assistant', 'Görsel hazır.'), data.image, prompt);
           t.messages.push({ role: 'assistant', content: 'Görsel oluşturuldu: ' + prompt });
@@ -276,10 +313,20 @@ export function initChat({ context, tools, apply }) {
     const content = input.value.trim() || 'Bu görseli değerlendir.';
     input.value = '';
     t.image = null;
-    t.messages.push({ role: 'user', content });
+    const version = revision();
     const row = line(t, 'user', content);
     if (image) picture(t, row, image, 'Eklediğin görsel');
     input.focus();
-    run(t, 'Yanıt hazırlanıyor…', signal => ask(t, ctx, image, signal));
+    run(t, 'Yanıt hazırlanıyor…', async signal => {
+      const provider = await providerScope(signal);
+      if (signal.aborted || thread !== t || version !== revision()) throw new Error('Tasarım değişti. Tekrar dene.');
+      if (t.provider && provider !== t.provider) {
+        t.messages = [];
+        line(t, 'tool', 'Model ayarları değişti. Önceki mesajlar yeni modele gönderilmeyecek.');
+      }
+      t.provider = provider;
+      t.messages.push({ role: 'user', content });
+      await ask(t, ctx, image, signal);
+    });
   };
 }

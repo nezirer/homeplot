@@ -6,7 +6,7 @@
 }
 #chatToggle:hover, #chatToggle[aria-expanded=true], #chatPanel :is(#chatSend,.chat-accept):enabled:hover { background: var(--ink); }
 #chatPanel:not([hidden]) {
-  position: absolute; right: 12px; bottom: 60px; z-index: 9;
+  margin: 0; position: absolute; right: 12px; bottom: 60px; z-index: 9;
   width: min(390px, 100% - 24px); height: min(580px, 100% - 72px);
   display: flex; flex-direction: column; overflow: hidden;
   background: var(--panel); color: var(--ink); border: 1px solid var(--line);
