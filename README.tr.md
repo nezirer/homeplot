@@ -1,0 +1,43 @@
+# Homeplot
+
+[English](README.md) · **Türkçe** · [简体中文](README.zh-CN.md) · [Français](README.fr.md)
+
+[homeplot.nezirer.com](https://homeplot.nezirer.com) (yakında) · [40 saniyelik tanıtımı izle](docs/img/homeplot-tour.mp4)
+
+**160 cm genişliğinde bir yatak koyunca kapı rahatça açılır mı? Satın almadan önce Homeplot’ta deneyin.**
+
+[![3D yatak odasından yapay zekâ render’ına geçişi izleyin](docs/img/homeplot-tour.webp)](docs/img/homeplot-tour.mp4)
+
+Homeplot, macOS’ta tarayıcınızda çalışan açık kaynaklı bir ev tasarım uygulamasıdır. Evinizi gerçek ölçüleriyle çizebilir, mobilyaları yerleştirebilir ve odaların içinde gezebilirsiniz. Projeleriniz Mac’inizde kalır. Tasarım yapmak için hesap açmanız veya yapay zekâ kullanmanız gerekmez.
+
+## Tek yatak odası, beş farklı açı
+
+**Tutarlı yapay zekâ render’larının temelinde aynı 3D oda var.** Render stüdyosunda kadrajı seçip *AI ile fotoğraf* düğmesine basın. Homeplot o açıdaki 3D görünümü görsel üreten modele referans olarak verir. Kapıdan pencereye doğru ilerlerken ışığın aynı yatak başlığına, örtüye ve komodinlere nasıl düştüğünü görebilirsiniz.
+
+Videoda beş farklı açıdan 3D görünümü ve yapay zekâ sonucunu karşılaştırabilirsiniz. Küçük ayrıntılar değişebilir. Sipariş vermeden önce ölçüleri plandan kontrol edin.
+
+## Bir odayı adım adım tasarlayın
+
+1. **Planı oluşturun.** Duvarları çizin, DXF dosyası aktarın veya kat planı fotoğrafını yapay zekâya çizdirin. Ölçeği doğrulayıp kapı ve pencereleri yerleştirin.
+2. **Mobilyaları deneyin.** Katalogdan seçim yapın, GLB dosyası ekleyin veya fotoğraf ve ölçülerden kendi mobilyanızı yapay zekâya modelletin.
+3. **Geçişleri kontrol edin.** Yatağın yanında kalan boşluğu ölçün, kapının açılışını kontrol edin ve odada göz hizasında gezinin.
+4. **Seçenekleri karşılaştırın.** Tasarımı kopyalayın, zemini veya yatağın yerini değiştirin. Ayırıcıyı kaydırarak iki tasarımı aynı açıdan inceleyin.
+5. **Sonucu paylaşın.** Render’ları kaydedin, ölçülü planı SVG olarak indirin veya fiyat ve ürün bağlantılarını içeren alışveriş listesini yazdırın.
+
+## Örnek daireyi açın
+
+1. [macOS için Homeplot’u indirin](https://github.com/nezirer/homeplot/archive/refs/heads/main.zip) ve ZIP dosyasını açın.
+2. `Homeplot.command` dosyasına çift tıklayın. macOS engellerse Control tuşuna basarak tıklayın ve *Aç* seçeneğini seçin. Başlatıcı Python 3.9 veya üzerini kontrol eder.
+3. Tarayıcıda *Örnek daire* projesini açın. **1** ile plana, **2** ile 3D görünüme, **3** ile gezinti moduna geçin.
+
+Uygulama arayüzü Türkçe, tanıtım videosundaki etiketler İngilizce.
+
+## Veriler ve isteğe bağlı yapay zekâ
+
+Yerel Python sunucusu projeleri `~/.homeplot/` altında SQLite veritabanında ve dosyalarda saklar. Yedekleri *Ayarlar → Veri ve Yedekleme* bölümünden yönetebilirsiniz. Geri yükleme tüm projeleri değiştirir.
+
+Yapay zekâ render’ı için görsel üretebilen bir CLI veya API gerekir. Bulut hizmeti kullanırsanız ilgili referanslar seçtiğiniz sağlayıcıya gönderilir. Tarayıcı 3D kütüphanelerini jsDelivr üzerinden yükler.
+
+---
+
+[Ayrıntılı rehber (İngilizce)](docs/GUIDE.md) · [Mimari](ARCHITECTURE.md) · [Yerel API](docs/API.md) · [Yol haritası](ROADMAP.md) · [MIT lisansı](LICENSE)
