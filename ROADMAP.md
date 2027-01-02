@@ -2,7 +2,7 @@
 
 [Available on main](#available-on-main) · [In progress](#in-progress) · [Next](#next-v02) · [Technical risks](#technical-risks) · [Later](#later-v03)
 
-Checked against `main` at `be29423` on 2 January 2027. A check mark means the work is in
+Checked against `main` at `552109c` on 2 January 2027. A check mark means the work is in
 `main`. Release packaging, live provider checks and website deployment are tracked separately.
 Move completed tasks here in the same commit as their implementation.
 
@@ -14,6 +14,7 @@ Move completed tasks here in the same commit as their implementation.
   [简体中文](README.zh-CN.md) and [Français](README.fr.md), plus the [technical guide](docs/GUIDE.md).
 - [x] **Product tour** — A [40-second video](docs/img/homeplot-tour.mp4) and animated preview show
   the design workflow and five matching pairs of 3D views and AI renders. The English labels are for the demo.
+- [x] **README video playback** — Verified playback in signed-out Chrome on all four published GitHub READMEs.
 - [x] **Website draft** — The [landing page source](docs/index.html) and illustrations are in the repository.
 
 ### AI workflows and local safeguards
@@ -162,7 +163,6 @@ Move completed tasks here in the same commit as their implementation.
 
 - [ ] **Editor chat** — Review and merge the work on `nezir-ozellik-sohbet`. Verify project and variant
   isolation, action confirmations and image handling against the current editor.
-- [ ] **README video playback** — Verify the embedded player while signed out on all four published READMEs.
 
 ## Next (v0.2)
 
