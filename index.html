@@ -570,7 +570,19 @@
   #designStatus:not(:empty) { position:absolute; z-index:5; top:10px; left:50%; transform:translateX(-50%); background:var(--panel); padding:4px 8px; border-radius:8px; font-size:12px; box-shadow:0 1px 5px var(--shadow-subtle); }
   #designStatus.failed { color:var(--warning-ink); background:var(--warning-bg); display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
   body.nohint #hint:not(.flash) { display: none; }
-  #hint { position: absolute; left: 16px; bottom: 16px; z-index: 2; pointer-events: none; color: var(--panel); background: var(--view-hint-bg); padding: 4px 8px; font-size: 13px; line-height: 1.3; border-radius: 6px; width: fit-content; max-width: min(720px, calc(100% - 144px)); transition: opacity .3s; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+  /* one line of key-cap items (hints.js); a message (.msg) wraps in full instead */
+  #hint { position: absolute; left: 16px; bottom: 16px; z-index: 2; pointer-events: none; color: var(--panel); background: var(--view-hint-bg); padding: 4px 8px; font-size: 13px; line-height: 20px; border-radius: 8px; width: fit-content; max-width: min(720px, calc(100% - 144px)); transition: opacity .3s; display: flex; align-items: center; gap: 12px; white-space: nowrap; overflow: hidden; }
+  #hint.msg { display: block; white-space: normal; overflow-wrap: anywhere; }
+  .hi { display: inline-flex; flex: none; align-items: center; gap: 4px; }
+  .hi[hidden] { display: none; }
+  .hi kbd { font: 600 11px/16px inherit; font-family: inherit; min-width: 18px; padding: 0 4px; text-align: center; border: 1px solid color-mix(in srgb, currentColor 35%, transparent); border-bottom-width: 2px; border-radius: 4px; }
+  .hi kbd + span { margin-left: 2px; }
+  #hint .hi-all { pointer-events: auto; flex: none; width: 20px; height: 20px; padding: 0; border-radius: 50%; font-size: 12px; font-weight: 700; color: inherit; background: color-mix(in srgb, currentColor 18%, transparent); border: 0; }
+  .help-body h3 { margin: 12px 12px 4px; font-size: 13px; }
+  .help-body ul.keys { list-style: none; margin: 0 12px 8px; padding: 0; color: var(--prose-ink); }
+  .help-body ul.keys li { padding: 2px 0; }
+  .help-body ul.keys .hi { display: flex; flex: auto; align-items: baseline; flex-wrap: wrap; }
+  .help-body ul.keys .hi kbd + span { margin-left: 8px; flex: 1 1 12em; }
   #hint.dim { opacity: .35; }
   /* Gez on touch screens (app.js): drag the view to look, hold these to walk (collisions as in ⚙ Gez) */
   #walkPad { position: absolute; right: 16px; bottom: 60px; z-index: 3; display: grid; grid-template-columns: repeat(3, 52px); grid-template-rows: repeat(2, 52px); gap: 8px; touch-action: none; user-select: none; -webkit-user-select: none; }
@@ -701,7 +713,7 @@
     #rsStatus:empty { display: none; }
     .rp-heading, .rp-view-footer, .rp-run-footer { padding: 8px; }
   }
-  /* small/touch screens: the mouse hint would cover the plan; only short flash messages show */
+  /* small screens: the hint would cover the plan; only messages and the short peek after a tool switch show */
   @media (max-width: 760px) { #hint:not(.flash) { display: none; } }
   @media (max-width: 760px) { main { grid-template-columns: 1fr; grid-template-rows: 55% 45%; } aside { order: 2; border-right: 0; border-top: 1px solid var(--line); }
     body.noside main { grid-template-rows: 1fr; } /* Katalog closed: the view takes the whole height */ }
@@ -711,6 +723,7 @@
     #selPanel, #noteBox, #notesPanel, #structPanel, #toolOpts { max-height: 40%; }
     #selPanel.left { left: 0; right: 0; }
     #hint { left: 46px; max-width: calc(100% - 46px - 112px); } /* clear the edge tabs (left) and the two-column rail (right) */
+    #hint .hi-all { display: none; } /* no room, no keyboard: Yardım is in the header */
     #view:has(#structPanel:not([hidden])) #hint { top: 58px; bottom: auto; }
     body > header { padding: 8px; gap: 8px; } .actions { gap: 4px; } #varBtn { max-width: 104px; }
     .tabs button { padding: 8px; }
