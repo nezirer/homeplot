@@ -1,6 +1,7 @@
 // "Nasıl kullanılır": the in-app help window (start screen and editor). Any element with [data-help] opens it; "?" does too.
 // Static text only, built with textContent (nothing from a plan or a user ever goes in).
 import { MOD, overlayOpen } from './dialogs.js';
+import { shortcuts, hintNode } from './hints.js';
 
 // [title, paragraphs, image?]: image = [file in assets/help/, width, height, alt]; the ones that show motion are animated WebP.
 const IMG = (file, w, h, alt) => ['assets/help/' + file + '.webp', w, h, alt];
@@ -42,13 +43,12 @@ const SECTIONS = [
     'Ayarlar → Yapay zekâ bölümünde Claude Code, Codex, Gemini ya da API anahtarı seç. Fotoğraftan proje oluşturabilir, katalog isteklerinden model üretebilir, notlarını plana uygulatabilirsin.',
     'İşleri soldaki Yapay zekâ sekmesinden izle. Fotoğraftan oluşturulan plan yeni proje olarak açılır. Ölçüleri kontrol et.',
   ], IMG('yapay-zeka', 640, 569, 'Ayarlar penceresinin Yapay zekâ bölümü: çalıştırıcı seçimi')],
-  ['Klavye kısayolları', [
-    '1 / 2 / 3 görünümü değiştirir. R eşyayı döndürür, L kilidi değiştirir, Del seçileni siler. ' + MOD + '+Z geri alır, ' + MOD + '+Shift+Z yineler.',
-    'Esc işlemden çıkar. Projeler ekranında / katalog aramasını, ? bu kılavuzu açar.',
+  ['Klavye ve fare kısayolları', [
+    'Projeler ekranında / katalog aramasını açar. Diğer kısayollar aşağıda.',
   ]],
 ];
 
-let dlg;
+let dlg, keysBox;
 function build() {
   const el = (tag, props, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
   dlg = el('dialog', { className: 'ask-dialog help-dialog' });
@@ -63,6 +63,8 @@ function build() {
     d.open = i < 2;
     body.append(d);
   });
+  keysBox = body.lastChild;
+  for (const [group, items] of shortcuts(MOD)) keysBox.append(el('h3', { textContent: group }), el('ul', { className: 'keys' }, ...items.map((it) => el('li', {}, hintNode(it)))));
   if (!document.body.classList.contains('start')) { // the tour points at the editor's UI
     const tour = el('button', { type: 'button', className: 'on', textContent: 'Turu başlat' });
     tour.onclick = () => { dlg.close(); import('./tour.js').then((m) => m.startTour()); };
@@ -73,10 +75,11 @@ function build() {
   document.body.append(dlg);
 }
 
-export function openHelp() {
+export function openHelp(section) {
   if (dlg?.open || overlayOpen()) return;
   if (!dlg) build();
   dlg.showModal();
+  if (section === 'keys') { keysBox.open = true; keysBox.scrollIntoView(); keysBox.querySelector('summary').focus({ preventScroll: true }); }
 }
 
 // While open, dialogs.js (capture listener, `.ask-dialog[open]`) keeps every keydown away from the app's shortcuts; Esc, Tab and scrolling stay native.

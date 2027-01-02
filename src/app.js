@@ -35,6 +35,8 @@ import { renumberPaint, cutIndexed, copyIndexed, pickFace, roomWallFaces, polyAr
 import { variantStore, VariantConflict } from './variants.js';
 import { initVariants } from './variants-ui.js';
 import * as measure from './measure.js';
+import { hintItems, hintNode } from './hints.js';
+import { openHelp } from './help.js';
 import * as structure from './structure.js';
 import { initStructTab } from './struct-tab.js';
 import { footprint, labelPoint, freeSpot, passageZones, pointInPoly } from './measure-geo.js';
@@ -1042,27 +1044,42 @@ const WALK = { eye: walkPref('ev-eye', ['1.2', '1.5', '1.6', '1.7', '1.8'], 1.6)
 walkCam.position.set(...(PLAN.walk ? [PLAN.walk[0], WALK.eye, -PLAN.walk[1]] : [CX, WALK.eye, CZ])); // plan.json "walk": start point in plan coords
 const plc = new PointerLockControls(walkCam, renderer.domElement);
 const OPT = { shadows: true, collide: true }; // ⚙ Ayarlar toggles read by the render/walk code
-plc.addEventListener('lock', () => $('#hint').classList.add('dim'));
-plc.addEventListener('unlock', () => $('#hint').classList.remove('dim'));
+plc.addEventListener('lock', () => { $('#hint').classList.add('dim'); updateHint(); });
+plc.addEventListener('unlock', () => { $('#hint').classList.remove('dim'); updateHint(); });
 
 let mode = 1;
 const activeCam = () => (mode === 1 ? ortho : mode === 2 ? persp : walkCam);
 const activeCtl = () => (mode === 1 ? planCtl : mode === 2 ? orbit : null);
-const HINTS = { // the Taşı tool per mode; other tools: TOOL_HINTS (Gez has no tools)
-  1: `Plan: sürükle = taşı (duvara yaslanır, Alt = serbest) · sağ tık = kaydır · tekerlek = yakınlaş · R döndür · ${MOD}+D kopyala · Del sil · köşe + Shift = oranlı büyüt`,
-  2: '3D: boşlukta sürükle = döndür · mobilyayı sürükle = taşı (Alt = duvara yapışmasın) · sağ tık = kaydır · R döndür · Del sil',
-  3: 'Gez: tıkla → fare ile bak · WASD yürü · Q/E dön · Shift koş · ESC fareyi bırak · 1/2 ile çık',
-};
-const TOOL_HINTS = {
-  paint: 'Duvar boya: renk seç, duvarın bir yüzüne tıkla (planda: boyanacak yüzün tarafına yakın) · "Tüm duvarlar" hepsini boyar',
-  floor: 'Zemin: kaplama seç, odaya tıkla',
-  note: `Not: plana ya da 3D sahnede duvara / eşyaya / zemine tıkla, yaz · ${MOD}+Enter kaydeder`,
-  measure: 'Ölç: iki noktaya tıkla (duvar ve eşya köşelerine yapışır) · Esc iptal',
-  struct: `Yapı: duvarı sürükle (Shift = yalnız bu duvar, Alt = serbest) · kapı / pencereyi duvarda kaydır · Del sil · ${MOD}+Z geri al · Duvar çiz: başlangıca tıkla = kapat, odalar oluşur`,
-};
-const WALK_TOUCH = 'Gez: parmakla sürükle = bak · sağ alttaki oklarla yürü · 1 / 2 sekmeleriyle çık';
-const hintText = () => (mode !== 3 && TOOL_HINTS[tool]) || (mode === 3 && COARSE.matches ? WALK_TOUCH : HINTS[mode]);
-function showHint() { clearTimeout(flashTimer); const h = $('#hint'); h.textContent = saveProblem || hintText(); h.classList.toggle('flash', !!saveProblem); }
+// Hint bar (#hint): a few key-cap items for the current mode, tool and selection (hints.js), or a flash() message.
+// Only messages are announced to screen readers; the items change on every selection and stay quiet.
+let flashTimer, hintBusy = false, hintSig = '';
+const hintSay = Object.assign(document.createElement('div'), { className: 'sr-only' });
+hintSay.setAttribute('role', 'status'); document.body.append(hintSay);
+const hintKeys = Object.assign(document.createElement('button'), { type: 'button', className: 'hi-all', textContent: '?', title: 'Tüm kısayollar', onclick: () => openHelp('keys') });
+hintKeys.setAttribute('aria-label', 'Tüm kısayollar');
+function hintText(msg, shown) { // a message wraps in full; it is never cut off
+  const h = $('#hint');
+  hintSig = ''; h.replaceChildren(msg); h.classList.add('msg'); h.classList.toggle('flash', shown);
+}
+function fitHint() { // one line: drop the least important items that do not fit
+  const h = $('#hint'), items = [...h.querySelectorAll('.hi')];
+  items.forEach((n) => { n.hidden = false; });
+  for (let i = items.length - 1; i > 0 && h.scrollWidth > h.clientWidth; i--) items[i].hidden = true;
+}
+function updateHint() { // selection / tool state changed: never cuts a message short
+  if (hintBusy) return;
+  if (saveProblem) return hintText(saveProblem, true);
+  const items = hintItems({ mode, tool, touch: COARSE.matches, mod: MOD, locked: plc.isLocked,
+    sel: selected && { locked: isLocked(selected), electrical: !!CATALOG[selected.type]?.electrical }, struct: tool === 'struct' ? structure.hintState() : null });
+  const sig = JSON.stringify(items), h = $('#hint');
+  if (sig === hintSig) return;
+  hintSig = sig; h.classList.remove('msg');
+  h.replaceChildren(...items.map(hintNode), hintKeys);
+  fitHint();
+}
+function showHint() { clearTimeout(flashTimer); hintBusy = false; hintSig = ''; $('#hint').classList.remove('flash'); updateHint(); }
+// after a tool switch: show the items even with the hint bar off or on a phone, then fall back to the setting
+function peekHint() { showHint(); $('#hint').classList.add('flash'); fitHint(); flashTimer = setTimeout(() => { $('#hint').classList.remove('flash'); }, 4000); }
 let enteredWalk = false;
 function setMode(m) {
   const was = mode;
@@ -1080,9 +1097,9 @@ function setMode(m) {
   $('#walkPad').hidden = m !== 3 || !COARSE.matches;
   $('#eyeCtl').hidden = m !== 3;
   if (m !== 3) document.querySelectorAll('#walkPad button, #eyeCtl [data-k]').forEach((b) => { keys[b.dataset.k] = false; b.classList.remove('on'); });
-  if (m === 3 && COARSE.matches) flash(WALK_TOUCH); else showHint();
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', +b.dataset.mode === m));
   document.body.dataset.mode = m;
+  if (m === 3 && COARSE.matches) peekHint(); else showHint();
   if (m === 3) {
     buildItemColliders(); select(null);
     if (was !== 3 && (!enteredWalk || blocked(walkCam.position.x, walkCam.position.z))) {
@@ -1595,7 +1612,7 @@ function buildUI() {
     if (tool === 'struct') { if (mode !== 1) setMode(1); openStructTab(); } // Yapı works on the plan only; its cards are in the sidebar
     structure.sync(); syncUndo(); paintMarks();
     if (mode === 1 && matchMedia('(min-width: 761px)').matches) refit();
-    if (tool === 'move') showHint(); else flash(hintText()); // flash: shown even with the hint bar off or on a phone; then it stays as the tool's hint
+    if (tool === 'move') showHint(); else peekHint();
   }));
   // map overlay: reset / zoom / labels
   const zoom = (k) => { // k > 1 zooms in; walk mode has no overlay
@@ -1838,8 +1855,7 @@ function stoneSpec(name, prefix) {
     finish: val('finish'), bookmatch: document.getElementById(`${prefix}-bookmatch`).checked };
 }
 
-let flashTimer;
-function flash(msg) { const h = $('#hint'); h.textContent = msg; h.classList.add('flash'); clearTimeout(flashTimer); flashTimer = setTimeout(showHint, 3000); }
+function flash(msg) { hintBusy = true; hintText(msg, true); hintSay.textContent = msg; clearTimeout(flashTimer); flashTimer = setTimeout(showHint, Math.max(3000, msg.length * 60)); }
 
 function addItem(type) {
   const t = activeCtl()?.target.clone() || new THREE.Vector3(CX, 0, CZ);
@@ -1875,6 +1891,7 @@ function sameElsewhere(it) {
 function renderSelPanel() {
   const p = $('#selPanel');
   p.hidden = !selected;
+  updateHint();
   if (!selected) return;
   const d = CATALOG[selected.type], pr = props(selected);
   $('#selName').textContent = d.name;
@@ -2562,7 +2579,7 @@ measure.init({ scene, renderer, view, WALLS, OPENINGS, ROOMS, doorSwings, catalo
   plan: () => PLAN, flash, invalidate,
   dimensions: () => state.dimensions || [], saveDimensions: (dimensions) => { state.dimensions = dimensions; save(); },
   mode: () => mode, tool: () => tool, ptOn: () => R.on, version: () => lastSaved, floorPoint: (e) => { setRay(e); return ray.ray.intersectPlane(floorPlane, hitP); } });
-structure.init({ scene, renderer, PLAN, PLAN_ETAG, PROJECT, WALLS, OPENINGS, WALL_H, applyPlan, rebuild: rebuildStructure, active: () => tool === 'struct' && mode === 1,
+structure.init({ hint: () => updateHint(), scene, renderer, PLAN, PLAN_ETAG, PROJECT, WALLS, OPENINGS, WALL_H, applyPlan, rebuild: rebuildStructure, active: () => tool === 'struct' && mode === 1,
   floorPoint: (e) => { setRay(e); return ray.ray.intersectPlane(floorPlane, hitP); }, step: () => SNAP.step, flash, syncUndo,
   roomColour: (ri) => {
     const field = roomWallFaces(WALLS, ROOMS, ri)[0], colour = state.paint[field] || state.wallColor;
@@ -2618,6 +2635,8 @@ setMode(1);
 setQuality((() => { try { return localStorage.getItem('ev-quality'); } catch { return null; } })() || 'hq');
 syncUndo();
 uiUp = true;
+new ResizeObserver(fitHint).observe($('#view'));
+showHint();
 if (loadError) flash(loadError);
 function renderFrame() {
   if (R.on) return; // the render runs in its own modal; the main view rests
