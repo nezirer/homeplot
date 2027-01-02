@@ -34,6 +34,7 @@ import { initProducts, renderProductFields } from './products.js';
 import { renumberPaint, cutIndexed, copyIndexed, pickFace, roomWallFaces, polyArea } from './structure-geo.js';
 import { variantStore, VariantConflict } from './variants.js';
 import { initVariants } from './variants-ui.js';
+import { copyScene } from './compare-view.js';
 import * as measure from './measure.js';
 import * as structure from './structure.js';
 import { initStructTab } from './struct-tab.js';
@@ -1132,7 +1133,7 @@ gtao.blendIntensity = 0.55; // full strength left black smudges in every corner
 const baseOverride = gtao.overrideVisibility.bind(gtao);
 gtao.overrideVisibility = () => { // glass must not occlude what is behind it
   baseOverride();
-  scene.traverse((o) => { if (o.isMesh && o.material?.transparent) o.visible = false; });
+  gtao.scene.traverse((o) => { if (o.isMesh && o.material?.transparent) o.visible = false; }); // gtao.scene: Karşılaştır draws its copies
 };
 composer.addPass(renderPass); composer.addPass(gtao); composer.addPass(new OutputPass());
 function resize() {
@@ -2469,20 +2470,35 @@ function switchVariant(id, saveFirst = true) { // save the current design, load 
   history.length = future.length = 0; shiftPend.clear();
   select(null); applyAll(); syncUndo();
 }
-// Renders each variant once from the current camera and mode, then puts the active design back without saving.
-async function captureVariants(ids, viewMode = mode) {
-  select(null);
+// Karşılaştır (compare.js): builds each variant into the live scene once, keeps a detached copy, then puts the active
+// design back. Nothing is saved. `mode` is set only for what the build reads (3D wall cut, plan lines): no camera moves.
+async function variantScenes(ids, viewMode) {
   const keep = state, keepActive = variants.active(), list = ids.map((id) => (id === keepActive ? state : load(id) || blankState()));
   const glbs = new Set(list.flatMap((s) => s.items.map((i) => CATALOG[i.type]?.glb).filter(Boolean)));
   const failed = [];
   await Promise.all([...glbs].map((u) => loadGlb(u).catch(() => failed.push(u.split('/').pop())))); // GLBs must be cached to show in the same frame
   if (state !== keep || variants.active() !== keepActive) throw new Error('Varyant değişti, görüntü iptal edildi'); // never put a stale state back
-  const keepMode = mode; if (viewMode !== mode) setMode(viewMode); // each mode keeps its own camera
-  const urls = [];
-  try { for (const s of list) { state = s; applyAll(); renderFrame(); urls.push(renderer.domElement.toDataURL('image/jpeg', 0.92)); } }
-  finally { state = keep; if (mode !== keepMode) setMode(keepMode); applyAll(); }
-  return { urls, w: renderer.domElement.width, h: renderer.domElement.height, failed };
+  const keepMode = mode, keepSelected = selected?.uid, sides = [];
+  select(null);
+  mode = viewMode;
+  try {
+    for (const s of list) {
+      state = s; applyAll();
+      sides.push({ state: s, clip: renderer.clippingPlanes, walls: colliders.slice(), scene: copyScene(scene, {
+        groups: [ground, wallGroup, roomGroup, ceilGroup, itemGroup], ceil: ceilGroup, showCeil: viewMode === 3, shadows: OPT.shadows && DETAIL.hq && viewMode !== 1 }) });
+    }
+  } finally { state = keep; mode = keepMode; applyAll(); select(keepSelected ?? null); }
+  return { sides, failed };
 }
+const compareHost = {
+  renderer, composer, renderPass, gtao, catalog: CATALOG, rooms: ROOMS, walls: WALLS, box: BOX, wallColor: WALL_COLOR, wallH: WALL_H,
+  scenes: variantScenes,
+  view: () => ({ mode, ortho, persp, walkCam, targetPlan: planCtl.target, target3: orbit.target, width: view.clientWidth, height: view.clientHeight, span: VIEW,
+    fitted: { 1: fitted.plan === pose(ortho, planCtl.target), 2: fitted.d3 === pose(persp, orbit.target) }, collide: OPT.collide, speed: WALK.speed }),
+  hq: () => DETAIL.hq,
+  roomCentre: (x, z) => { const r = ROOMS.find(([, , pts]) => pointInPoly(x, -z, pts)); if (!r) return null; const [px, py] = labelPoint(r[2]); return [px, -py]; },
+  restore: () => { resize(); invalidate(); },
+};
 
 // Hook for Claude-in-Chrome: window.ev.load({...}) applies a full design.
 window.ev = { photo: photoData, get notes() { return notesText(); }, get state() { return JSON.parse(JSON.stringify(state)); }, load: loadState, catalog: CATALOG, rooms: ROOMS, setMode, setQuality, walkCam, persp, orbit, ortho, planCtl };
@@ -2507,7 +2523,7 @@ initAI({ page: 'app', project: PROJECT, flash, notesInput: async () => { // the 
   b.textContent = name; b.title = `Açık proje: ${name} (${PROJECT})`; document.title = `${name} · Homeplot`;
   if (PROJECT !== HOME) b.append(Object.assign(document.createElement('small'), { className: 'pid', textContent: PROJECT, title: 'Proje kimliği: bu bir kopya ya da ayrı bir proje' }));
 }
-initVariants({ store: variants, save: () => save(false), design: () => JSON.stringify(state), fresh: () => JSON.stringify(freshState()), switchTo: switchVariant, capture: captureVariants, mode: () => mode, flash });
+initVariants({ store: variants, save: () => save(false), design: () => JSON.stringify(state), fresh: () => JSON.stringify(freshState()), switchTo: switchVariant, compare: compareHost, flash });
 onSaved = () => { R.lamps(); syncUndo(); };
 // ev's istekler.md is taken as current at start (only changes are written); a copied project gets its istekler.md at once
 if (PROJECT === HOME && reqs().length) mirrorQ.seed('istekler.md', reqText());
@@ -2600,7 +2616,7 @@ renderer.setAnimationLoop(() => {
   activeCtl()?.update();
   const changed = measure.update(), now = performance.now(), cv = renderer.domElement;
   const moved = camMoved(activeCam()), sized = cv.width !== lastDraw.w || cv.height !== lastDraw.h;
-  if (R.studio || !(moved || sized || changed || now < drawUntil || now - lastDraw.t >= (mode === 3 ? DRAW_BEAT_WALK : DRAW_BEAT))) return; // studio open: the view is covered
+  if (R.studio || !$('#cmp').hidden || !(moved || sized || changed || now < drawUntil || now - lastDraw.t >= (mode === 3 ? DRAW_BEAT_WALK : DRAW_BEAT))) return; // studio or Karşılaştır open: the view is covered
   lastDraw.w = cv.width; lastDraw.h = cv.height;
   renderFrame();
   if (!R.on) { labelR.render(scene, activeCam()); declutterLabels(); }

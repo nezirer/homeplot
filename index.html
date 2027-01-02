@@ -77,7 +77,6 @@
     --floating-light: rgba(255,255,255,.9);
     --walk-control-bg: rgba(255,255,255,.85);
     --view-hint-bg: rgba(20,22,25,.72);
-    --compare-label-bg: rgba(0,0,0,.6);
     --shadow-subtle: #0002;
     --shadow-soft: rgba(0,0,0,.12);
     --shadow-menu: rgba(0,0,0,.14);
@@ -450,18 +449,66 @@
   #varMenu button { border: 0; text-align: left; padding: 8px; } #varMenu button:hover:not(:disabled), #varMenu button:focus-visible { background: var(--soft); outline-offset: -2px; }
   #varMenu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; width: 100%; }
   #cmp { position: fixed; inset: 0; z-index: 30; background: var(--viewer-bg); color: var(--panel); display: flex; flex-direction: column; }
-  #cmp[hidden] { display: none; }
-  #cmp > header { background: none; border: 0; color: var(--panel); }
-  #cmp > header b { flex: 1; } #cmp select { font: inherit; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--line); }
-  .cmp-stage { flex: 1; min-height: 0; margin: 0 16px 16px; display: flex; gap: 12px; align-items: center; justify-content: center; }
-  .cmp-slide { position: relative; cursor: ew-resize; touch-action: none; user-select: none; }
-  .cmp-slide:focus-visible { outline: 2px solid var(--panel); outline-offset: 2px; }
+  #cmp[hidden], #cmp [hidden] { display: none; }
+  #cmp > header { background: none; border: 0; color: var(--panel); flex-wrap: wrap; row-gap: 8px; } #cmp > header b { flex: 1; }
+  #cmp button:disabled { opacity: .5; cursor: default; }
+  #cmp :focus-visible { outline: 2px solid #6ea8ff; outline-offset: 2px; }
+  #cmp.single > header > :not(b, .x), #cmp.single .cmp-stage > :not(.cmp-msg) { display: none; }
+  .cmp-body { flex: 1; min-height: 0; display: flex; gap: 12px; padding: 0 12px 8px; }
+  .cmp-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .cmp-stage { flex: 1; min-height: 0; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: 'n0 sw n1' 'p0 p0 p1'; column-gap: 8px; row-gap: 8px; }
+  .cmp-name { display: flex; align-items: center; gap: 8px; min-width: 0; } .cmp-name.n0 { grid-area: n0; } .cmp-name.n1 { grid-area: n1; justify-content: flex-end; }
+  .cmp-name label { display: flex; align-items: center; gap: 8px; min-width: 0; } .cmp-name label span { font-size: 12px; opacity: .7; }
+  .cmp-name select { font: inherit; font-weight: 600; min-width: 0; max-width: 240px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); }
+  .cmp-name .use { flex: none; } .cmp-swap { grid-area: sw; justify-self: center; align-self: center; }
+  .cmp-pane { position: relative; min-width: 0; min-height: 0; overflow: hidden; border-radius: 6px; } .cmp-pane.p0 { grid-area: p0; } .cmp-pane.p1 { grid-area: p1; }
+  .cmp-pane canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; user-select: none; cursor: grab; } .cmp-pane canvas:active { cursor: grabbing; }
+  #cmp .cmp-pane canvas:focus-visible { outline-offset: -3px; }
+  .cmp-stage:not(.slide) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: 'n0 n1' 'p0 p1'; column-gap: 12px; }
+  .cmp-stage:not(.slide) .cmp-name.n0 { padding-right: 20px; } .cmp-stage:not(.slide) .cmp-name.n1 { padding-left: 20px; }
+  .cmp-stage:not(.slide) .cmp-swap { position: absolute; left: 50%; top: 0; transform: translateX(-50%); grid-area: auto; }
+  .cmp-stage.slide .cmp-pane { grid-area: 2 / 1 / 3 / -1; }
+  .cmp-stage.slide .cmp-pane.p0 { z-index: 1; clip-path: inset(0 calc(100% - var(--cmp-pos, 50%)) 0 0); border-radius: 0; }
+  .cmp-bar { grid-area: 2 / 1 / 3 / -1; position: relative; pointer-events: none; z-index: 2; } .cmp-stage:not(.slide) .cmp-bar { display: none; }
+  .cmp-grip { position: absolute; top: 0; bottom: 0; left: var(--cmp-pos, 50%); width: 44px; margin-left: -22px; pointer-events: auto; cursor: ew-resize; touch-action: none; }
+  .cmp-grip::before { content: ''; position: absolute; top: 0; bottom: 0; left: 21px; width: 2px; background: var(--panel); box-shadow: 0 0 6px var(--shadow-divider); }
+  .cmp-grip span { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: var(--panel); color: var(--ink); border-radius: 999px; padding: 6px 10px; box-shadow: 0 1px 6px var(--shadow-divider); }
+  .cmp-msg { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 4px; padding: 16px; background: var(--viewer-bg); } .cmp-msg p { max-width: 440px; }
+  #cmp.single .cmp-msg { position: static; grid-area: 1 / 1 / -1 / -1; }
+  .cmp-walk { position: absolute; z-index: 2; right: 8px; bottom: 8px; display: grid; grid-template-columns: repeat(3, 48px); grid-template-areas: '. f .' 'l b r'; gap: 4px; }
+  .cmp-walk button { height: 48px; padding: 0; opacity: .85; touch-action: none; user-select: none; } .cmp-walk button:first-child { grid-area: f; }
+  .cmp-walk [data-k=KeyA] { grid-area: l; } .cmp-walk [data-k=KeyS] { grid-area: b; } .cmp-walk [data-k=KeyD] { grid-area: r; }
   .cmp-warn { color: var(--viewer-warning); margin: 8px 0 0; font-size: 12px; }
-  .cmp-slide img { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; border-radius: 6px; }
-  .cmp-bar { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--panel); box-shadow: 0 0 6px var(--shadow-divider); }
-  .cmp-bar::after { content: '⇆'; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: var(--panel); color: var(--ink); border-radius: 999px; padding: 2px 8px; }
-  .cmp-lab { position: absolute; top: 10px; background: var(--compare-label-bg); padding: 4px 8px; border-radius: 6px; font-weight: 600; } .cmp-lab.l { left: 10px; } .cmp-lab.r { right: 10px; }
-  .cmp-stage figure { margin: 0; text-align: center; } .cmp-stage figure img { display: block; border-radius: 6px; } .cmp-stage figcaption { margin-top: 8px; font-weight: 600; }
+  .cmp-hint { margin: 8px 0 0; font-size: 12px; opacity: .65; text-align: center; min-height: 15px; }
+  #cmpDiff { width: 300px; flex: none; overflow-y: auto; background: var(--panel); color: var(--ink); border: 0; border-radius: 10px; padding: 12px; box-sizing: border-box; }
+  #cmpDiff h3 { font-size: 13px; margin: 0 0 8px; } #cmpDiff h4 { font-size: 12px; margin: 12px 0 4px; opacity: .65; }
+  #cmpDiff .cost { border-bottom: 1px solid var(--line); margin-bottom: 12px; padding-bottom: 8px; }
+  #cmpDiff .cost p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; margin: 4px 0; font-variant-numeric: tabular-nums; } #cmpDiff .cost small { flex-basis: 100%; opacity: .65; } #cmpDiff .cost .delta { margin-top: 8px; font-size: 16px; }
+  #cmpDiff .diff { display: block; width: 100%; text-align: left; margin: 0 0 4px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; box-sizing: border-box; }
+  #cmpDiff button.diff[aria-pressed=true] { border-color: #ff9f0a; box-shadow: inset 0 0 0 1px #ff9f0a; }
+  #cmpDiff .h { display: flex; justify-content: space-between; gap: 8px; } #cmpDiff .h em { font-style: normal; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #cmpDiff .d { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12px; margin-top: 2px; }
+  #cmpDiff .fin { display: inline-flex; align-items: center; gap: 4px; } #cmpDiff .sw { width: 16px; height: 16px; border-radius: 4px; border: 1px solid var(--line); display: inline-block; }
+  #cmpDiff .none { font-size: 13px; }
+  #cmpBtn[hidden] { display: none; } #variants { display: flex; gap: 4px; }
+  @media (max-width: 760px) {
+    #cmp > header { padding: 8px; gap: 4px; } #cmp > header .pill button { padding: 8px 10px; }
+    #cmp > header b { display: none; } #cmp.single > header b { display: block; }
+    #cmp > header .x { margin-left: auto; min-width: 40px; order: -1; } #cmpLayout { order: -2; } #cmpView { margin-right: 4px; }
+    #cmp > header::after { content: ''; flex-basis: 100%; order: -1; height: 0; }
+    #cmpFit { display: none; }
+    .cmp-body { flex-direction: column; padding: 0 8px 8px; gap: 8px; }
+    #cmpDiff { width: auto; max-height: 38%; }
+    .cmp-stage { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+    .cmp-name { flex-direction: column; align-items: flex-start; gap: 4px; } .cmp-name.n1 { flex-direction: column-reverse; align-items: flex-end; }
+    .cmp-name label { max-width: 100%; } .cmp-name label span { display: none; } .cmp-name select { width: 100%; }
+    /* stacked: each name sits against its own picture */
+    .cmp-stage:not(.slide) { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr) auto; grid-template-areas: 'n0 sw' 'p0 p0' 'p1 p1' 'n1 n1'; }
+    .cmp-stage:not(.slide) .cmp-swap { position: static; transform: none; grid-area: sw; }
+    .cmp-stage:not(.slide) .cmp-name.n0 { flex-direction: row; padding: 0; } .cmp-stage:not(.slide) .cmp-name.n1 { flex-direction: row-reverse; justify-content: flex-end; padding: 0; }
+    .cmp-stage.slide .cmp-pane, .cmp-bar { grid-area: 2 / 1 / -1 / -1; }
+    .cmp-hint { font-size: 11px; }
+  }
   #modelBox p { margin: 4px 0 12px; color: var(--mute); }
   #modelBox .mv { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; }
   #modelBox figure { margin: 0; background: var(--soft); border-radius: 8px; overflow: hidden; }
@@ -1064,15 +1111,31 @@
     </div>
   </div>
 </header>
-<div id="cmp" hidden role="dialog" aria-label="Varyantları karşılaştır">
+<div id="cmp" hidden role="dialog" aria-modal="true" aria-label="Varyantları karşılaştır">
   <header><b>Karşılaştır</b>
-    <label>Öncesi <select aria-label="Öncesi (sol)"></select></label>
-    <label>Sonrası <select aria-label="Sonrası (sağ)"></select></label>
-    <div class="pill"><button data-m="slide">Öncesi / sonrası</button><button data-m="side">Yan yana</button></div>
+    <div class="pill" id="cmpLayout" role="group" aria-label="Yerleşim"><button data-m="slide">Öncesi / sonrası</button><button data-m="side">Yan yana</button></div>
     <div class="pill" id="cmpView" role="group" aria-label="Görünüm"><button data-v="1">Plan</button><button data-v="2">3D</button><button data-v="3">Gez</button></div>
-    <button class="cmp-refresh" title="Seçili görünümün kamerasından yeniden çek">Yenile</button>
+    <button id="cmpFit" title="Tüm evi göster (0)">Tüm ev</button>
+    <button id="cmpList" aria-controls="cmpDiff" aria-expanded="false">Farklar</button>
+    <button id="cmpSave" title="İki tasarımı adlarıyla tek görsel olarak indir">Görseli indir</button>
     <button class="x" aria-label="Kapat">✕</button></header>
-  <div class="cmp-stage"></div>
+  <div class="cmp-body">
+    <div class="cmp-main">
+      <div class="cmp-stage slide">
+        <div class="cmp-name n0"><label><span>Öncesi</span><select aria-label="Öncesi (sol)"></select></label><button class="use" type="button">Bunu kullan</button></div>
+        <button class="cmp-swap" type="button" title="Tarafları değiştir" aria-label="Tarafları değiştir">⇄</button>
+        <div class="cmp-name n1"><button class="use" type="button">Bunu kullan</button><label><span>Sonrası</span><select aria-label="Sonrası (sağ)"></select></label></div>
+        <div class="cmp-pane p0"><canvas tabindex="0" role="img"></canvas></div>
+        <div class="cmp-pane p1"><canvas tabindex="0" role="img"></canvas></div>
+        <div class="cmp-bar"><div class="cmp-grip" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="100" aria-orientation="horizontal"><span aria-hidden="true">⇆</span></div></div>
+        <div class="cmp-walk" hidden role="group" aria-label="Yürü"><button data-k="KeyW" aria-label="İleri">▲</button><button data-k="KeyA" aria-label="Sola">◀</button><button data-k="KeyS" aria-label="Geri">▼</button><button data-k="KeyD" aria-label="Sağa">▶</button></div>
+        <div class="cmp-msg" role="status" hidden></div>
+      </div>
+      <p class="cmp-warn" role="status" hidden></p>
+      <p class="cmp-hint"></p>
+    </div>
+    <aside id="cmpDiff" aria-label="Farklar" hidden></aside>
+  </div>
 </div>
 <main>
   <aside id="side">
