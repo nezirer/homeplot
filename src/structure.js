@@ -12,6 +12,7 @@ import { roomsAfterDraw, addMissingRooms, addManualRoom } from './rooms-geo.js';
 import * as D from './structure-draw.js';
 import { electricalThicknessMoves, fittingChanges, eligibleElectrical, hostedElectrical, fittingsByVariant, blockedText } from './electrical.js';
 import { DOOR_STYLES, WINDOW_STYLES, COLOURS, GLASS, HANDLES, HINGES, SWINGS } from './opening-style.js';
+import { retryDelay, planProblem } from './save-status.js';
 
 let A; // deps from app.js
 const G = new THREE.Group(), panel = document.querySelector('#structPanel');
@@ -419,8 +420,9 @@ function dropRemoved(next) {
   return Object.keys(cut).length ? cut : null;
 }
 
+let planFails = 0;
 function scheduleSave() { dirty = true; clearTimeout(saveTimer); saveTimer = setTimeout(save, 400); }
-async function save(keepalive = false) {
+async function save(keepalive = false, isRetry = false) {
   flushRebuild();
   clearTimeout(saveTimer); saveTimer = null;
   if (saving) return; // the in-flight save will pick up a newer edit
@@ -429,6 +431,7 @@ async function save(keepalive = false) {
   window.evHold = true; // no live reload from our own write
   try {
     revision = await put(body, revision, keepalive);
+    planFails = 0;
     base = planHash(body);
     dirty = body !== JSON.stringify(A.PLAN);
     if (dirty) {
@@ -441,7 +444,8 @@ async function save(keepalive = false) {
   } catch (err) {
     rememberPending();
     if (conflicted && A.active()) showPanel();
-    A.flash('Yapı kaydedilemedi: ' + err.message);
+    if (!isRetry) A.flash('Yapı kaydedilemedi: ' + planProblem(err));
+    if (!conflicted && !keepalive) saveTimer = setTimeout(() => save(false, true), retryDelay(++planFails)); // until it lands
   } finally {
     saving = false;
     window.evHold = false;

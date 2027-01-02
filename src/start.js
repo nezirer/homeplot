@@ -13,7 +13,7 @@ const $ = (s) => document.querySelector(s);
 // write and the AI API answer 401. Say so once, clearly, instead of failing silently: every same-origin 401 shows it.
 const AUTH_MSG = 'Bu sekme Homeplot\'a bağlı değil: Homeplot\'u başlatıcıdan aç ya da terminaldeki bağlantıyı kullan.';
 function notConnected() {
-  if ($('#authBanner')) return;
+  if ($('#authBanner') || $('#designStatus[data-state="auth"]')) return;
   const b = Object.assign(document.createElement('div'), { id: 'authBanner', role: 'alert' });
   const x = Object.assign(document.createElement('button'), { type: 'button', textContent: '✕', title: 'Kapat', ariaLabel: 'Kapat' });
   x.onclick = () => b.remove();
