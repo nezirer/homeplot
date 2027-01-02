@@ -146,7 +146,7 @@ async function projectRenders(card, project) {
       index = i;
       image.alt = `${project.name} · Render ${i + 1}`;
       image.src = url(r);
-      $('#projectGalleryInfo').textContent = `${i + 1} / ${list.length} · ${r.w} × ${r.h} px`;
+      $('#projectGalleryInfo').textContent = `${r.ai ? 'AI görseli · ' : ''}${i + 1} / ${list.length} · ${r.w} × ${r.h} px`;
       prev.disabled = i === 0; next.disabled = i === list.length - 1;
       if (document.activeElement?.disabled) close.focus();
     }
@@ -166,7 +166,8 @@ async function projectRenders(card, project) {
   list.slice(0, 4).forEach((r, i) => {
     const b = document.createElement('button'), img = document.createElement('img');
     b.type = 'button'; b.setAttribute('aria-haspopup', 'dialog');
-    b.setAttribute('aria-label', `${project.name} · render ${i + 1} / ${list.length} görüntüle`);
+    b.setAttribute('aria-label', `${project.name} · ${r.ai ? 'AI görseli' : 'render'} ${i + 1} / ${list.length} görüntüle`);
+    if (r.ai) b.dataset.ai = 'AI';
     img.alt = ''; img.loading = 'lazy'; img.onerror = () => {
       if (img.src.startsWith('data:')) img.src = url(r);
       else b.remove();

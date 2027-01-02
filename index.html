@@ -847,6 +847,7 @@
   #newBox .foot .err { margin-right: auto; align-self: center; }
   .proj-renders { display: flex; align-items: center; gap: 4px; }
   .proj-renders button { padding: 0; border: 0; background: none; cursor: pointer; font-size: 13px; }
+  .proj-renders button[data-ai] { position: relative; } .proj-renders button[data-ai]::after { content: attr(data-ai); position: absolute; left: 2px; top: 2px; padding: 0 4px; border-radius: 4px; background: var(--studio-accent); color: var(--panel); font-size: 10px; font-weight: 700; }
   .proj-renders img { display: block; width: 52px; height: 36px; object-fit: cover; border-radius: 4px; background: var(--soft); }
   .proj-renders button:last-child { margin-left: auto; padding: 4px 8px; color: var(--mute); }
   #showHome { margin: 8px 16px 0; padding: 0; border: 0; background: none; color: var(--acc); text-decoration: underline; cursor: pointer; font: inherit; }

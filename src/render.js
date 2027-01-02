@@ -10,6 +10,7 @@ import { ROOMS, WALL_H } from './plan.js';
 import { CATALOG, rgbaColors } from './catalog.js';
 import { downloadBlob } from './project-backup.js';
 import { getPhoto, putPhoto } from './photos-db.js';
+import { initAiPhoto } from './ai-photo.js';
 
 const DEG = Math.PI / 180;
 // Evening lamps: point lights in physical units (cd, decay 2), the same in the raster view and the path tracer.
@@ -335,7 +336,7 @@ export function initRender(ctx) {
       list = await response.json();
     } catch { failed = true; }
     if (id !== galleryRequest) return;
-    renders = list;
+    renders = aiPhoto.pictures(list);
     box.replaceChildren();
     $('#rpCount').textContent = failed ? '' : `${renders.length} görüntü`;
     if (!renders.length) {
@@ -353,6 +354,7 @@ export function initRender(ctx) {
       cap.append(name, size); b.append(img, cap);
       b.setAttribute('aria-label', `${name.textContent}, ${size.textContent}, render seçeneklerini aç`);
       b.onclick = () => { galleryOpener = b; openRender(r); };
+      aiPhoto.card(b, r);
       box.append(b);
     }
   }
@@ -366,10 +368,11 @@ export function initRender(ctx) {
     $('#rpViewInfo').textContent = `${variantName(r.variant)} · ${r.w} × ${r.h} px`;
     $('#rpViewStatus').textContent = '';
     $('#rpDl').href = RURL + r.file; $('#rpDl').download = r.file;
-    $('#rpAgain').disabled = !r.cam || r.cam.mode === 1;
+    $('#rpAgain').disabled = !r.cam?.pos || r.cam.mode === 1;
     $('#rpAgain').title = $('#rpAgain').disabled ? 'Bu renderın kullanılabilir bir kamera kaydı yok' : 'Kadrajı stüdyoya yükle';
     $('#rpPrev').disabled = index <= 0;
     $('#rpNext').disabled = index >= renders.length - 1;
+    aiPhoto.view(r, variantName(r.variant));
     viewer.hidden = false;
   }
   function closeRender() {
@@ -393,7 +396,7 @@ export function initRender(ctx) {
   $('#rpViewX').onclick = closeRender;
   $('#rpAgain').onclick = () => {
     const c = shown?.cam;
-    if (!c || c.mode === 1) return;
+    if (!c?.pos || c.mode === 1) return;
     closeRender(); useFrame(c);
   };
   function useFrame(camera) {
@@ -414,6 +417,7 @@ export function initRender(ctx) {
       return;
     }
     if (shown === r) closeRender();
+    await aiPhoto.removed(r);
     await loadGallery();
     if (!studio.hidden && viewer.hidden && document.activeElement === document.body) $('#rpStart').focus();
   };
@@ -438,6 +442,7 @@ export function initRender(ctx) {
   $('#rpAskDrop').onclick = () => { askClose(false); closeModal(); };
   $('#rpAskGo').onclick = () => askClose(false);
   addEventListener('keydown', (e) => { // while a render runs, keys must not edit the scene behind the modal
+    if (e.code === 'Escape' && $('dialog[open]')) return; // a dialog on top closes itself
     if (!modal.hidden && e.code === 'Escape') { e.stopImmediatePropagation(); if (asking()) askClose(false); else requestClose(); } // Esc = Vazgeç; again = Devam et
     else if (e.code === 'Escape' && !$('#rpView').hidden) { e.stopImmediatePropagation(); closeRender(); }
     else if (e.code === 'Escape' && !studio.hidden) { e.stopImmediatePropagation(); document.activeElement?.blur(); openStudio(false); } // blur: an edited view name commits first
@@ -730,6 +735,10 @@ export function initRender(ctx) {
       flash('Manzara fotoğrafı kaydedildi; bir sonraki renderda pencerelerden görünür.');
     } catch (err) { console.error(err); flash('Fotoğraf eklenemedi: ' + (err.message || err)); }
   };
+
+  const aiPhoto = initAiPhoto({ $, thumb, pose, getState, getMode, flash, variants: ctx.variants, project: ctx.project, url: RURL, canvas: renderer.domElement,
+    exposure: () => 2 ** renderLight(getState()).exposure, hidden: () => [noteGroup, ...ctx.overlays()],
+    reload: loadGallery, closeViewer: () => closeRender(), closeStudio: () => openStudio(false) });
 
   applyLight();
   return {

@@ -1199,7 +1199,8 @@ new ResizeObserver(() => { resize(); refit(); }).observe(view);
 
 // ---------- render studio (render.js): full-screen overlay, path tracer, saved viewpoints, daylight ----------
 const R = initRender({ renderer, scene, sun, noteGroup, labelR, $, flash, getMode: () => mode, setMode, activeCam, activeCtl, walkCam,
-  getState: () => state, save, renderFrame, syncSel, CX, CZ, project: PROJECT, variants, ceilGroup, photoDB: KEYS.photos, invalidate });
+  getState: () => state, save, renderFrame, syncSel, CX, CZ, project: PROJECT, variants, ceilGroup, photoDB: KEYS.photos, invalidate,
+  overlays: () => [selBox, handles, scene.getObjectByName('measure')] });
 new MutationObserver(applyWallHeight).observe($('#rpStudio'), { attributes: true, attributeFilter: ['hidden'] });
 
 // ---------- pointer: select / drag / paint ----------
