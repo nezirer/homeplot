@@ -483,6 +483,7 @@ export function initRender(ctx) {
     $('#rpOutputInfo').textContent = `${outputSize().join(' × ')} px · ${PT.max} örnek`;
     $('#rpQuality').value = Object.keys(QUALITY).find((key) => Object.entries(QUALITY[key]).every(([k, v]) => PT[k] === v)) || 'custom';
   }
+  const previewExposure = () => 2 ** (ev(previewAuto) + (getMode() === 3 ? dayW * PREVIEW_DAY_EV + (1 - dayW) * PREVIEW_NIGHT_EV : 0));
   function refreshPreview() {
     if (studio.hidden || busy || ptOn) return;
     const trim = renderLight(getState()).trim;
@@ -492,7 +493,7 @@ export function initRender(ctx) {
       previewAuto = next;
       if (done) break;
     }
-    preview.src = thumb(1000, 2 ** (ev(previewAuto) + (getMode() === 3 ? dayW * PREVIEW_DAY_EV + (1 - dayW) * PREVIEW_NIGHT_EV : 0)));
+    preview.src = thumb(1000, previewExposure());
     syncLens();
     $('#rpFrameInfo').textContent = getMode() === 3 ? 'Gez · sürükle = bak · tekerlek veya WASD = yürü' : '3D Dekor · sürükle = döndür · Shift + sürükle = kaydır · tekerlek = yaklaş';
     syncPT();
@@ -849,7 +850,7 @@ export function initRender(ctx) {
   };
 
   const aiPhoto = initAiPhoto({ $, thumb, pose, getState, getMode, flash, variants: ctx.variants, project: ctx.project, url: RURL, canvas: renderer.domElement,
-    exposure: () => 2 ** renderLight(getState()).exposure, hidden: () => [noteGroup, ...ctx.overlays()],
+    exposure: previewExposure, hidden: () => [noteGroup, ...ctx.overlays()],
     reload: loadGallery, closeViewer: () => closeRender(), closeStudio: () => openStudio(false) });
 
   applyLight();
