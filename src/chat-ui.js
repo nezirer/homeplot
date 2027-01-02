@@ -1,13 +1,47 @@
-const imageTool = '\n{"type":"image","prompt":"string"} — Generate or edit an image using the attached reference if present.';
+const imageTool = '\n{"type":"image","prompt":"string"} — Send one image action alone. Generate or edit an image using the attached reference if present.';
 const actionNames = {
   search: 'Katalogda ara', add: 'Eşya ekle', move: 'Taşı', resize: 'Boyutlandır', rotate: 'Döndür',
   recolor: 'Rengi değiştir', floor: 'Zemini değiştir', paint: 'Duvarı boya', generateModel: '3B model üret',
-  wall: 'Duvar ekle', room: 'Oda ekle', opening: 'Açıklık ekle',
+  wall: 'Duvar ekle', room: 'Oda ekle', opening: 'Açıklık ekle', image: 'Görsel oluştur',
 };
 const validImage = value => typeof value === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(value);
 const scope = ({ project, variant }) => JSON.stringify([project?.id ?? project, variant?.id ?? variant]);
 const label = value => value?.name ?? value?.id ?? value;
 const el = (tag, textContent, className = '') => Object.assign(document.createElement(tag), { textContent, className });
+
+const fields = {
+  query: 'Arama', model: 'Model', uid: 'Eşya', x: 'X', y: 'Y', w: 'Genişlik', d: 'Derinlik', h: 'Yükseklik',
+  rot: 'Açı', color: 'Renk', room: 'Oda', wall: 'Duvar', face: 'Yüz', name: 'Oda adı', text: 'Model tarifi',
+  a: 'Başlangıç', b: 'Bitiş', thickness: 'Kalınlık', points: 'Köşeler', kind: 'Tür', sill: 'Yerden yükseklik', prompt: 'Görsel tarifi',
+};
+const kinds = { D: 'Kapı', W: 'Pencere', G: 'Balkon kapısı', E: 'Giriş kapısı', P: 'Geçiş' };
+const number = n => typeof n === 'number' ? n.toLocaleString('tr-TR') : '–';
+const point = p => Array.isArray(p) ? '(' + p.map(number).join(', ') + ') m' : '–';
+
+function fieldValue(key, value, ctx) {
+  switch (key) {
+    case 'uid': return [ctx.items?.find(it => it.uid === value)?.name, '#' + value].filter(Boolean).join(' ');
+    case 'room': return [ctx.rooms?.find(r => r.room === value)?.name, '#' + value].filter(Boolean).join(' ');
+    case 'wall': return '#' + value;
+    case 'face': return value === 4 ? 'Sağ' : value === 5 ? 'Sol' : '–';
+    case 'kind': return Object.hasOwn(kinds, value) ? kinds[value] : '–';
+    case 'a': case 'b': return point(value);
+    case 'points': return Array.isArray(value) ? value.map(point).join(' → ') : '–';
+    case 'rot': return number(value) + '°';
+    case 'x': case 'y': case 'w': case 'd': case 'h': case 'thickness': case 'sill': return number(value) + ' m';
+    default: return value;
+  }
+}
+
+function describe(box, action, ctx) {
+  const list = el('dl', '');
+  for (const key of Object.keys(fields)) {
+    if (!Object.hasOwn(action, key)) continue;
+    const title = key === 'name' && action.type === 'floor' ? 'Kaplama' : fields[key];
+    list.append(el('dt', title), el('dd', fieldValue(key, action[key], ctx)));
+  }
+  box.append(el('strong', actionNames[action.type]), list);
+}
 
 async function post(path, body, signal) {
   const response = await fetch(path, {
@@ -168,42 +202,37 @@ export function initChat({ context, tools, apply }) {
     if (thread === t) update();
   }
 
-  async function ask(t, ctx, image, signal, allowSearch = true) {
+  async function ask(t, ctx, image, signal, autoSearches = 0) {
     const snapshot = JSON.stringify(ctx);
     const { reply, actions = [] } = await post('/api/chat', {
       messages: t.messages.slice(-30), context: ctx, tools: tools + imageTool, image: image || undefined,
     }, signal);
     check(t, snapshot, signal);
     if (typeof reply !== 'string' || !Array.isArray(actions) || (!actions.length && !reply.trim()) ||
-        actions.some(a => !a || typeof a.type !== 'string' || (a.type === 'image' && (typeof a.prompt !== 'string' || !a.prompt.trim()))))
+        actions.some(a => !a || typeof a.type !== 'string' || !Object.hasOwn(actionNames, a.type) || (a.type === 'image' && (typeof a.prompt !== 'string' || !a.prompt.trim()))))
       throw new Error('Modelin yanıtı anlaşılamadı. Tekrar dene.');
+    const hasImage = actions.some(a => a.type === 'image');
+    if (hasImage && actions.length !== 1)
+      throw new Error('Her onayda yalnızca bir görsel oluşturabilirsin. Görselleri ve diğer işlemleri ayrı ayrı iste.');
     if (reply.trim()) line(t, 'assistant', reply);
     t.messages.push({ role: 'assistant', content: actions.length ? reply + '\n' + JSON.stringify(actions) : reply });
     if (!actions.length) return;
 
     // Only a single read-only lookup may continue without a click. Bound repeated model requests.
-    if (allowSearch && actions.length === 1 && actions[0].type === 'search') {
+    const search = actions.length === 1 && actions[0].type === 'search';
+    if (search && autoSearches < 2) {
       const result = await apply(actions);
       check(t, snapshot, signal);
       line(t, 'tool', 'Katalogda arandı · ' + actions[0].query);
       t.messages.push({ role: 'user', content: 'Katalog sonucu: ' + result });
-      return ask(t, ctx, image, signal, false);
+      return ask(t, ctx, image, signal, autoSearches + 1);
     }
-    const changes = actions.filter(a => a.type !== 'image'), images = actions.filter(a => a.type === 'image');
     const box = t.proposal = line(t, 'tool', 'Onayını bekliyor');
-    if (changes.some(a => ['wall', 'room', 'opening'].includes(a.type)))
+    if (actions.some(a => ['wall', 'room', 'opening'].includes(a.type)))
       box.append(el('p', 'Bu plan değişikliği tüm tasarımları etkiler.'));
-    for (const action of actions) {
-      if (action.type === 'image') box.append(el('p', 'Görsel oluştur · ' + action.prompt));
-      else {
-        const item = ctx.items?.find(it => it.uid === action.uid);
-        const name = Object.hasOwn(actionNames, action.type) ? actionNames[action.type] : action.type;
-        box.append(el('strong', [name, item?.name || action.model].filter(Boolean).join(' · ')));
-        box.append(el('pre', JSON.stringify(action)));
-      }
-    }
+    for (const action of actions) describe(box, action, ctx);
     const buttons = el('div', '', 'chat-row');
-    const accept = el('button', changes.length ? 'Onayla ve uygula' : 'Görsel oluştur', 'chat-accept');
+    const accept = el('button', hasImage ? 'Görsel oluştur' : 'Onayla ve uygula', 'chat-accept');
     const cancel = el('button', 'Vazgeç');
     buttons.append(accept, cancel);
     box.append(buttons);
@@ -215,30 +244,26 @@ export function initChat({ context, tools, apply }) {
       box.firstChild.textContent = 'Onay verildi';
       input.focus();
       run(t, 'İşleniyor…', async nextSignal => {
-        let current = snapshot;
-        check(t, current, nextSignal);
-        if (changes.length) {
-          const result = await apply(changes);
-          line(t, 'tool', result);
-          t.messages.push({ role: 'user', content: 'İşlem sonucu: ' + result });
-          const after = context();
-          if (!sync(after) || nextSignal.aborted || thread !== t) return;
-          current = JSON.stringify(after);
-        }
-        for (const { prompt } of images) {
+        check(t, snapshot, nextSignal);
+        if (hasImage) {
+          const { prompt } = actions[0];
           t.status = 'Görsel oluşturuluyor…';
           update();
           const data = await post('/api/chat/image', { prompt, image: image || undefined }, nextSignal);
-          check(t, current, nextSignal);
+          check(t, snapshot, nextSignal);
           if (!validImage(data.image)) throw new Error('Geçerli bir görsel alınamadı.');
           picture(t, line(t, 'assistant', 'Görsel hazır.'), data.image, prompt);
           t.messages.push({ role: 'assistant', content: 'Görsel oluşturuldu: ' + prompt });
+          return;
         }
-        if (changes.length) {
-          t.status = 'Sonuç değerlendiriliyor…';
-          update();
-          await ask(t, context(), null, nextSignal);
-        }
+        const result = await apply(actions);
+        line(t, 'tool', search && !result.startsWith('Hata:') ? 'Katalogda arandı · ' + actions[0].query : result);
+        t.messages.push({ role: 'user', content: 'İşlem sonucu: ' + result });
+        const after = context();
+        if (!sync(after) || nextSignal.aborted || thread !== t) return;
+        t.status = 'Sonuç değerlendiriliyor…';
+        update();
+        await ask(t, after, search ? image : null, nextSignal);
       });
     };
   }

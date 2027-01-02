@@ -31,7 +31,6 @@
 #chatLog img { display: block; max-width: 100%; max-height: 280px; border-radius: 10px; margin: 8px 0; }
 #chatLog a { color: var(--acc); margin-right: 12px; }
 #chatLog .chat-tool { border-left: 3px solid var(--acc); padding-left: 12px; font-size: 13px; }
-#chatLog pre { white-space: pre-wrap; font-size: 12px; }
 #chatLog .chat-error { color: var(--danger); }
 #chatStatus:not(:empty) { margin: 6px 16px; font-size: 13px; color: var(--mute); }
 #chatForm { margin: 8px 12px 0; border: 1px solid var(--border-hover); border-radius: 16px; padding: 7px; }
@@ -52,5 +51,7 @@
 }
 #chatPanel button:disabled { opacity: .55; cursor: default; }
 #chatPanel .chat-tool strong { display: block; margin-top: 8px; }
-#chatPanel .chat-tool pre { margin: 3px 0 10px; color: var(--mute); }
+#chatLog .chat-tool dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin: 3px 0 10px; }
+#chatLog .chat-tool dt { color: var(--mute); }
+#chatLog .chat-tool dd { margin: 0; }
 #view:has(#chatToggle:not([hidden])) #hint { max-width: min(720px, calc(100% - 222px)); }

@@ -22,12 +22,13 @@ try {
     document.querySelector('#notesBtn').onclick = () => ctx.revision++;
     document.querySelector('#aiSetup').onclick = () => document.querySelector('#setModal').hidden = false;
     initChat({ context: () => ctx, tools: 'move', apply: async actions => {
+      if (actions.length === 1 && actions[0].type === 'search') return 'Koltuk bulundu';
       ctx.revision++;
       return 'Taşındı · ' + actions.length;
     } });
   ` }));
   const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
-  const move = { reply: 'Koltuk taşınsın mı?', actions: [{ type: 'move', x: 1 }] };
+  const move = { reply: 'Koltuk taşınsın mı?', actions: [{ type: 'move', uid: 0, x: 1.25, y: 0 }] };
   let response = move;
   await page.route('**/api/chat**', route => {
     requests.push(route.request().postDataJSON());
@@ -41,6 +42,8 @@ try {
   if (process.env.CHAT_CAPTURE) await at('Panel').screenshot({ path: process.env.CHAT_CAPTURE + '-desktop.png' });
   await click('Salon için bir yerleşim öner.');
   await at('Text').press('Enter');
+  await at('Log').getByText('1,25 m', { exact: true }).waitFor();
+  assert.doesNotMatch(await at('Log').innerText(), /[{}]/);
   await click('Vazgeç');
   assert.match(requests[0].tools, /"image"/);
   await send('Taşı');
@@ -55,6 +58,26 @@ try {
   await at('Log').getByText('Tamamlandı').waitFor();
   assert.equal(requests.at(-1).context.revision, 2);
   assert.match(requests.at(-1).messages.at(-1).content, /Taşındı · 1/);
+  const search = { type: 'search', query: 'koltuk' };
+  response = { reply: '', actions: [search] };
+  const before = requests.length;
+  await send('Koltuk ara');
+  await at('Log').getByText('Onayla ve uygula').waitFor();
+  assert.equal(requests.length, before + 3);
+  for (const request of requests.slice(-2)) assert.match(request.messages.at(-1).content, /Koltuk bulundu/);
+  await at('Log').getByText('Arama', { exact: true }).waitFor();
+  await click('Vazgeç');
+  response = { reply: '', actions: [search, ...move.actions] };
+  await send('Ara ve taşı');
+  await click('Vazgeç');
+  const draw = { type: 'image', prompt: 'Ahşap' };
+  for (const actions of [[draw, draw], [...move.actions, draw]]) {
+    response = { reply: '', actions };
+    await send('Birlikte uygula');
+    await at('Log').getByText(/Her onayda yalnızca/).nth(actions[0] === draw ? 0 : 1).waitFor();
+    assert.equal(await at('Log').locator('.chat-accept').count(), 0);
+    assert.equal(requests.some(r => r.prompt), false);
+  }
   await page.locator('#variants button').click();
   await at('Intro').waitFor();
   await page.setViewportSize({ width: 360, height: 640 });
