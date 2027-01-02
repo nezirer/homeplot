@@ -1,4 +1,5 @@
 """Stateless design suggestions. No action dispatch or project access."""
+import hmac
 import json
 import os
 import re
@@ -7,6 +8,7 @@ import tempfile
 
 from . import claude_code, codex_cli, config, gemini_cli, jobs, providers
 
+_SCOPE_KEY = secrets.token_bytes(32)
 RUNNERS = {'claude-code': claude_code, 'codex': codex_cli, 'gemini': gemini_cli}
 SYSTEM = """You are Homeplot's home design assistant. Answer in the user's language.
 Return only JSON {"reply":"...","actions":[]} with proposed action objects following the supplied schema.
@@ -41,7 +43,7 @@ def conversation(body):
     return SYSTEM + body['tools'], messages
 
 
-def cli_reply(runner, model, system, messages, attachment):
+def cli_reply(runner, model, system, messages, attachment, cancelled):
     with tempfile.TemporaryDirectory(prefix='homeplot-chat-') as folder:
         options = {}
         if runner == 'codex':
@@ -56,7 +58,7 @@ def cli_reply(runner, model, system, messages, attachment):
             else:
                 system += '\nRead the attached image from ' + name + ' in the working directory.'
         prompt = system + '\nConversation:\n' + json.dumps(messages, ensure_ascii=False)
-        return RUNNERS[runner].run(prompt, folder, lambda: False, lambda *_: None,
+        return RUNNERS[runner].run(prompt, folder, cancelled, lambda *_: None,
                                    model=model, limit=providers.timeout(), **options)
 
 
@@ -106,7 +108,27 @@ def generate(c, model, prompt, attachment):
     return {'image': image}
 
 
-def request(body, image=False):
+def settings(body):
+    try:
+        c = config.load(strict=True)
+    except config.ConfigError:
+        raise jobs.Unavailable('Cannot read AI settings')
+    runner = body.get('runner', c.get('runner'))
+    if runner is None:
+        if config.api_configured(c):
+            runner = 'api'
+        else:
+            runner = next((r for r in config.CLI_RUNNERS if RUNNERS[r].status()['available']), None)
+    return c, runner
+
+
+def scope(c, runner, model=None):
+    # Keep credentials opaque even when the endpoint uses a low-entropy key.
+    destination = [runner, config.provider(c), config.base_url(c), config.model(c), config.api_key(c), model]
+    return hmac.digest(_SCOPE_KEY, json.dumps(destination).encode(), 'sha256').hex()
+
+
+def request(body, image=False, cancelled=lambda: False):
     if not isinstance(body, dict):
         raise jobs.BadInput('expected a JSON object')
     try:
@@ -122,16 +144,9 @@ def request(body, image=False):
             raise jobs.BadInput('expected a prompt')
     else:
         system, messages = conversation(body)
-    try:
-        c = config.load(strict=True)
-    except config.ConfigError:
-        raise jobs.Unavailable('Cannot read AI settings')
-    runner = body.get('runner', c.get('runner'))
-    if runner is None:
-        if config.api_configured(c):
-            runner = 'api'
-        elif not image:
-            runner = next((r for r in config.CLI_RUNNERS if RUNNERS[r].status()['available']), None)
+    c, runner = settings(body)
+    if 'scope' in body and body['scope'] != scope(c, runner, model):
+        raise jobs.Unavailable('Model ayarları değişti. Yeni bir sohbet başlat.')
     if runner is None and not image:
         raise jobs.Unavailable('Configure an AI runner in Settings')
     if runner is not None and runner not in config.RUNNERS:
@@ -155,7 +170,7 @@ def request(body, image=False):
                 messages[-1]['images'] = [(jobs.MIME[kind], data)]
             text = providers.complete(c, system, messages, 'chat')
         else:
-            text = cli_reply(runner, model, system, messages, attachment)
+            text = cli_reply(runner, model, system, messages, attachment, cancelled)
         return parse_reply(text)
     except (providers.ProviderError, RuntimeError, OSError, ValueError, TypeError, AttributeError, RecursionError):
         # CLI stderr and upstream errors can echo credentials or private input.

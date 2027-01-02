@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { createServer } from 'node:http';
 import { startServer } from './server.mjs';
 
@@ -34,9 +35,9 @@ test('authenticated chat, model selection and image requests against a loopback 
     if (status !== 200) assert.equal(typeof data.error, 'string');
     return data;
   };
-  const configure = async provider => {
+  const configure = async (provider, changes = {}) => {
     const r = await server.fetch(server.base + '/api/ai/config', { method: 'PUT', body: JSON.stringify({
-      runner: 'api', provider, model: 'configured', apiKey: 'fixture', baseUrl: 'http://127.0.0.1:' + mock.address().port,
+      runner: 'api', provider, model: 'configured', apiKey: 'fixture', baseUrl: 'http://127.0.0.1:' + mock.address().port, ...changes,
     }) });
     assert.equal(r.status, 200);
   };
@@ -45,7 +46,21 @@ test('authenticated chat, model selection and image requests against a loopback 
     assert.equal((await server.fetch(url + path, { method: 'POST', headers: { Origin: 'https://bad.invalid' } })).status, 403);
   }
   await post(input, 409);
+  assert.equal((await fetch(url + '/scope')).status, 401);
+  const readScope = async () => (await (await server.fetch(url + '/scope')).json()).scope;
   await configure('openai');
+  const scope = await readScope();
+  assert.match(scope, /^[a-f0-9]{64}$/);
+  assert.equal(scope, await readScope());
+  for (const changes of [{ apiKey: 'rotated' }, { model: 'changed' }, { baseUrl: 'http://127.0.0.1:1' }]) {
+    await configure('openai', changes);
+    assert.notEqual(await readScope(), scope);
+    await post({ ...input, scope }, 409);
+    await post({ prompt: 'room', scope }, 409, '/image');
+  }
+  await configure('openai');
+  await post({ ...input, scope, runner: 'codex' }, 409);
+  await post({ ...input, scope, model: 'changed' }, 409);
   for (const change of [{ messages: [] }, { messages: [{ role: 'system', content: 'x' }] }, { tools: {} },
     { context: [] }, { model: '--help' }, { image: 'file:///private' }, { image: 'data:image/png;base64,YQ==' }]) {
     await post({ ...input, ...change }, 400);
@@ -68,7 +83,7 @@ test('authenticated chat, model selection and image requests against a loopback 
   }
   assert.equal(JSON.parse(calls[1].body).model, 'configured');
   response = { data: [{ b64_json: png }] };
-  assert.deepEqual(await post({ prompt: 'room' }, 200, '/image'), { image });
+  assert.deepEqual(await post({ prompt: 'room', scope }, 200, '/image'), { image });
   assert.equal(calls.at(-1).path, '/images/generations');
   assert.equal(JSON.parse(calls.at(-1).body).model, 'gpt-image-1');
   assert.deepEqual(await post({ prompt: 'yeşil', image, model: 'custom' }, 200, '/image'), { image });
@@ -79,8 +94,11 @@ test('authenticated chat, model selection and image requests against a loopback 
   response = { data: [{ url: 'https://bad.invalid' }] };
   await post({ prompt: 'room' }, 502, '/image');
   await configure('anthropic');
+  const count = calls.length;
+  await post({ ...input, scope }, 409);
+  assert.equal(calls.length, count);
   response = { content: [{ type: 'text', text: JSON.stringify(answer) }] };
-  assert.deepEqual(await post({ ...input, image }), answer);
+  assert.deepEqual(await post({ ...input, image, scope: await readScope() }), answer);
   assert.equal(calls.at(-1).path, '/v1/messages');
   assert.equal(JSON.parse(calls.at(-1).body).messages[0].content[0].source.data, png);
   await post({ prompt: 'room' }, 409, '/image');
@@ -102,6 +120,11 @@ elif '--help' in args:
 else:
     assert 'move(id)' in sys.stdin.read()
     assert os.listdir('.') == ['attachment.png']
+    if 'wait' in args:
+        import time
+        with open(__file__ + '.pid', 'w') as marker:
+            marker.write(str(os.getpid()))
+        time.sleep(15)
     assert args[args.index('--model') + 1] == 'selected'
     text = json.dumps(dict(reply=os.getcwd(), actions=[]))
     if 'exec' in args:
@@ -124,4 +147,18 @@ else:
     assert.match(data.reply, /homeplot-chat-/);
     assert.equal(fs.existsSync(data.reply), false);
   }
+  const controller = new AbortController();
+  const pending = server.fetch(server.base + '/api/chat', { method: 'POST', signal: controller.signal,
+    body: JSON.stringify({ ...input, runner: 'codex', model: 'wait', image }) });
+  const marker = exe + '.pid';
+  for (let i = 0; i < 100 && !fs.existsSync(marker); i++) await delay(50);
+  controller.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
+  const pid = Number(fs.readFileSync(marker, 'utf8'));
+  assert.ok(pid > 0);
+  for (let i = 0; i < 60; i++) {
+    try { process.kill(pid, 0); } catch (e) { assert.equal(e.code, 'ESRCH'); return; }
+    await delay(50);
+  }
+  assert.fail('CLI process still running after client disconnected');
 });
