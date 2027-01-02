@@ -1030,6 +1030,7 @@
   "three-gpu-pathtracer": "https://cdn.jsdelivr.net/npm/three-gpu-pathtracer@0.0.23/build/index.module.js"
 } }
 </script>
+<link rel="stylesheet" href="./src/chat.css">
 </head>
 <body data-mode="1" data-tool="move">
 <a class="skip" id="skipTools" href="#tools">Görünüm araçlarına geç</a>
@@ -1161,7 +1162,44 @@
       <button id="ptBtn" title="Kamera" aria-label="Kamera" aria-haspopup="menu" aria-expanded="false" aria-controls="cameraMenu"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="4"/></svg></button>
       <div id="cameraMenu" role="menu" aria-label="Kamera" hidden><button id="cameraRender" role="menuitem" tabindex="-1">Render</button><button id="shot" role="menuitem" tabindex="-1">Anlık görüntü</button></div>
       <button id="notesBtn" aria-expanded="false" aria-controls="notesPanel">Notlar</button>
+      <button id="chatToggle" hidden aria-label="Tasarım sohbeti" title="Tasarım sohbeti" aria-expanded="false" aria-controls="chatPanel">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M21 11.5a9 9 0 0 1-12.7 8.2L3 21l1.4-5A9 9 0 1 1 21 11.5Z"/><path d="M8 10h8m-8 4h5"/></svg>
+      </button>
     </div>
+    <section id="chatPanel" aria-labelledby="chatTitle" hidden>
+      <div class="chat-row chat-head">
+        <div><strong id="chatTitle">Tasarım sohbeti</strong><small id="chatScope"></small></div>
+        <button id="chatSettings">Model ayarları</button>
+        <button id="chatClose" aria-label="Sohbeti kapat">×</button>
+      </div>
+      <div id="chatScroll" tabindex="0" aria-label="Sohbet geçmişi" role="region">
+        <div id="chatIntro">
+          <strong>Nereden başlayalım?</strong>
+          <p>Bir oda seç, ölçüleri sor veya bir fotoğraf ekleyip yeni bir görünüm dene.</p>
+          <button>Geçişleri nasıl rahatlatabilirim?</button>
+          <button>Salon için bir yerleşim öner.</button>
+          <button>Doğal tonlarda bir yatak odası görseli oluştur.</button>
+        </div>
+        <div id="chatLog" role="log" aria-label="Mesajlar"></div>
+      </div>
+      <div id="chatStatus" role="status"></div>
+      <form id="chatForm">
+        <div id="chatPreview" class="chat-row" hidden>
+          <img alt="Eklenen görsel"><button type="button" id="chatRemove">Eki kaldır</button>
+        </div>
+        <div class="chat-row">
+          <input id="chatFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+          <button type="button" id="chatAttach" aria-label="Görsel ekle" title="Görsel ekle">
+            <svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="1.5"/><path d="m4 18 5-5 3 3 4-5 5 6"/></svg>
+          </button>
+          <textarea id="chatText" rows="2" aria-label="Mesaj" placeholder="Tasarımını sor…" aria-describedby="chatPrivacy"></textarea>
+          <button id="chatSend" aria-label="Gönder" title="Gönder (Enter)" disabled>
+            <svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
+          </button>
+        </div>
+      </form>
+      <small id="chatPrivacy">Mesajlar, tasarım bilgileri ve eklediğin görsel seçili yapay zekâ sağlayıcısına gönderilir.</small>
+    </section>
     <div id="notesPanel" hidden>
       <h2>Notlar <small id="noteCount"></small><button class="x" id="notesClose" aria-label="Kapat">✕</button></h2>
       <div id="noteList"></div>
