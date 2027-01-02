@@ -179,7 +179,6 @@ Move completed tasks here in the same commit as their implementation.
 - [ ] **Website** — Update the draft for the current AI providers, add the tour and publish at
   [homeplot.nezirer.com](https://homeplot.nezirer.com). Verify video playback and download links.
   Replace the draft's outdated right-click first-open step, then link the site from the READMEs and the guide.
-- [ ] **Shopping list image** — Retake `docs/img/readme-list.webp` with real brands, prices and links for 5-6 products.
 - [ ] **First release** — Test a clean macOS install from the v0.1 ZIP and publish the release.
 - [ ] **AI render verification** — Run live image jobs with Codex and the OpenAI and Gemini APIs.
   Check the saved reference, gallery comparison and framing across camera angles.
