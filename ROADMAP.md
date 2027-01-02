@@ -2,7 +2,7 @@
 
 [Available on main](#available-on-main) · [In progress](#in-progress) · [Next](#next-v02) · [Technical risks](#technical-risks) · [Later](#later-v03)
 
-Checked against `main` at `552109c` on 2 January 2027. A check mark means the work is in
+Checked against `main` at `8c21ea6` on 2 January 2027. A check mark means the work is in
 `main`. Release packaging, live provider checks and website deployment are tracked separately.
 Move completed tasks here in the same commit as their implementation.
 
@@ -17,6 +17,8 @@ Move completed tasks here in the same commit as their implementation.
 - [x] **Narrated intro**: 35-second Turkish and English videos of the real UI embedded in the READMEs as GitHub attachments.
 - [x] **README feature clips**: bed fit check, wall drawing and walk clips plus 3D and shopping list images in all four
   READMEs (`docs/img/readme-*.webp`).
+- [x] **README showcase** — Logo, badges, a 3D and AI render opening image, separate links for the two videos, current
+  macOS install steps, credits and a [contributing guide](CONTRIBUTING.md), in the same order in all four READMEs.
 - [x] **README video playback** — Verified playback in signed-out Chrome on all four published GitHub READMEs.
 - [x] **Website draft** — The [landing page source](docs/index.html) and illustrations are in the repository.
 
@@ -175,6 +177,8 @@ Move completed tasks here in the same commit as their implementation.
   Include Plan, 3D, Walk, wall drawing, a render and AI settings.
 - [ ] **Website** — Update the draft for the current AI providers, add the tour and publish at
   [homeplot.nezirer.com](https://homeplot.nezirer.com). Verify video playback and download links.
+  Replace the draft's outdated right-click first-open step, then link the site from the READMEs and the guide.
+- [ ] **Shopping list image** — Retake `docs/img/readme-list.webp` with real brands, prices and links for 5-6 products.
 - [ ] **First release** — Test a clean macOS install from the v0.1 ZIP and publish the release.
 - [ ] **AI render verification** — Run live image jobs with Codex and the OpenAI and Gemini APIs.
   Check the saved reference, gallery comparison and framing across camera angles.
