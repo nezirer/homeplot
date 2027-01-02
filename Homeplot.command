@@ -1,8 +1,9 @@
 #!/bin/sh
 # macOS: double-click to start Homeplot (it opens in your browser). Close this window, or press Ctrl+C, to stop it.
 # Needs Python 3.9 or newer: the one of Apple's Command Line Tools (/usr/bin/python3), python.org or Homebrew.
-# First start of a downloaded copy: macOS may refuse to open it (unidentified developer). Right-click (Control-click)
-# Homeplot.command, choose Open, then Open again; macOS remembers the choice.
+# First start of a downloaded copy: macOS blocks it (unidentified developer). Try to open it once, then go to
+# System Settings > Privacy & Security and click Open Anyway; macOS remembers the choice.
+# macOS 14 and earlier: Control-click Homeplot.command and choose Open also works.
 
 pause() { printf '\n%s\n' "Press Enter to close this window."; read -r _; }
 fail() { printf '\n%s\n' "$@"; pause; exit 1; }
