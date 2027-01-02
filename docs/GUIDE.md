@@ -1,14 +1,16 @@
 # Homeplot user and developer guide
 
-[Homeplot](../README.md) · [homeplot.nezirer.com](https://homeplot.nezirer.com) (coming soon)
+[Homeplot](../README.md)
 
 ## Start
 
 Homeplot's first release supports **macOS** only.
 
 1. Download this repository (green *Code* button → *Download ZIP*, then unzip; or `git clone`).
-2. Double-click `Homeplot.command`. The first time, macOS may refuse it because it is not from an identified developer:
-   right-click (Control-click) it, choose *Open*, then *Open* again. macOS remembers that choice.
+2. Double-click `Homeplot.command`. The first time, macOS blocks it because it is not from an identified developer:
+   open *System Settings → Privacy & Security*, scroll down, click *Open Anyway* and confirm. The button appears only
+   after you have tried to open the file. On macOS 14 or earlier you can Control-click the file and choose *Open* instead.
+   macOS remembers that choice.
 3. Python 3.9 or newer is needed. If your Mac has none, the launcher says so and macOS offers to install Apple's
    *Command Line Tools*, which include Python 3: click *Install*, wait, then double-click `Homeplot.command` again.
    A Python from [python.org](https://www.python.org/downloads/macos/) or Homebrew works too.
@@ -169,7 +171,8 @@ npm test      # node --test; CI runs it on macOS (Python 3.9 and 3.12) and, as t
 
 ## License
 
-[MIT](../LICENSE). Textures and sky HDRIs are CC0 from [Poly Haven](https://polyhaven.com). Built on
+[MIT](../LICENSE). Textures and sky HDRIs are CC0 from [Poly Haven](https://polyhaven.com); the stone
+textures in `assets/marble/` are CC0 from [ambientCG](https://ambientcg.com). Built on
 [three.js](https://threejs.org) and [three-gpu-pathtracer](https://github.com/gkjohnson/three-gpu-pathtracer).
 
 Homeplot is an independent project. Claude and Claude Code are made by Anthropic.

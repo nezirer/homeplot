@@ -1,3 +1,5 @@
 tests/fixtures/dxf/*.dxf -text
 tests/fixtures/dxf/*.dwg -text
 *.command text eol=lf
+# 15 MB video: the READMEs embed it from GitHub, so source ZIPs leave it out
+docs/img/homeplot-tour.mp4 export-ignore
