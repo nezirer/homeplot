@@ -26,7 +26,7 @@ const SECTIONS = [
   ], IMG('yapi-elemanlari', 640, 457, 'Elemanlar sekmesi: kapı kartları solda, plan sağda')],
   ['Eşya yerleştirme ve tasarımları karşılaştırma', [
     'Katalog’dan bir eşyayı plana sürükle. Karta tıklarsan eşya uygun bir boşluğa konur. Taşı aracıyla eşyayı seçip ölçülerini değiştir. R döndürür, L kilitler ya da kilidi açar, ' + MOD + '+D kopyalar.',
-    'Başka bir yerleşim denemek için üstteki tasarım menüsünden Yeni varyant (kopya) seç. Karşılaştır ile iki tasarımı yan yana gör. Duvarlar, notlar ve katalog istekleri tüm varyantlarda ortaktır.',
+    'Başka bir yerleşim denemek için üstteki tasarım menüsünden Yeni varyant (kopya) seç. İki tasarım olunca üstte çıkan Karşılaştır düğmesi ikisini aynı kameradan gezdirir (ayırıcıyla ya da yan yana), farkları ve ürün tutarını listeler; bir farka tıklayınca oraya gider. Görseli indir ile paylaş, Bunu kullan ile beğendiğine geç. Duvarlar, notlar ve katalog istekleri tüm varyantlarda ortaktır.',
   ], IMG('esya-yerlestir', 640, 400, 'Katalogdaki bir karta tıklayınca eşya plana yerleşir ve ölçü paneli açılır')],
   ['Duvar boyama, zemin, ölçüm ve notlar', [
     'Duvar boya ile bir renk seç, duvarın boyanacak yüzüne tıkla. Zemin için kaplamayı seçip odaya tıkla.',

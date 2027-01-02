@@ -97,8 +97,8 @@ change anything, and says so: open Homeplot from the launcher or the link in the
   floor plans**, printable plan/product/render presentations, and restorable **project bundles** (with variants, photos
   and model assets).
 - **Shopping list**: link, price and brand per item (plus per-room electrical counts); totals by room, CSV, print.
-- **Design variants**: several designs of the same home, compared side by side with independent Plan / 3D / Gez
-  cameras.
+- **Design variants**: several designs of the same home, explored together in Plan / 3D / Gez
+  (before/after divider or side by side), with the list of differences, the price difference and a labelled image.
 - **Guided tour & in-app help**: a 7-step interactive walkthrough offered on first visit (restartable from *Yardım*),
   illustrated help topics (`?`) with screenshots and animated guides, and one-line explanations for every option in
   *Ayarlar*.
