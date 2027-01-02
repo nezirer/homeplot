@@ -192,11 +192,16 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
   the centred studio (`#rpStudio`). It shows a raster camera preview, a gallery, light controls, window views and
   saved camera angles. The studio footer selects output quality and displays the dimensions and sample count.
   The studio suppresses the main view's frame loop and shortcuts until it closes.
-- Framing in the preview (`#rpStage`, pure maths in `frame-geo.js`, tested): drag = orbit (3D) / look (Gez), Shift or
-  right-drag = pan, wheel / pinch = dolly (3D) or field of view (Gez, 30-110), focused stage: arrows nudge 1.5 deg,
-  Shift+arrows pan, `+` `-` zoom, `0` or `#rpReset` (↺ Sıfırla) = back to the pose the studio opened with. It moves the
-  real active camera, so Render al and saved views use it; the main view KEEPS the adjusted camera when the studio
-  closes (same as "Kamerayı ayarla"; undo is ↺ before closing). Touch: one-finger drag, two-finger pinch.
+- Framing in the preview (`#rpStage`, pure maths in `frame-geo.js`, tested): drag = look (Gez, the scene follows the
+  pointer) / orbit (3D), Shift or right-drag = pan, wheel / pinch = walk (Gez) or dolly (3D). `#rpPad` = hold-to-repeat
+  buttons (Gez: walk, turn, height, "Dik çizgileri düzelt" = level the camera; 3D: orbit, closer); focused stage: arrows,
+  `+` `-`, W A S D, Q E, R F / PageUp PageDown, `0` or `#rpReset` = the pose the studio opened with. Gez moves stop at
+  walls and items (`collide` with app.js `blocked`, follows the ⚙ collision setting). It moves the real active camera,
+  so Render al and saved views use it; position and direction stay when the studio closes.
+- Lens (`#rpLens`, presets Geniş 18 / Doğal 24 / Yakın 35 mm): 35 mm equivalent of the longer picture side. The studio
+  applies its own lens (per browser `ev-lens`, default 24) on open and gives the camera's former field of view back on
+  close (⚙ Gez → Görüş açısı is untouched). In 3D a lens change dollies to keep the subject size; Gez keeps the spot.
+  Saved views and "Bu kadrajı kullan" load their stored `fov`.
 - "Render al" opens a progress modal with its own WebGLRenderer and WebGLPathTracer, using a detached camera.
   The output preserves the main view's aspect ratio and uses the selected resolution. It saves automatically at
   the target sample count. "Bitir ve kaydet" saves as soon as at least one full sample is available. Vazgeç / Esc
@@ -211,8 +216,13 @@ watches it for live reload. Model sources keep importing `'../../catalog.js'`: t
   navigation between renders.
 - Saved viewpoints: `state.views` (optional, max 24) `{ id, name, mode, pos, target, fov, zoom, thumb }`, thumb = 160 px JPEG
   data URL. Walk views store a point ahead as `target`.
+- Exposure (`exposure.js`, pure, tested): in Gez a daytime render is metered (a room lit through windows is several
+  stops darker than the sky). Preview: its own raster output; path tracer: the linear float buffer at 1, 2, 4 … samples
+  (the tone-mapped canvas would read noise as darkness); both aim at the same level. The stored `exposure` only counts at
+  night (blended by `dayWeight`), `trim` (the Pozlama slider, 0 by default) applies on top of both. Saved designs keep
+  their settings; their old daytime `exposure` is ignored. 3D renders are not metered (fixed `exposure + trim`).
 - Lighting (`render-light.js`): `state.renderLight` is optional per variant and stores direct sun direction
-  (degrees clockwise from plan up), elevation, daylight power, exposure, lamp mode, lamp power and colour.
+  (degrees clockwise from plan up), elevation, daylight power, exposure, trim, lamp mode, lamp power and colour.
   Older `state.site` and `state.sky.evening` values drive the scene until the first lighting edit seeds the direct
   controls. In the path tracer the HDRI is rotated to the selected sun direction.
 - Path-tracer colours: `rgbaColors(scene)` (catalog.js) turns RGB vertex-colour attributes (GLB `COLOR_0`, PUFF stripes) into RGBA

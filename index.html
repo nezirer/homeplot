@@ -632,6 +632,16 @@
   .rs-frame-bar, .rs-gallery-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
   .rs-frame-bar { padding: 12px 16px; }
   .rs-gallery-head { margin: 24px 0 8px; }
+  .rs-lens { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 16px; border-top: 1px solid var(--line); }
+  .rs-lens label { font-weight: 600; }
+  .rs-lens input { flex: 1; min-width: 120px; accent-color: var(--studio-accent); }
+  .rs-lens output { min-width: 80px; text-align: right; font-variant-numeric: tabular-nums; color: var(--mute); }
+  .rs-lens small { flex-basis: 100%; }
+  .rs-pad { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 16px; padding: 4px 16px 12px; }
+  .rs-pad [hidden] { display: none; }
+  .rs-grp { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+  .rs-grp small { margin-right: 4px; }
+  .rs-pad button { min-width: 36px; min-height: 32px; font-size: 16px; touch-action: none; user-select: none; -webkit-user-select: none; }
   #rpGallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr)); gap: 12px; }
   #rpGallery .empty { grid-column: 1 / -1; padding: 24px 12px; margin: 0; text-align: center; color: var(--mute); border: 1px dashed var(--studio-gallery-border); border-radius: 12px; }
   #rpGallery button { display: block; position: relative; padding: 0; text-align: left; overflow: hidden; border-radius: 12px; }
@@ -690,6 +700,8 @@
     .rs-body { display: flex; flex-direction: column; overflow-y: auto; }
     .rs-main, .rs-side { display: contents; }
     .rs-stage { height: clamp(170px, 29vh, 250px); }
+    .rs-lens, .rs-pad { padding-left: 12px; padding-right: 12px; }
+    .rs-pad button { min-width: 44px; min-height: 40px; }
     .rs-frame { order: 0; margin: 12px; flex: none; }
     .rs-light { order: 1; padding: 8px 16px 12px; }
     .rs-gallery-head { order: 2; margin: 4px 16px 8px; }
@@ -1235,8 +1247,10 @@
       <div class="rs-body">
         <div class="rs-main">
           <section aria-labelledby="rpFrameTitle" class="rs-frame">
-            <div class="rs-stage" id="rpStage" tabindex="0" role="group" aria-label="Kadraj: sürükle = bak, Shift veya sağ tuşla sürükle = kaydır, tekerlek = yakınlaş, oklar = küçük ayar, + − = yakınlaş, 0 = sıfırla"></div>
+            <div class="rs-stage" id="rpStage" tabindex="0" role="group" aria-label="Kadraj: sürükle veya oklar = bak, Shift veya sağ tuş = kaydır, tekerlek veya + − = yaklaş, Gez’de W A S D = yürü, Q E = dön, R F = yükseklik, 0 = sıfırla"></div>
             <div class="rs-frame-bar"><div><h3 id="rpFrameTitle">Render kadrajı</h3><small id="rpFrameInfo"></small></div><div class="row"><button type="button" id="rpReset" aria-label="Kadrajı stüdyo açıldığındaki haline döndür" title="Kadrajı sıfırla (0)">↺ Sıfırla</button><button type="button" id="rpAdjust">Kamerayı ayarla</button></div></div>
+            <div class="rs-lens"><label for="rpLens">Mercek</label><div class="rs-seg" id="rpLensPresets" role="group" aria-label="Hazır mercekler"><button type="button" data-mm="18" aria-pressed="false">Geniş</button><button type="button" data-mm="24" aria-pressed="false">Doğal</button><button type="button" data-mm="35" aria-pressed="false">Yakın</button></div><input type="range" id="rpLens" min="14" max="50" step="1" aria-describedby="rpLensHelp"><output id="rpLensOut" for="rpLens"></output><small id="rpLensHelp">Küçük mm daha çok yer gösterir ama kenarları gerer; büyük mm doğala yakındır.</small></div>
+            <div class="rs-pad" id="rpPad"><div class="rs-grp" data-cam="3" role="group" aria-label="Yürü"><small>Yürü</small><button type="button" data-act="left" aria-label="Sola git (A)" title="Sola git (A)">←</button><button type="button" data-act="forward" aria-label="İleri git (W)" title="İleri git (W)">↑</button><button type="button" data-act="back" aria-label="Geri git (S)" title="Geri git (S)">↓</button><button type="button" data-act="right" aria-label="Sağa git (D)" title="Sağa git (D)">→</button></div><div class="rs-grp" data-cam="3" role="group" aria-label="Dön"><small>Dön</small><button type="button" data-act="turnLeft" aria-label="Sola dön (Q)" title="Sola dön (Q)">↶</button><button type="button" data-act="turnRight" aria-label="Sağa dön (E)" title="Sağa dön (E)">↷</button></div><div class="rs-grp" data-cam="3" role="group" aria-label="Yükseklik"><small>Yükseklik</small><button type="button" data-act="up" aria-label="Kamerayı yükselt (R)" title="Kamerayı yükselt (R)">▲</button><button type="button" data-act="down" aria-label="Kamerayı alçalt (F)" title="Kamerayı alçalt (F)">▼</button></div><div class="rs-grp" data-cam="2" role="group" aria-label="Döndür"><small>Döndür</small><button type="button" data-act="orbitLeft" aria-label="Sola döndür" title="Sola döndür">←</button><button type="button" data-act="orbitUp" aria-label="Daha üstten bak" title="Daha üstten bak">↑</button><button type="button" data-act="orbitDown" aria-label="Daha yandan bak" title="Daha yandan bak">↓</button><button type="button" data-act="orbitRight" aria-label="Sağa döndür" title="Sağa döndür">→</button></div><div class="rs-grp" data-cam="2" role="group" aria-label="Yaklaş"><small>Yaklaş</small><button type="button" data-act="forward" aria-label="Yaklaş (+)" title="Yaklaş (+)">＋</button><button type="button" data-act="back" aria-label="Uzaklaş (−)" title="Uzaklaş (−)">−</button></div><button type="button" data-cam="3" data-act="level" title="Kamerayı düz tut: duvar köşeleri eğilmez" style="font-size:13px">Dik çizgileri düzelt</button></div>
           </section>
           <div class="rs-gallery-head"><h3>Renderlarım</h3><small id="rpCount"></small></div>
           <div id="rpGallery"></div>
@@ -1248,7 +1262,8 @@
               <button type="button" data-light="soft">Yumuşak gün</button><button type="button" data-light="sun">Güneşli</button>
               <button type="button" data-light="sunset">Gün batımı</button><button type="button" data-light="night">Gece</button>
             </div>
-            <label class="rs-set" for="rsExposure">Pozlama<span class="row"><input type="range" id="rsExposure" min="-2" max="2" step="0.05"><output></output></span></label>
+            <label class="rs-set" for="rsExposure">Pozlama<span class="row"><input type="range" id="rsExposure" min="-2" max="2" step="0.05" aria-describedby="rsExposureHelp"><output></output></span></label>
+            <small id="rsExposureHelp">Gez’de gündüz parlaklık otomatik ayarlanır; bununla koyulaştır ya da aç.</small>
             <details class="rs-details" open>
               <summary>İç mekân ışıkları</summary>
               <div class="rs-detail-body">

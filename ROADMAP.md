@@ -12,7 +12,8 @@ Where Homeplot is and where it is going. When you finish an item, move it to "Do
   materials, ceilings (coffers, drops, beams), a made-up sample flat as the default project.
 - **Render colours**: GLB / PUFF vertex colours (RGB) are converted to RGBA before path tracing (`rgbaColors`), so light
   upholstery no longer renders black panels (three-gpu-pathtracer 0.0.23 mixed colour item sizes in one buffer).
-- **Render framing**: drag, pan, wheel/pinch zoom, arrow keys and a reset button directly on the render studio's preview.
+- **Render framing**: drag, pan, wheel/pinch, keys, on-screen walk / turn / height buttons and reset on the render studio's
+  preview; a lens control (18-35 mm presets); daytime Gez renders are metered, and the preview matches their brightness.
 - **Views**: 2D plan, 3D dollhouse with lowered walls, first-person walk with collisions.
 - **Yapı (structure) tool**: move walls (doors, windows, rooms and furniture follow), change thickness, draw walls
   (splits rooms, with their ceiling options and floor choice), add/remove doors and windows (never overlapping, also

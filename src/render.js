@@ -1,5 +1,6 @@
 // Render studio: camera preview, gallery and lighting, with a separate renderer for path-traced output.
-import { orbit as fOrbit, pan as fPan, zoom as fZoom, mPerPx } from './frame-geo.js';
+import { orbit as fOrbit, pan as fPan, zoom as fZoom, mPerPx, lens as fLens, walk as fWalk, collide, fovFromMm, mmFromFov, LENS_MM } from './frame-geo.js';
+import { meter, nextEV, solveEV, dayWeight, targetLum, totalEV } from './exposure.js';
 import * as THREE from 'three';
 import { ask } from './dialogs.js';
 import { sunVector } from './sun.js';
@@ -16,12 +17,15 @@ const DEG = Math.PI / 180;
 // 3 cd lights the floor under a ceiling light to roughly what the day fills give; bulbs / fixtures glow on top.
 const LAMP_CD = 3;
 const LAMP_COLORS = { warm: '#ffd2a1', neutral: '#fff4e6', cool: '#d4e5ff' };
-const PT_ENV = 0.35, PT_SUN = 1.2;
+// sky light of a render: stronger inside (Gez), where it only gets in through the windows; the open 3D dollhouse keeps 0.35
+const PT_ENV = 1, PT_ENV_OPEN = 0.35, PT_ENV_NIGHT = 0.0175, PT_SUN = 1.2;
+const PREVIEW_DAY_EV = -0.2; // a render has more contrast than the raster view at the same metered level
+const PREVIEW_NIGHT_EV = -1; // the raster view's fill lights make its nights about this much brighter than a render
 const MAX_VIEWS = 24, THUMB_W = 160;
 const WARM = new THREE.Color('#ff9a52'), NIGHT_BG = new THREE.Color('#1c2230');
 
 export function initRender(ctx) {
-  const { renderer, scene, sun, noteGroup, labelR, $, flash: pageFlash, getMode, setMode, activeCam, activeCtl, getState, save, renderFrame, syncSel, CX, CZ, ceilGroup, invalidate } = ctx;
+  const { renderer, scene, sun, noteGroup, labelR, $, flash: pageFlash, getMode, setMode, activeCam, activeCtl, getState, save, renderFrame, syncSel, CX, CZ, ceilGroup, invalidate, blocked } = ctx;
 
   // Messages: the page's hint bar is under the studio, so while it is open they go to its own status line.
   let sayT = 0;
@@ -34,7 +38,7 @@ export function initRender(ctx) {
   const rasterEnv = scene.environment, rasterBg = scene.background, bgColor = rasterBg.clone();
   const RASTER_SUN = sun.intensity, SUN_COLOR = sun.color.clone();
   const fills = scene.children.filter((o) => o.isHemisphereLight || o.isAmbientLight).map((o) => [o, o.intensity]);
-  let evening = false;
+  let evening = false, dayW = 1, dayT = 0.2; // exposure: metered share and target (exposure.js)
   function applyLight() {
     sun.shadow.needsUpdate = true;
     const st = getState(), pt = ptOn, sky = ptSky || skyOf(st), light = renderLight(st);
@@ -54,12 +58,13 @@ export function initRender(ctx) {
     }
     evening = isEvening(light.lamps, direct ? p.elevation : null);
     if (light.legacyNight) k = day = 0;
+    dayW = dayWeight(light.legacyNight ? 0 : day, light.daylight); dayT = targetLum(light.daylight, direct ? p.elevation : 45);
     if (sky.bg === PHOTO) rot = sky.turn * DEG; // a photo has no sun to line up with: the user turns it
     scene.environmentRotation.y = scene.backgroundRotation.y = pt ? rot : 0;
     if (!pt) { syncLamps(evening); dimCeilings(0.25 + 0.75 * day); document.body.classList.toggle('eve', day < 0.5); } // a running render keeps the lamps it was built with; eve = light room labels
     sun.intensity = (pt ? PT_SUN : RASTER_SUN) * k;
     const fill = day * light.daylight;
-    scene.environmentIntensity = pt ? PT_ENV * (0.05 + 0.95 * fill) : 0.15 + 0.85 * fill;
+    scene.environmentIntensity = pt ? PT_ENV_NIGHT + ((getMode() === 3 ? PT_ENV : PT_ENV_OPEN) - PT_ENV_NIGHT) * fill : 0.15 + 0.85 * fill;
     scene.backgroundIntensity = pt ? 0.05 + 0.95 * day : 1;
     if (!pt) bgColor.copy(NIGHT_BG).lerp(rasterBg, day);
     fills.forEach(([o, i]) => (o.intensity = i * (0.15 + 0.85 * fill)));
@@ -198,7 +203,7 @@ export function initRender(ctx) {
       ptBg = background;
       r2 = new THREE.WebGLRenderer({ antialias: false });
       r2.setPixelRatio(1); r2.setSize(W, H, false);
-      r2.toneMapping = renderer.toneMapping; r2.toneMappingExposure = 2 ** renderLight(getState()).exposure; r2.outputColorSpace = renderer.outputColorSpace;
+      r2.toneMapping = renderer.toneMapping; r2.toneMappingExposure = 2 ** ev(ptAuto = previewAuto); r2.outputColorSpace = renderer.outputColorSpace;
       $('#rpCanvas').replaceChildren(r2.domElement);
       pathTracer = new ptLib.WebGLPathTracer(r2);
       pathTracer.bounces = PT.bounces;
@@ -222,7 +227,7 @@ export function initRender(ctx) {
         closeModal();
         flash('Grafik bağlantısı kesildi. Render yeniden başlatılabilir.');
       });
-      t0 = performance.now(); tEnd = 0; ptShown = '';
+      t0 = performance.now(); tEnd = 0; ptShown = ''; meterAt = 1;
       raf = requestAnimationFrame(tick);
     } catch (e) {
       if (id !== requestId) return;
@@ -272,6 +277,22 @@ export function initRender(ctx) {
   // The sky photo shares the project's photo store,
   // so Kopyala / Sil on the start screen copy and delete it with the project.
   const photo = (key) => getPhoto(ctx.photoDB, key);
+  // Exposure: metered from the picture itself (the preview and the render use the same meter and target).
+  let previewAuto = 2, ptAuto = 2;
+  const probe = Object.assign(document.createElement('canvas'), { width: 64, height: 48 }).getContext('2d', { willReadFrequently: true });
+  const luminance = (src) => { probe.drawImage(src, 0, 0, 64, 48); return meter(probe.getImageData(0, 0, 64, 48).data); };
+  // Only Gez is metered: the 3D dollhouse has no ceilings, is lit from the open sky and keeps the fixed exposure.
+  const metered = () => (getMode() === 3 ? dayW : 0);
+  const ev = (auto) => { const l = renderLight(getState()); return getMode() === 3 ? totalEV(dayW, auto, l.exposure, l.trim) : l.exposure + l.trim; };
+  let meterAt = 1; // samples at which the render is metered next: 1, 2, 4, 8 … so it settles early and costs little
+  function meterRender() {
+    if (!metered() || pathTracer.samples < meterAt) return;
+    meterAt *= 2;
+    const target = pathTracer.target, { width: w, height: h } = target, buf = new Float32Array(w * h * 4);
+    r2.readRenderTargetPixels(target, 0, 0, w, h, buf);
+    ptAuto = solveEV(buf, w, h, dayT);
+    r2.toneMappingExposure = 2 ** ev(ptAuto);
+  }
   function tick() {
     raf = requestAnimationFrame(tick);
     const done = pathTracer.samples >= PT.max;
@@ -279,6 +300,7 @@ export function initRender(ctx) {
     try { pathTracer.renderSample(); } catch (error) {
       console.error(error); closeModal(); flash('Render tamamlanamadı. Kaliteyi düşürüp tekrar deneyebilirsin.'); return;
     } // a save must read the canvas in this same task (no preserveDrawingBuffer)
+    if (metered() && pathTracer.samples >= meterAt) { meterRender(); pathTracer.pausePathTracing = true; pathTracer.renderSample(); } // redraw with it
     const n = Math.min(PT.max, Math.floor(pathTracer.samples));
     $('#rpFinish').disabled = n < 1;
     if (done && !tEnd) {
@@ -397,7 +419,9 @@ export function initRender(ctx) {
     closeRender(); useFrame(c);
   };
   function useFrame(camera) {
+    if (!ownFov.has(activeCam())) ownFov.set(activeCam(), activeCam().fov);
     goView(camera); refreshPreview();
+    for (const el of $('#rpPad').querySelectorAll('[data-cam]')) el.hidden = +el.dataset.cam !== getMode();
     $('.rs-main').scrollTop = 0;
     $('.rs-body').scrollTop = 0;
     $('#rpStart').focus();
@@ -456,17 +480,27 @@ export function initRender(ctx) {
   }
   function refreshPreview() {
     if (studio.hidden || busy || ptOn) return;
-    preview.src = thumb(1000, 2 ** renderLight(getState()).exposure);
-    $('#rpFrameInfo').textContent = `${getMode() === 3 ? 'Gez' : '3D Dekor'} · Ekran önizlemesi`;
+    const trim = renderLight(getState()).trim;
+    for (let i = 0; i < 5 && metered(); i++) { // usually one pass: it starts from the last frame's value
+      draw(2 ** (previewAuto + trim));
+      const next = nextEV(previewAuto, luminance(renderer.domElement) * 2 ** -trim, dayT), done = Math.abs(next - previewAuto) < 0.15;
+      previewAuto = next;
+      if (done) break;
+    }
+    preview.src = thumb(1000, 2 ** (ev(previewAuto) + (getMode() === 3 ? dayW * PREVIEW_DAY_EV + (1 - dayW) * PREVIEW_NIGHT_EV : 0)));
+    syncLens();
+    $('#rpFrameInfo').textContent = getMode() === 3 ? 'Gez · sürükle = bak · tekerlek veya WASD = yürü' : '3D Dekor · sürükle = döndür · Shift + sürükle = kaydır · tekerlek = yaklaş';
     syncPT();
   }
   function openStudio(open) {
     studio.hidden = !open;
     $('#ptBtn').classList.toggle('on', open);
     if (open) {
+      setLens(storedLens());
       openPose = livePose(); // ↺ target
+      for (const el of $('#rpPad').querySelectorAll('[data-cam]')) el.hidden = +el.dataset.cam !== getMode();
       refreshPreview(); renderViews(); syncLight(); loadGallery(); readPhotoInfo();
-    } else invalidate();
+    } else { release(); restoreLens(); invalidate(); }
   }
   const cameraMenu = $('#cameraMenu'), cameraButton = $('#ptBtn');
   const items = [...cameraMenu.querySelectorAll('[role=menuitem]')];
@@ -525,10 +559,13 @@ export function initRender(ctx) {
   // ---------- saved viewpoints: state.views ----------
   const views = () => (getState().views ||= []);
   const r3 = (a) => a.map((v) => +v.toFixed(3));
-  function thumb(width = THUMB_W, exposure = 1) { // render and read back in the same task (no preserveDrawingBuffer)
+  function draw(exposure) {
     const before = renderer.toneMappingExposure;
     renderer.toneMappingExposure *= exposure;
     try { renderFrame(); } finally { renderer.toneMappingExposure = before; }
+  }
+  function thumb(width = THUMB_W, exposure = 1) { // render and read back in the same task (no preserveDrawingBuffer)
+    draw(exposure);
     const src = renderer.domElement, cv = document.createElement('canvas');
     cv.width = width; cv.height = Math.round((width * src.height) / src.width);
     cv.getContext('2d').drawImage(src, 0, 0, cv.width, cv.height);
@@ -548,10 +585,78 @@ export function initRender(ctx) {
   function frame(fn) { // fn(pose) -> new pose (frame-geo.js); a running render keeps its own detached camera
     const m = getMode();
     if (m === 1 || busy || ptOn) return;
-    const cur = livePose((a) => a), nxt = fn(cur, m);
-    goView({ ...cur, ...nxt }); queuePreview();
+    const cur = livePose((a) => a);
+    let nxt = { ...cur, ...fn(cur, m) };
+    if (m === 3) nxt = collide(cur, nxt, blocked); // no walking or sliding through walls and furniture
+    goView(nxt); queuePreview();
   }
   const stage = $('#rpStage'), RAD = Math.PI / 180;
+  // factor > 1 = closer: 3D dollies towards the target, Gez walks (the lens has its own control)
+  const closer = (c, m, factor) => (m === 3 ? fWalk(c, Math.log(factor) * 2, 0) : fZoom(c, m, factor));
+  const rise = (c, dy) => { // camera and aim together; in Gez between the floor and the ceiling
+    const y = getMode() === 3 ? THREE.MathUtils.clamp(c.pos[1] + dy, 0.3, WALL_H - 0.15) : c.pos[1] + dy;
+    return { ...c, pos: [c.pos[0], y, c.pos[2]], target: [c.target[0], c.target[1] + y - c.pos[1], c.target[2]] };
+  };
+  // one step of a button or key; Gez: walk / turn / height, 3D: orbit / closer
+  const STEP = {
+    3: {
+      forward: (c) => fWalk(c, 0.12, 0), back: (c) => fWalk(c, -0.12, 0), left: (c) => fWalk(c, 0, -0.12), right: (c) => fWalk(c, 0, 0.12),
+      turnLeft: (c) => fOrbit(c, 3, -c.fov * RAD / 20, 0), turnRight: (c) => fOrbit(c, 3, c.fov * RAD / 20, 0),
+      up: (c) => rise(c, 0.05), down: (c) => rise(c, -0.05),
+      level: (c) => ({ ...c, target: [c.target[0], c.pos[1], c.target[2]] }), // vertical lines stay parallel
+    },
+    2: {
+      orbitLeft: (c) => fOrbit(c, 2, 4 * RAD, 0), orbitRight: (c) => fOrbit(c, 2, -4 * RAD, 0),
+      orbitUp: (c) => fOrbit(c, 2, 0, 3 * RAD), orbitDown: (c) => fOrbit(c, 2, 0, -3 * RAD),
+      forward: (c) => fZoom(c, 2, 1.06), back: (c) => fZoom(c, 2, 1 / 1.06),
+    },
+  };
+  const step = (act) => { const fn = STEP[getMode()]?.[act]; if (fn) frame(fn); };
+  let holdT = 0;
+  const release = () => clearTimeout(holdT);
+  for (const b of $('#rpPad').querySelectorAll('button[data-act]')) {
+    const hold = (ms) => { step(b.dataset.act); holdT = setTimeout(hold, ms, 60); };
+    b.addEventListener('pointerdown', (e) => { if (e.button) return; release(); b.setPointerCapture(e.pointerId); hold(350); });
+    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, release);
+    b.addEventListener('click', (e) => { if (!e.detail) step(b.dataset.act); }); // Enter / Space
+    b.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  // ---------- lens: the studio photographs with its own lens (ev-lens, 35 mm equivalent); closing gives the view's back ----------
+  const aspect = () => renderer.domElement.width / Math.max(1, renderer.domElement.height);
+  const LENS_DEFAULT = 24; // natural for a room; the walking view's wide default reads as fisheye in a still picture
+  const ownFov = new Map(); // camera -> field of view it had before the studio changed it
+  const storedLens = () => { let v; try { v = +localStorage.getItem('ev-lens'); } catch {} return v >= LENS_MM[0] && v <= LENS_MM[1] ? v : LENS_DEFAULT; };
+  function setLens(mm) {
+    const c = activeCam();
+    if (!c.isPerspectiveCamera) return;
+    if (!ownFov.has(c)) ownFov.set(c, c.fov);
+    const cur = livePose((a) => a);
+    goView({ ...cur, ...fLens(cur, getMode(), fovFromMm(mm, aspect())) });
+  }
+  function restoreLens() {
+    for (const [c, fov] of ownFov) {
+      if (c === activeCam()) { const cur = livePose((a) => a); goView({ ...cur, ...fLens(cur, getMode(), fov) }); }
+      else { c.fov = fov; c.updateProjectionMatrix(); }
+    }
+    ownFov.clear();
+  }
+  function syncLens() {
+    const c = activeCam();
+    if (!c.isPerspectiveCamera) return;
+    const mm = mmFromFov(c.fov, aspect()), wide = (2 * Math.atan(18 / mm)) / RAD;
+    $('#rpLens').value = mm;
+    $('#rpLens').setAttribute('aria-valuetext', `${Math.round(mm)} milimetre, ${Math.round(wide)} derece`);
+    $('#rpLensOut').textContent = `${Math.round(mm)} mm · ${Math.round(wide)}°`;
+    for (const b of $('#rpLensPresets').children) b.setAttribute('aria-pressed', Math.abs(mm - b.dataset.mm) < 0.5);
+  }
+  const chooseLens = (mm) => {
+    if (busy || ptOn) return;
+    try { localStorage.setItem('ev-lens', mm); } catch {}
+    setLens(mm); syncLens(); queuePreview();
+  };
+  $('#rpLens').oninput = (e) => chooseLens(+e.target.value);
+  $('#rpLensPresets').onclick = (e) => { const mm = +e.target.closest('button')?.dataset.mm; if (mm) chooseLens(mm); };
   const preview = Object.assign(new Image(), { id: 'rpPreview', alt: 'Render alınacak kamera açısı', draggable: false });
   stage.append(preview);
   const pointers = new Map(); let pinch = 0;
@@ -566,23 +671,26 @@ export function initRender(ctx) {
     p.x = e.clientX; p.y = e.clientY;
     if (pointers.size === 2) { // pinch: spread = closer
       const [a, b] = [...pointers.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
-      if (pinch && d) frame((c, m) => fZoom(c, m, d / pinch));
+      if (pinch && d) frame((c, m) => closer(c, m, d / pinch));
       pinch = d; return;
     }
     if (p.pan) frame((c) => fPan(c, -dx * mPerPx(c, h), dy * mPerPx(c, h)));
-    else frame((c, m) => fOrbit(c, m, (dx / h) * Math.PI * 0.8, (dy / h) * Math.PI * 0.8));
+    // Gez: the scene follows the pointer exactly, whatever the lens; 3D: a stage height is a quarter turn
+    else frame((c, m) => { const k = (m === 3 ? c.fov * RAD : Math.PI / 2) / h; return fOrbit(c, m, dx * k, dy * k); });
   });
   const endPtr = (e) => { pointers.delete(e.pointerId); pinch = 0; };
   stage.addEventListener('pointerup', endPtr); stage.addEventListener('pointercancel', endPtr);
   stage.addEventListener('contextmenu', (e) => e.preventDefault());
-  stage.addEventListener('wheel', (e) => { e.preventDefault(); frame((c, m) => fZoom(c, m, Math.exp(-e.deltaY * 0.0015))); }, { passive: false });
+  stage.addEventListener('wheel', (e) => { e.preventDefault(); frame((c, m) => closer(c, m, Math.exp(-e.deltaY * 0.0015))); }, { passive: false });
   const resetFrame = () => { if (openPose) { goView(openPose); queuePreview(); } };
   stage.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-    if (dir) frame((c, m) => (e.shiftKey ? fPan(c, dir[0] * 0.05, -dir[1] * 0.05) : fOrbit(c, m, dir[0] * 1.5 * RAD, dir[1] * 1.5 * RAD)));
-    else if (e.key === '+' || e.key === '=') frame((c, m) => fZoom(c, m, 1.1));
-    else if (e.key === '-') frame((c, m) => fZoom(c, m, 1 / 1.1));
+    const act = { KeyW: 'forward', KeyS: 'back', KeyA: 'left', KeyD: 'right', KeyQ: 'turnLeft', KeyE: 'turnRight', KeyR: 'up', KeyF: 'down', PageUp: 'up', PageDown: 'down' }[e.code];
+    if (dir) frame((c, m) => (e.shiftKey ? fPan(c, dir[0] * 0.05, -dir[1] * 0.05) : fOrbit(c, m, dir[0] * c.fov * RAD / 40, dir[1] * c.fov * RAD / 40)));
+    else if (act && getMode() === 3) step(act);
+    else if (e.key === '+' || e.key === '=') step('forward');
+    else if (e.key === '-') step('back');
     else if (e.key === '0') resetFrame();
     else return;
     e.preventDefault(); e.stopPropagation();
@@ -614,7 +722,7 @@ export function initRender(ctx) {
       const card = document.createElement('div'); card.className = 'vw';
       const img = document.createElement('img'); img.src = v.thumb || ''; img.alt = '';
       const goBtn = document.createElement('button'); goBtn.type = 'button'; goBtn.className = 'vw-go'; goBtn.title = 'Bu açıya git (stüdyo kapanır)'; goBtn.setAttribute('aria-label', `${v.name} açısına git`);
-      goBtn.onclick = () => { goView(v); openStudio(false); }; goBtn.append(img);
+      goBtn.onclick = () => { goView(v); ownFov.delete(activeCam()); openStudio(false); } /* the view keeps its own lens */; goBtn.append(img);
       const name = document.createElement('input'); name.value = v.name; name.setAttribute('aria-label', 'Görünüm adı');
       name.onchange = () => { v.name = name.value.trim() || `Görünüm ${v.id}`; save(); };
       const sub = document.createElement('small'); sub.textContent = ['', 'Plan', '3D Dekor', 'Gez'][v.mode];
@@ -631,7 +739,7 @@ export function initRender(ctx) {
 
   // ---------- studio lighting (direct controls; legacy solar settings are read by render-light.js) ----------
   const ranges = [
-    ['exposure', '#rsExposure', (v) => `${v > 0 ? '+' : ''}${v.toLocaleString('tr')} EV`],
+    ['trim', '#rsExposure', (v) => `${v > 0 ? '+' : ''}${v.toLocaleString('tr')} EV`],
     ['power', '#rsPower', (v) => `% ${v}`],
     ['daylight', '#rsDaylight', (v) => `% ${Math.round(v * 100)}`],
     ['direction', '#rsDirection', (v) => `${v}°`],
